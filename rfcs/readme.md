@@ -1,0 +1,62 @@
+# ri3 RFCs process
+
+An RFC (request for comments) proposes a change to `ri3` before it is
+built: a new feature, a milestone, or a decision the spec leaves open. It
+gives one place to agree on the direction, so the work that follows is
+predictable for everyone involved.
+
+## RFCs
+
+| RFC | Title | Status |
+|-----|-------|--------|
+
+
+
+## Place among the project files
+
+| File | Says |
+|------|------|
+| [`spec/`](../spec/readme.md) | What `ri3` does. Source of truth for behaviour. |
+| `rfcs/` | How one step is built, and which decisions it makes. |
+| [`todo.md`](../todo.md) | What is done and what is left, with milestones and their order. |
+
+An RFC never overrides the spec. A decision about behaviour is written into
+the spec file of its topic, in the same change as the RFC or when the RFC is
+accepted; the RFC records why.
+
+## Process
+
+1. Write `rfcs/NNNN-short-name.md` from the [template](template.md), with
+   status `draft`. `NNNN` is the next free number, four digits; the
+   first line of the list under the title repeats it: `- RFC: NNNN`.
+2. Discuss and change it until the open questions are answered or moved
+   out of scope.
+3. The user accepts it: status `accepted`. Changes after that need a new
+   approval and a note in the RFC.
+4. Build it, step by step as its implementation plan says. When done,
+   status `done`, and the milestone in `todo.md` is updated.
+
+An RFC that will not be built gets `rejected` or `replaced by NNNN`, and
+stays in the directory with its reason.
+
+## Statuses
+
+| Status | Meaning |
+|--------|---------|
+| `draft` | Being written or discussed. |
+| `accepted` | Approved; may be built. |
+| `done` | Built and merged. |
+| `rejected` | Will not be built; the RFC says why. |
+| `replaced by NNNN` | Another RFC took its place. |
+
+## Template
+
+[`template.md`](template.md) is the start of every RFC: copy it to
+`rfcs/NNNN-short-name.md` and fill in its sections.
+
+Write like the spec: short sentences, plain words, no numbers in headings.
+Aim for about 150 lines: an RFC is read in full by whoever builds it, so
+every line is paid for again in each session that builds a step. Say a
+thing once, in the section it belongs to; leave out what the spec already
+says and point to it instead.
+Sections that do not apply may be left out.
