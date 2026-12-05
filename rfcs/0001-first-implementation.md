@@ -154,7 +154,7 @@ what this RFC adds or decides.
      fullscreen, focus; layout rectangles.
    - Tests: unit tests for every tree operation and layout.
 3. **Commands**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/command/`
    - Result: parser and executor for focus, move, workspace, layout,
      split, floating, fullscreen, kill, exec, reload and exit.

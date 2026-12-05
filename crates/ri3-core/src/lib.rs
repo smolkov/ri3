@@ -3,5 +3,6 @@
 //! This crate has no Wayland dependency, so all of it is tested without a
 //! display. The compositor in `ri3-wm` drives it.
 
+pub mod command;
 pub mod geometry;
 pub mod tree;
