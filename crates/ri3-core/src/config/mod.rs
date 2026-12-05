@@ -1,0 +1,543 @@
+//! The config file: `$XDG_CONFIG_HOME/ri3/config`, in TOML.
+//!
+//! See `spec/configuration.md`. This module loads the parts RFC 0001
+//! builds: `[keys]`, `[keyboard]`, `[[startup]]` (`command` and
+//! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`.
+//! Sections the spec defines but `ri3` does not build yet load with a
+//! warning; anything else is an error with its line.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+use toml::Spanned;
+
+use crate::command::{self, Command};
+use crate::keys::{KeyCombo, Modifiers};
+use crate::tree::{TreeOptions, WORKSPACES};
+
+/// The bindings every session starts with. `Mod` is `[keys] mod`.
+/// See `spec/keybindings.md`, `spec/workspaces.md` and
+/// `spec/window-management.md`.
+pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
+    ("Mod+Return", "exec foot"),
+    ("Mod+Shift+q", "kill"),
+    ("Mod+Shift+e", "exit"),
+    ("Mod+Shift+c", "reload"),
+    ("Mod+f", "fullscreen toggle"),
+    ("Mod+Shift+space", "floating toggle"),
+    ("Mod+space", "focus mode toggle"),
+    ("Mod+s", "layout stacked"),
+    ("Mod+w", "layout tabbed"),
+    ("Mod+e", "layout toggle split"),
+    ("Mod+b", "split horizontal"),
+    ("Mod+v", "split vertical"),
+    ("Mod+a", "focus parent"),
+    ("Mod+Shift+a", "focus child"),
+    ("Mod+h", "focus left"),
+    ("Mod+j", "focus down"),
+    ("Mod+k", "focus up"),
+    ("Mod+l", "focus right"),
+    ("Mod+Left", "focus left"),
+    ("Mod+Down", "focus down"),
+    ("Mod+Up", "focus up"),
+    ("Mod+Right", "focus right"),
+    ("Mod+Shift+h", "move left"),
+    ("Mod+Shift+j", "move down"),
+    ("Mod+Shift+k", "move up"),
+    ("Mod+Shift+l", "move right"),
+    ("Mod+Shift+Left", "move left"),
+    ("Mod+Shift+Down", "move down"),
+    ("Mod+Shift+Up", "move up"),
+    ("Mod+Shift+Right", "move right"),
+    ("Mod+Tab", "workspace back-and-forth"),
+    ("Mod+Ctrl+Right", "workspace next"),
+    ("Mod+Ctrl+Left", "workspace prev"),
+    ("Mod+Ctrl+Shift+Right", "move container to workspace next"),
+    ("Mod+Ctrl+Shift+Left", "move container to workspace prev"),
+];
+
+/// Top-level sections the spec defines that are not built yet.
+const LATER_SECTIONS: &[&str] = &[
+    "output",
+    "input",
+    "theme",
+    "bar",
+    "agent",
+    "startup-options",
+];
+
+pub const DEFAULT_MODE: &str = "default";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub combo: KeyCombo,
+    pub commands: Vec<Command>,
+    /// The command text as written.
+    pub text: String,
+    /// Line in the config file; `None` for built-in defaults.
+    pub line: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keyboard {
+    pub layout: String,
+    pub variant: String,
+    pub options: String,
+    /// Milliseconds before a held key repeats.
+    pub repeat_delay: u32,
+    /// Repeats per second.
+    pub repeat_rate: u32,
+    pub numlock: bool,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self {
+            layout: "us".into(),
+            variant: String::new(),
+            options: String::new(),
+            repeat_delay: 300,
+            repeat_rate: 30,
+            numlock: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Startup {
+    pub command: String,
+    /// Workspace the program's first window opens on.
+    pub workspace: Option<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub modifier: Modifiers,
+    /// Bindings by mode name. Always has [`DEFAULT_MODE`].
+    pub modes: BTreeMap<String, Vec<Binding>>,
+    pub keyboard: Keyboard,
+    pub startup: Vec<Startup>,
+    pub tree: TreeOptions,
+    /// Things that load but are not used, such as sections not built yet.
+    pub warnings: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self::parse("").expect("the empty config is valid")
+    }
+}
+
+/// A config that cannot be used. The old config stays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigError {
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.line {
+            Some(l) => write!(f, "line {l}: {}", self.message),
+            None => f.write_str(&self.message),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+// ---- the file as written --------------------------------------------------
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+struct RawConfig {
+    keys: RawKeys,
+    keyboard: RawKeyboard,
+    startup: Vec<Spanned<RawStartup>>,
+    focus: RawFocus,
+    workspace: RawWorkspace,
+    // Sections from the spec that are not built yet.
+    output: Option<toml::Value>,
+    input: Option<toml::Value>,
+    theme: Option<toml::Value>,
+    bar: Option<toml::Value>,
+    agent: Option<toml::Value>,
+    startup_options: Option<toml::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+struct RawKeys {
+    #[serde(rename = "mod")]
+    modifier: Spanned<String>,
+    default_bindings: bool,
+    bindings: BTreeMap<String, Spanned<String>>,
+    modes: BTreeMap<String, BTreeMap<String, Spanned<String>>>,
+}
+
+impl Default for RawKeys {
+    fn default() -> Self {
+        Self {
+            modifier: Spanned::new(0..0, "Super".into()),
+            default_bindings: true,
+            bindings: BTreeMap::new(),
+            modes: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+struct RawKeyboard {
+    layout: Option<String>,
+    variant: Option<String>,
+    options: Option<String>,
+    repeat_delay: Option<u32>,
+    repeat_rate: Option<u32>,
+    numlock: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct RawStartup {
+    command: String,
+    workspace: Option<Spanned<i64>>,
+    // Spec keys not built yet.
+    floating: Option<toml::Value>,
+    restart: Option<toml::Value>,
+    on_reload: Option<toml::Value>,
+    delay: Option<toml::Value>,
+    enabled: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct RawFocus {
+    wrap: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+struct RawWorkspace {
+    auto_back_and_forth: Option<bool>,
+    output: Option<toml::Value>,
+}
+
+// ---- loading --------------------------------------------------------------
+
+impl Config {
+    /// The config file path: `$XDG_CONFIG_HOME/ri3/config`, or
+    /// `~/.config/ri3/config`.
+    pub fn default_path() -> Option<PathBuf> {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(base.join("ri3").join("config"))
+    }
+
+    /// Loads `path`. A missing file gives the defaults.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(ConfigError {
+                line: None,
+                message: format!("cannot read {}: {e}", path.display()),
+            }),
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        let raw: RawConfig = toml::from_str(text).map_err(|e| ConfigError {
+            line: e.span().map(|s| line_of(text, &s)),
+            message: e.message().trim().to_owned(),
+        })?;
+        let at = |span: Range<usize>, message: String| ConfigError {
+            line: Some(line_of(text, &span)),
+            message,
+        };
+        let mut warnings = Vec::new();
+
+        // [keys]
+        let mod_span = raw.keys.modifier.span();
+        let modifier = Modifiers::parse_one(raw.keys.modifier.get_ref()).ok_or_else(|| {
+            at(
+                mod_span.clone(),
+                format!(
+                    "unknown modifier `{}` for `mod`; use Super, Alt, Ctrl or Shift",
+                    raw.keys.modifier.get_ref()
+                ),
+            )
+        })?;
+        let mut modes = BTreeMap::new();
+        let mut defaults = Vec::new();
+        if raw.keys.default_bindings {
+            for (combo, cmd) in DEFAULT_BINDINGS.iter().copied().chain(workspace_defaults()) {
+                defaults.push(Binding {
+                    combo: KeyCombo::parse(combo, modifier).expect("default combo is valid"),
+                    commands: command::parse(cmd).expect("default command is valid"),
+                    text: cmd.to_owned(),
+                    line: None,
+                });
+            }
+        }
+        modes.insert(
+            DEFAULT_MODE.to_owned(),
+            merge(defaults, &raw.keys.bindings, modifier, text)?,
+        );
+        for (name, bindings) in &raw.keys.modes {
+            if name == DEFAULT_MODE {
+                return Err(ConfigError {
+                    line: None,
+                    message: "`[keys.modes.default]` is not allowed; the default mode's bindings go in `[keys.bindings]`".into(),
+                });
+            }
+            modes.insert(name.clone(), merge(Vec::new(), bindings, modifier, text)?);
+        }
+        for (name, bindings) in &modes {
+            for b in bindings {
+                for c in &b.commands {
+                    if let Command::Mode(m) = c
+                        && !modes.contains_key(m)
+                    {
+                        return Err(ConfigError {
+                            line: b.line,
+                            message: format!(
+                                "`{}` switches to mode `{m}`, which does not exist",
+                                b.text
+                            ),
+                        });
+                    }
+                }
+            }
+            let leaves = bindings.iter().any(|b| {
+                b.commands
+                    .iter()
+                    .any(|c| matches!(c, Command::Mode(m) if m != name))
+            });
+            if name != DEFAULT_MODE && !leaves {
+                warnings.push(format!("mode `{name}` has no key that leaves it"));
+            }
+        }
+
+        // [keyboard]
+        let d = Keyboard::default();
+        let k = raw.keyboard;
+        let keyboard = Keyboard {
+            layout: k.layout.unwrap_or(d.layout),
+            variant: k.variant.unwrap_or(d.variant),
+            options: k.options.unwrap_or(d.options),
+            repeat_delay: k.repeat_delay.unwrap_or(d.repeat_delay),
+            repeat_rate: k.repeat_rate.unwrap_or(d.repeat_rate),
+            numlock: k.numlock.unwrap_or(d.numlock),
+        };
+
+        // [[startup]]
+        let mut startup = Vec::new();
+        for entry in raw.startup {
+            let span = entry.span();
+            let s = entry.into_inner();
+            if s.command.trim().is_empty() {
+                return Err(at(span, "a `[[startup]]` entry needs a `command`".into()));
+            }
+            for (key, set) in [
+                ("floating", s.floating.is_some()),
+                ("restart", s.restart.is_some()),
+                ("on-reload", s.on_reload.is_some()),
+                ("delay", s.delay.is_some()),
+            ] {
+                if set {
+                    warnings.push(format!(
+                        "line {}: `{key}` in `[[startup]]` is not supported yet and is ignored",
+                        line_of(text, &span)
+                    ));
+                }
+            }
+            if s.enabled == Some(false) {
+                continue;
+            }
+            let workspace = match s.workspace {
+                None => None,
+                Some(w) => {
+                    let n = *w.get_ref();
+                    match u8::try_from(n) {
+                        Ok(n) if (1..=WORKSPACES).contains(&n) => Some(n),
+                        _ => {
+                            return Err(at(
+                                w.span(),
+                                format!(
+                                    "workspace must be a number from 1 to {WORKSPACES}, got {n}"
+                                ),
+                            ));
+                        }
+                    }
+                }
+            };
+            startup.push(Startup {
+                command: s.command,
+                workspace,
+            });
+        }
+
+        // Everything else.
+        let defaults = TreeOptions::default();
+        let tree = TreeOptions {
+            focus_wrap: raw.focus.wrap.unwrap_or(defaults.focus_wrap),
+            auto_back_and_forth: raw
+                .workspace
+                .auto_back_and_forth
+                .unwrap_or(defaults.auto_back_and_forth),
+            ..defaults
+        };
+        if raw.workspace.output.is_some() {
+            warnings.push("`[workspace] output` is not supported yet and is ignored".into());
+        }
+        let later = [
+            raw.output.is_some(),
+            raw.input.is_some(),
+            raw.theme.is_some(),
+            raw.bar.is_some(),
+            raw.agent.is_some(),
+            raw.startup_options.is_some(),
+        ];
+        for (name, set) in LATER_SECTIONS.iter().zip(later) {
+            if set {
+                warnings.push(format!("`[{name}]` is not supported yet and is ignored"));
+            }
+        }
+
+        Ok(Self {
+            modifier,
+            modes,
+            keyboard,
+            startup,
+            tree,
+            warnings,
+        })
+    }
+
+    pub fn bindings(&self, mode: &str) -> &[Binding] {
+        self.modes.get(mode).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// `Mod+1`…`Mod+0` and their `Shift` and `Ctrl` forms.
+fn workspace_defaults() -> impl Iterator<Item = (&'static str, &'static str)> {
+    const KEYS: [(&str, &str, &str, &str); 10] = [
+        ("Mod+1", "Mod+Shift+1", "Mod+Ctrl+1", "1"),
+        ("Mod+2", "Mod+Shift+2", "Mod+Ctrl+2", "2"),
+        ("Mod+3", "Mod+Shift+3", "Mod+Ctrl+3", "3"),
+        ("Mod+4", "Mod+Shift+4", "Mod+Ctrl+4", "4"),
+        ("Mod+5", "Mod+Shift+5", "Mod+Ctrl+5", "5"),
+        ("Mod+6", "Mod+Shift+6", "Mod+Ctrl+6", "6"),
+        ("Mod+7", "Mod+Shift+7", "Mod+Ctrl+7", "7"),
+        ("Mod+8", "Mod+Shift+8", "Mod+Ctrl+8", "8"),
+        ("Mod+9", "Mod+Shift+9", "Mod+Ctrl+9", "9"),
+        ("Mod+0", "Mod+Shift+0", "Mod+Ctrl+0", "10"),
+    ];
+    const COMMANDS: [[&str; 3]; 10] = [
+        [
+            "workspace 1",
+            "move container to workspace 1",
+            "move container to workspace 1 follow",
+        ],
+        [
+            "workspace 2",
+            "move container to workspace 2",
+            "move container to workspace 2 follow",
+        ],
+        [
+            "workspace 3",
+            "move container to workspace 3",
+            "move container to workspace 3 follow",
+        ],
+        [
+            "workspace 4",
+            "move container to workspace 4",
+            "move container to workspace 4 follow",
+        ],
+        [
+            "workspace 5",
+            "move container to workspace 5",
+            "move container to workspace 5 follow",
+        ],
+        [
+            "workspace 6",
+            "move container to workspace 6",
+            "move container to workspace 6 follow",
+        ],
+        [
+            "workspace 7",
+            "move container to workspace 7",
+            "move container to workspace 7 follow",
+        ],
+        [
+            "workspace 8",
+            "move container to workspace 8",
+            "move container to workspace 8 follow",
+        ],
+        [
+            "workspace 9",
+            "move container to workspace 9",
+            "move container to workspace 9 follow",
+        ],
+        [
+            "workspace 10",
+            "move container to workspace 10",
+            "move container to workspace 10 follow",
+        ],
+    ];
+    KEYS.into_iter()
+        .zip(COMMANDS)
+        .flat_map(|((a, b, c, _), [x, y, z])| [(a, x), (b, y), (c, z)])
+}
+
+/// The user's bindings on top of `base`: same keys replace, an empty
+/// command removes, the same keys twice in the file is an error.
+fn merge(
+    mut base: Vec<Binding>,
+    user: &BTreeMap<String, Spanned<String>>,
+    modifier: Modifiers,
+    text: &str,
+) -> Result<Vec<Binding>, ConfigError> {
+    let at = |span: &Range<usize>, message: String| ConfigError {
+        line: Some(line_of(text, span)),
+        message,
+    };
+    let mut seen: BTreeMap<KeyCombo, String> = BTreeMap::new();
+    for (combo_text, cmd) in user {
+        let span = cmd.span();
+        let combo = KeyCombo::parse(combo_text, modifier).map_err(|m| at(&span, m))?;
+        if let Some(first) = seen.insert(combo.clone(), combo_text.clone()) {
+            return Err(at(
+                &span,
+                format!("`{combo_text}` and `{first}` are the same keys ({combo}), bound twice"),
+            ));
+        }
+        base.retain(|b| b.combo != combo);
+        let cmd_text = cmd.get_ref().trim();
+        if cmd_text.is_empty() {
+            continue;
+        }
+        let commands = command::parse(cmd_text).map_err(|e| at(&span, e.to_string()))?;
+        base.push(Binding {
+            combo,
+            commands,
+            text: cmd_text.to_owned(),
+            line: Some(line_of(text, &span)),
+        });
+    }
+    Ok(base)
+}
+
+/// The 1-based line of a byte span's start.
+fn line_of(text: &str, span: &Range<usize>) -> usize {
+    text[..span.start.min(text.len())].matches('\n').count() + 1
+}
+
+#[cfg(test)]
+mod tests;

@@ -160,7 +160,7 @@ what this RFC adds or decides.
      split, floating, fullscreen, kill, exec, reload and exit.
    - Tests: parsing, errors, and effects on the tree.
 4. **Config**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/config/`
    - Result: the config parts in scope load with their defaults;
      errors carry the line number and reason.
