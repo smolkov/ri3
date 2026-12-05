@@ -1,30 +1,100 @@
 # Architecture
 
-i3 window manager alternative written in Rust and focused on flexibility and performance. It aims to provide a highly configurable and efficient tiling window management experience while leveraging Rust's safety and concurrency features.
+What `ri3` is made of and how its parts talk to each other. Goals,
+terms and the list of feature files are in the
+[spec readme](readme.md). Choices not yet agreed are marked
+**(proposal)**.
 
-* Use wailand as the underlying Wayland compositor library to handle low-level display server interactions, input events, and rendering, providing a solid foundation for building a tiling window manager in Rust.
+## Cargo workspace
 
+`ri3` is a Cargo workspace. Each crate lives in `crates/<name>`.
 
+```
+ri3/
+├── Cargo.toml        workspace
+└── crates/
+    ├── ri3-core/        core library
+    ├── ri3-wm/          window manager
+    ├── ri3-status/      status bar
+    ├── ri3-run/         application runner
+    └── ri3-lock/        lock screen
+```
 
-## Windows management
+## Compositor
 
-## Status bar
+`ri3` is a Wayland compositor: it is the display server, not a client of
+one. It owns outputs, input devices and rendering. `ri3` is a tiling Wayland compositor and a drop-in replacement for the i3 window manager for X11
 
-## Application runner
+**(proposal)** Build on [Smithay](https://github.com/Smithay/smithay), the
+Rust library for Wayland compositors. It covers the Wayland protocol,
+DRM/KMS output, libinput, and Xwayland, and needs no C compositor library.
+The alternative is wlroots through bindings, which is more complete but
+adds `unsafe` and a C dependency.
 
-## Lock screen
+Protocols supported from the start:
 
-## Configuration
+- `xdg-shell`: normal application windows.
+- `wlr-layer-shell`: bars, launchers, backgrounds, notifications.
+- `ext-session-lock`: lock screens.
+- `xdg-decoration`: windows draw no title bar of their own unless asked.
+- Xwayland: X11 applications.
 
-## Keybindings
+## Parts
 
-## Settings UI
+| Part | Job |
+|------|-----|
+| Core | Main loop, Wayland protocol, input, rendering. |
+| Tree | Outputs, workspaces, containers, focus. Pure data, no I/O, fully unit tested. |
+| Commands | Parses and runs commands against the tree. The only way the tree changes. |
+| Config | Loads and checks the config file, applies it, reloads it. |
+| IPC | A Unix socket for running commands and reading state from scripts. |
+| UIs | Status bar, runner, lock screen, command panel, theme panel, settings, sound, Wi-Fi, Bluetooth. |
 
-## Sound management UI
+The core runs one event loop. Work that may block (D-Bus, network, disk)
+runs off the loop and reports back through a channel.
 
-## Wlan management UI
+**(proposal)** UIs are separate Wayland clients started by `ri3`, using
+layer-shell. A crash in a UI then cannot kill the session, and each UI can
+be replaced by an external tool such as `waybar` or `fuzzel`. The cost is
+more processes and a protocol between them and the core.
 
-## Commands View 
+## UI toolkit
 
-* Show all available commands and their descriptions within the Commands View.
-* Search and filter commands based on user input to quickly find the desired action.
+Built-in UIs use [iced](https://github.com/iced-rs/iced), a pure-Rust GUI
+library. Its update loop takes async subscriptions, so IPC events and
+D-Bus replies arrive as messages and never block drawing.
+
+- **Layer-shell surfaces** (status bar): built with
+  [`iced_layershell`](https://github.com/waycrate/exwlshelleventloop),
+  which anchors a surface to an output edge and reserves its space.
+- **Normal windows** (settings): plain iced windows over `xdg-shell`.
+- **Audio controls** (sound settings): volume sliders and knobs from
+  [`iced_audio`](https://github.com/iced-rs/iced_audio).
+
+All of these crates must use the same iced version (0.14 at the time of
+writing). Widgets and the theme shared by the UIs live in one crate, so
+the UIs look the same.
+
+## Commands
+
+Every action is a command. Key bindings, the command panel, the IPC socket
+and the config all run the same commands, so anything one can do, all can
+do.
+
+- A command has a name, arguments, and a one-line description.
+- Several commands can be joined with `;` and run in order.
+- A command that fails reports an error and changes nothing.
+
+Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tabbed`,
+`split vertical`, `floating toggle`, `fullscreen toggle`, `kill`,
+`exec <program>`, `reload`, `exit`.
+
+## IPC
+
+- A Unix socket at `$XDG_RUNTIME_DIR/ri3/ipc.sock`; its path is also in
+  `RI3_SOCK`.
+- Clients send commands and get the result.
+- Clients can read the tree, workspaces and outputs as JSON, and can
+  subscribe to events: window opened, closed or focused; workspace
+  changed; mode changed; config reloaded.
+- A `ri3msg` command-line tool sends commands and prints replies.

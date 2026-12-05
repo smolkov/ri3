@@ -1,5 +1,66 @@
 # ri3 specification
-	
-i3 window manager alternative written in Rust and focused on flexibility and performance. It aims to provide a highly configurable and efficient tiling window management experience while leveraging Rust's safety and concurrency features.
 
+`ri3` is a tiling window manager for Wayland, written in Rust. It works
+like i3: windows are placed in a tree of containers, managed by
+keyboard, and everything is set in one text config. It adds the parts
+a desktop needs around the window manager, such as a status bar, an
+application runner and a lock screen, so a working session needs no
+other tools.
 
+## Goals
+
+- **Familiar to i3 users.** The same model of workspaces, containers and
+  layouts, and the same kind of commands. An i3 user is productive
+  without reading the manual.
+- **Flexible.** Every action is a command. Commands can be bound to keys,
+  run from the command panel, or sent over IPC. Every built-in UI can be
+  turned off and replaced by an external tool.
+- **Fast.** Input is handled and frames are drawn without waiting on slow
+  work. Slow work (disk, network, D-Bus) never blocks the main loop.
+- **Safe.** No `unsafe` outside the places that talk to C libraries. A
+  crash of a UI part does not take down the session.
+
+## Non-goals
+
+- X11 window manager mode. X11 apps run through Xwayland.
+- Full compatibility with the i3 config file or i3 IPC protocol.
+- Animations and visual effects beyond what tiling needs.
+
+## Files
+
+| File | Describes |
+|------|-----------|
+| [`architecture.md`](architecture.md) | Crates, compositor, parts, UI toolkit, commands and IPC. |
+| [`window-management.md`](window-management.md) | The container tree, layouts, floating, focus and move keys. |
+| [`workspaces.md`](workspaces.md) | The 10 workspaces, their commands and keys. |
+| [`keybindings.md`](keybindings.md) | How key bindings and modes work. |
+| [`configuration.md`](configuration.md) | The config file: keys, displays, startup programs. |
+| [`theme.md`](theme.md) | Colours for windows, the bar and all UIs; theme files and commands. |
+| [`status-bar.md`](status-bar.md) | The bar and its blocks. |
+| [`panels.md`](panels.md) | Application runner, command panel, theme panel. |
+| [`lock-screen.md`](lock-screen.md) | The lock screen. |
+| [`settings.md`](settings.md) | The settings window and its pages. |
+| [`sound.md`](sound.md) | Sound management and Bluetooth audio. |
+| [`wifi.md`](wifi.md) | Wi-Fi management. |
+| [`bluetooth.md`](bluetooth.md) | Bluetooth management. |
+
+A topic that grows past a few screens moves into its own file here, and
+this table gets a line for it.
+
+## Terms
+
+| Term | Meaning |
+|------|---------|
+| Output | A monitor. |
+| Workspace | A numbered tree of containers, `1` to `10`. One workspace is visible per output. |
+| Container | A node of the tree: either a window or a split that holds other containers. |
+| Layout | How a split places its children: horizontal, vertical, tabbed or stacked. |
+| Command | A named action with arguments, such as `focus left` or `workspace 3`. |
+
+## Open questions
+
+- Which compositor library to build on. See
+  [Architecture](architecture.md#compositor).
+- Config file format. See [Configuration](configuration.md).
+- Whether built-in UIs run inside the compositor process or as separate
+  clients. See [Parts](architecture.md#parts).

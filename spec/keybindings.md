@@ -1,0 +1,16 @@
+# Keybindings
+
+Part of the [ri3 specification](readme.md). Choices not yet agreed are
+marked **(proposal)**.
+
+- A binding maps a key combination to a command: `Mod+Return` →
+  `exec foot`.
+- `Mod` is a modifier set in the config, `Super` by default.
+- Default bindings include `Super+Shift+P` → `command-panel`, which
+  opens the [command panel](panels.md#command-panel), and `Super+Shift+T` →
+  `theme-panel`, which opens the [theme panel](panels.md#theme-panel).
+- Modes: a named set of bindings, such as `resize`, entered and left by
+  command. Only the bindings of the current mode are active.
+- Bindings match by key symbol, so they follow the keyboard layout.
+- How bindings, modes and keyboard options are written in the config is
+  in [Keys](configuration.md#keys).
