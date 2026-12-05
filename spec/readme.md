@@ -66,8 +66,6 @@ reserved, not built.
 
 ## Open questions
 
-- Which compositor library to build on. See
-  [Architecture](architecture.md#compositor).
-- Config file format. See [Configuration](configuration.md).
-- Whether built-in UIs run inside the compositor process or as separate
-  clients. See [Parts](architecture.md#parts).
+None at the moment. Compositor library (Smithay), config format (TOML)
+and UIs as separate clients were decided in
+[RFC 0001](../rfcs/0001-first-implementation.md).

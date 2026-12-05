@@ -10,9 +10,8 @@ marked **(proposal)**.
   rejected with the line and the reason, and the old config stays.
 - Every option has a default, so an empty file gives a working session.
 
-**(proposal)** The format is TOML: well known, has a Rust parser, and
-gives clear errors. An i3-like line format is the alternative and is
-easier to move to from i3.
+The format is TOML: well known, has a Rust parser, and gives clear
+errors. (Decided in [RFC 0001](../rfcs/0001-first-implementation.md).)
 
 ## Keys
 

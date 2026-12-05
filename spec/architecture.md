@@ -26,7 +26,7 @@ ri3/
 `ri3` is a Wayland compositor: it is the display server, not a client of
 one. It owns outputs, input devices and rendering. `ri3` is a tiling Wayland compositor and a drop-in replacement for the i3 window manager for X11
 
-**(proposal)** Build on [Smithay](https://github.com/Smithay/smithay), the
+Built on [Smithay](https://github.com/Smithay/smithay), the
 Rust library for Wayland compositors. It covers the Wayland protocol,
 DRM/KMS output, libinput, and Xwayland, and needs no C compositor library.
 The alternative is wlroots through bindings, which is more complete but
@@ -54,7 +54,7 @@ Protocols supported from the start:
 The core runs one event loop. Work that may block (D-Bus, network, disk)
 runs off the loop and reports back through a channel.
 
-**(proposal)** UIs are separate Wayland clients started by `ri3`, using
+UIs are separate Wayland clients started by `ri3`, using
 layer-shell. A crash in a UI then cannot kill the session, and each UI can
 be replaced by an external tool such as `waybar` or `fuzzel`. The cost is
 more processes and a protocol between them and the core.

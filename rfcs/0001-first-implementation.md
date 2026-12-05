@@ -1,7 +1,7 @@
 # First implementation
 
 - RFC: 0001
-- Status: draft
+- Status: accepted
 - Spec: [architecture](../spec/architecture.md),
   [window management](../spec/window-management.md),
   [workspaces](../spec/workspaces.md),
@@ -54,8 +54,8 @@ Out, for later RFCs:
 
 ## Decisions
 
-These close open questions in the [spec readme](../spec/readme.md).
-When this RFC is accepted, the spec drops their **(proposal)** marks.
+These close open questions in the [spec readme](../spec/readme.md);
+the spec no longer marks them **(proposal)**.
 
 - **Compositor library:** Smithay.
 - **Config format:** TOML.
@@ -202,8 +202,7 @@ what this RFC adds or decides.
 
 ## Open questions
 
-- Is `foot` a good default terminal, or should `Super+Return` run
-  `$TERMINAL` with `foot` as the fallback?
-- Should `ext-session-lock` be in this RFC, so that `swaylock` works
-  before the built-in lock screen exists?
-- Should Xwayland move into this RFC, or stay in a later one?
+Answered when the RFC was accepted:
+
+- `Super+Return` runs `foot`. Changing the terminal is a key binding.
+- `ext-session-lock` and Xwayland stay out of this RFC.
