@@ -26,6 +26,12 @@ marked **(proposal)**.
   runs, offering choices where they are known, such as workspace names
   or `left`, `right`, `up`, `down`.
 - If a command fails, the panel stays open and shows the error.
+- **Opening other panels:** commands that open a panel or window, such
+  as `wifi-panel`, `sound-panel`, `theme-panel` or `settings`, are
+  listed like any other command. Running one closes the command panel
+  first, then opens the other panel, which takes keyboard focus. So
+  `Super+Shift+P`, typing `wifi` and pressing `Enter` opens the Wi-Fi
+  quick panel without the mouse.
 - Opens on the focused output, above all windows, and takes keyboard
   focus. Built with iced and `iced_layershell`. See
   [UI toolkit](architecture.md#ui-toolkit).

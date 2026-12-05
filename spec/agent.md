@@ -3,6 +3,10 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
+> **(later)** The agent is planned for after the first steps. Nothing
+> here is built until the core, the window manager and the built-in
+> UIs work. See [Files](readme.md#files).
+
 `ri3` has a built-in AI assistant, the agent. The user asks in plain
 language ("put Firefox on workspace 2 and make the bar light", "why is
 my microphone silent?"), and the agent does the work by calling tools:

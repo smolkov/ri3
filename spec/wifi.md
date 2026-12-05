@@ -3,8 +3,8 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
-- Opened from the bar's network block, from the settings window, or by
-  command.
+- Opened from the [quick panel](#quick-panel), from the settings
+  window, or by command.
 - Turns Wi-Fi on and off, and shows the current connection: network
   name, signal strength and IP address.
 - Lists networks found by a scan with signal strength and security,
@@ -16,9 +16,70 @@ marked **(proposal)**.
 - Shows why a connection failed, such as a wrong password or no reply
   from the network.
 - The bar's network block shows the state: off, disconnected,
-  connecting, or connected with signal strength.
+  connecting, or connected with signal strength. Clicking it opens the
+  [quick panel](#quick-panel).
 - Built with iced as a normal window. See [UI toolkit](architecture.md#ui-toolkit).
 - Network calls run off the UI loop, so a slow scan or connect never
   freezes the window.
 - **(proposal)** Talks to NetworkManager over D-Bus. `iwd` is the
   alternative for systems without NetworkManager.
+
+## Quick panel
+
+A small popup for the things people do most often, without opening the
+full Wi-Fi window.
+
+```
+┌──────────────────────────────┐
+│ Wi-Fi                  [ ●━] │
+│ ▂▄▆█ HomeNet     Connected   │
+│      192.168.1.23 · 5 GHz    │
+│──────────────────────────────│
+│ ▂▄▆█ HomeNet          ✓      │
+│ ▂▄▆_ Office           🔒     │
+│ ▂▄__ Café-Guest              │
+│ ▂___ Neighbour-5G     🔒     │
+│──────────────────────────────│
+│ ✈ Airplane mode       [━○ ]  │
+│ ⟳ Scan        All settings…  │
+└──────────────────────────────┘
+```
+
+- **Opening:** click the bar's network block, or run
+  `wifi-panel`. Where it opens, and how it shares the bar with the
+  other quick panel, is in [Quick panels](status-bar.md#quick-panels).
+  It has no default key; one can be bound in the config.
+- **Status at the top:**
+  - A switch turns Wi-Fi on and off.
+  - The current network's name, signal strength and state:
+    connected, connecting, no internet, or disconnected.
+  - The IP address and band (2.4, 5 or 6 GHz), shown small.
+- **Networks:**
+  - Up to 8 networks from the last scan, strongest first. Each row
+    shows signal bars, the name, a lock for secured networks, and a
+    check mark on the current one.
+  - Saved networks come before unsaved ones of the same strength.
+  - Clicking a saved or open network connects to it.
+  - Clicking a secured network that isn't saved opens a password
+    field inline in its row. `Enter` connects; `Escape` cancels.
+  - Clicking the current network disconnects from it, after a
+    confirmation in the row.
+- **Bottom row:**
+  - An airplane-mode switch, the same one as on the settings Network
+    page.
+  - *Scan* runs a new scan.
+  - *All settings…* opens the full Wi-Fi window and closes the popup.
+- **Feedback:** a connection in progress shows a spinner in its row. A
+  failure shows the reason in the row, such as a wrong password or no
+  reply. The bar block changes at the same time.
+- **Keyboard:** the arrow keys move between rows, `Enter` acts on the
+  selected row, and `Escape` closes the popup.
+- **Closing:** `Escape`, clicking outside, or clicking the block again
+  closes it. It stays open while a connection is in progress or a
+  password field has text.
+- **No Wi-Fi hardware:** the panel shows "No Wi-Fi adapter" and the
+  *All settings…* button, which opens the settings Network page instead.
+- **Build:** iced and `iced_layershell`, as a layer-shell popup on the
+  top layer, sized to its content (about 320 px wide). It uses the
+  same network backend as the Wi-Fi window, and calls run off the UI
+  loop. It follows the [theme](theme.md).

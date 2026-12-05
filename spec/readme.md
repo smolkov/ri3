@@ -40,13 +40,19 @@ other tools.
 | [`panels.md`](panels.md) | Application runner, command panel, theme panel. |
 | [`lock-screen.md`](lock-screen.md) | The lock screen. |
 | [`settings.md`](settings.md) | The settings window and its pages. |
-| [`sound.md`](sound.md) | Sound management and Bluetooth audio. |
-| [`wifi.md`](wifi.md) | Wi-Fi management. |
+| [`sound.md`](sound.md) | Sound management, the sound quick panel, and Bluetooth audio. |
+| [`wifi.md`](wifi.md) | Wi-Fi management and the Wi-Fi quick panel. |
 | [`bluetooth.md`](bluetooth.md) | Bluetooth management. |
-| [`agent.md`](agent.md) | The AI agent: panel, tools, permissions, providers and models. |
+| [`agent.md`](agent.md) | **(later)** The AI agent: panel, tools, permissions, providers and models. |
 
 A topic that grows past a few screens moves into its own file here, and
 this table gets a line for it.
+
+Features marked **(later)** are planned but not part of the first
+steps. Their spec is kept so the design does not block them, but no
+work on them starts until the core, the window manager and the
+built-in UIs work. Their key bindings, crates and settings pages are
+reserved, not built.
 
 ## Terms
 

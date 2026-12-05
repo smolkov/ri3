@@ -18,7 +18,7 @@ ri3/
     ├── ri3-status/      status bar
     ├── ri3-run/         application runner
     ├── ri3-lock/        lock screen
-    └── ri3-agent/       AI agent
+    └── ri3-agent/       AI agent (later)
 ```
 
 ## Compositor
@@ -49,7 +49,7 @@ Protocols supported from the start:
 | Commands | Parses and runs commands against the tree. The only way the tree changes. |
 | Config | Loads and checks the config file, applies it, reloads it. |
 | IPC | A Unix socket for running commands and reading state from scripts. |
-| UIs | Status bar, runner, lock screen, command panel, theme panel, settings, sound, Wi-Fi, Bluetooth, agent. |
+| UIs | Status bar, runner, lock screen, command panel, theme panel, settings, sound, Wi-Fi, Bluetooth; the agent **(later)**. |
 
 The core runs one event loop. Work that may block (D-Bus, network, disk)
 runs off the loop and reports back through a channel.

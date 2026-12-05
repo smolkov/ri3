@@ -5,6 +5,10 @@ marked **(proposal)**.
 
 - A window for options people change often: displays, keyboard layout,
   appearance, idle and lock times.
+- Opened by the `settings` command, from the command panel or a key
+  binding. `settings <page>` opens it on one page, such as
+  `settings display` or `settings network`. If the window is already
+  open, it is focused and switches to that page.
 - **Appearance page:**
   - Picks a theme from the built-in themes and the files in `themes/`,
     each shown as a small preview of a window, the bar and a panel.
@@ -46,6 +50,64 @@ marked **(proposal)**.
     and revert after 15 seconds without an answer.
   - Writes `[output."<make> <model> <serial>"]` tables, so the settings
     follow the display across ports. See [Displays](configuration.md#displays).
+- **Keys page:**
+  - **Modifier:** picks what `Mod` means: `Super`, `Alt`, or another
+    modifier. All bindings that use `Mod` follow at once.
+  - **Bindings list:** every binding of the current mode, in groups:
+    *Windows*, *Workspaces*, *Panels*, *Sound*, *Programs*, *Other*.
+    Each row shows the keys, the command, and its description from the
+    command registry. Bindings that differ from the defaults are
+    marked *changed*; ones the user added are marked *custom*.
+  - **Search:** filters the list by keys, command or description.
+    Typing `Super+Shift+P` finds the binding on those keys.
+  - **Mode switch:** a drop-down above the list shows the bindings of
+    another mode, such as `resize`. Modes can be added, renamed and
+    removed.
+  - **Changing keys:** clicking a row's keys starts recording. The
+    next key combination pressed becomes the new binding. `Escape`
+    cancels and `Backspace` clears it. While recording, `ri3` passes
+    the keys to the settings window instead of running their
+    bindings.
+  - **Changing the command:** the command field offers completion from
+    the command registry, with the same argument choices as the
+    [command panel](panels.md#command-panel). An unknown command is
+    marked next to the field and is not saved.
+  - **Adding and removing:** *Add binding* adds an empty row to fill in.
+    Removing a default binding writes it with an empty command, as in
+    [Keys](configuration.md#keys), so it stays removed after updates.
+  - **Conflicts:** when new keys are already used in the same mode,
+    the page shows which binding has them. The user can *Replace* it,
+    which unbinds the other one, or *Cancel*. Keys the compositor
+    reserves, such as VT switching (`Ctrl+Alt+F1`…), cannot be bound.
+  - **Release bindings:** a checkbox per row runs the command when the
+    key is let go (`--release`).
+  - **Reset:** each changed row has a *Reset* button that brings back
+    its default. *Reset all* brings back every default after a
+    confirmation.
+  - **Default bindings:** a switch for `default-bindings`. Turning it
+    off asks for confirmation and warns if no binding would be left to
+    open a terminal, the command panel, or exit.
+  - **Cheat sheet:** *Show all keys* opens a printable overview of
+    every binding, grouped as above.
+- **Keyboard page:**
+  - **Layouts:** a list of keyboard layouts with their variants, added
+    from a searchable list of XKB layouts and ordered by dragging. The
+    first is the default. A preview shows the selected layout's keys.
+  - **Switching layouts:** picks the key combination for `layout next`
+    from common choices (`Alt+Shift`, both `Shift` keys, `Caps Lock`) or
+    records one. A choice that clashes with a binding on the Keys page
+    shows that binding.
+  - **Options:** common XKB options as switches, such as *Caps Lock as
+    Escape*, *Caps Lock as Ctrl* and *Compose key*. Other options can be
+    typed in.
+  - **Repeat:** sliders for repeat delay and rate, with a test field to
+    try them.
+  - **Num Lock** on at start, as a switch.
+  - **Per device:** when more than one keyboard is connected, a
+    drop-down picks one, and its own layout and options can be set.
+- Both pages write the `[keys]` and `[keyboard]` sections. See
+  [Keys](configuration.md#keys). A change applies as soon as it is
+  made, with no `reload` needed.
 - **Network page:**
   - **Overview:** every network device (Wi-Fi, Ethernet, VPN) with its
     state, connection name, IP address and speed where known.
@@ -80,8 +142,9 @@ marked **(proposal)**.
   [Sound management UI](sound.md), and a Bluetooth page
   that shows Bluetooth on/off and paired devices, and opens the
   [Bluetooth management UI](bluetooth.md).
-- Has an Agent page for the AI agent's provider, model, permissions
-  and history. See [Agent](agent.md#settings).
+- **(later)** Has an Agent page for the AI agent's provider, model,
+  permissions and history. See [Agent](agent.md#settings). Not shown
+  until the agent exists.
 - Except for the Network page, changes apply at once and are written
   back to the config file, and everything the window sets can also be
   set in the config by hand.
