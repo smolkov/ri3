@@ -148,7 +148,7 @@ what this RFC adds or decides.
    - Result: `cargo build` and `cargo test` pass on an empty workspace.
    - Tests: CI runs build, test, clippy and fmt.
 2. **Tree and layout**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/tree/`
    - Result: outputs, workspaces, splits in four layouts, floating,
      fullscreen, focus; layout rectangles.
