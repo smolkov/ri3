@@ -13,6 +13,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 use tracing::warn;
 
+use crate::layers::{ABOVE_WINDOWS, BELOW_WINDOWS};
 use crate::state::Ri3;
 
 /// What the keyboard filter decided.
@@ -124,11 +125,21 @@ impl Ri3 {
         pointer.frame(self);
     }
 
+    /// The surface under the pointer: layers above windows, windows,
+    /// then layers below.
     fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let (window, loc) = self.space.element_under(pos)?;
-        window
-            .surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL)
-            .map(|(s, p)| (s, (p + loc).to_f64()))
+        if let Some((s, p, _)) = self.layer_surface_under(pos, &ABOVE_WINDOWS) {
+            return Some((s, p));
+        }
+        let in_window = self.space.element_under(pos).and_then(|(window, loc)| {
+            window
+                .surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL)
+                .map(|(s, p)| (s, (p + loc).to_f64()))
+        });
+        in_window.or_else(|| {
+            self.layer_surface_under(pos, &BELOW_WINDOWS)
+                .map(|(s, p, _)| (s, p))
+        })
     }
 
     fn on_button<I: InputBackend>(&mut self, event: &I::PointerButtonEvent) {
@@ -137,15 +148,20 @@ impl Ri3 {
         if state == ButtonState::Pressed && !pointer.is_grabbed() {
             // Click to focus.
             let pos = pointer.current_location();
-            if let Some(id) = self
+            if let Some((_, _, layer)) = self.layer_surface_under(pos, &ABOVE_WINDOWS) {
+                self.click_layer(&layer);
+            } else if let Some(id) = self
                 .space
                 .element_under(pos)
                 .and_then(|(w, _)| Self::window_id_of(w))
             {
-                if self.tree.keyboard_focus() != Some(id) {
+                if self.tree.keyboard_focus() != Some(id) || self.layer_focus.is_some() {
+                    self.layer_focus = None;
                     let _ = self.tree.focus_window(id);
                     self.relayout();
                 }
+            } else if let Some((_, _, layer)) = self.layer_surface_under(pos, &BELOW_WINDOWS) {
+                self.click_layer(&layer);
             } else {
                 let name = self.space.output_under(pos).next().map(|o| o.name());
                 if let Some(output) = name.and_then(|n| self.tree.output_by_name(&n)) {

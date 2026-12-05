@@ -26,6 +26,8 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
+use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState, XdgToplevelSurfaceData};
 use smithay::wayland::shm::ShmState;
 use tracing::{info, warn};
@@ -60,6 +62,12 @@ pub struct Ri3 {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Ri3>,
     pub data_device_state: DataDeviceState,
+    pub layer_shell_state: WlrLayerShellState,
+    /// Not read, but owns the `xdg-decoration` global, so it must live.
+    #[allow(dead_code)]
+    pub xdg_decoration_state: XdgDecorationState,
+    /// A layer surface the user clicked that takes the keyboard on demand.
+    pub layer_focus: Option<WlSurface>,
     pub popups: PopupManager,
     pub seat: Seat<Ri3>,
     /// Where visible windows are, for pointer hit tests and output
@@ -98,6 +106,8 @@ impl Ri3 {
         let shm_state = ShmState::new::<Self>(dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let data_device_state = DataDeviceState::new::<Self>(dh);
+        let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
+        let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "seat0");
         let k = &config.keyboard;
@@ -121,6 +131,9 @@ impl Ri3 {
             output_manager_state,
             seat_state,
             data_device_state,
+            layer_shell_state,
+            xdg_decoration_state,
+            layer_focus: None,
             popups: PopupManager::default(),
             seat,
             space: Space::default(),
@@ -186,7 +199,8 @@ impl Ri3 {
         self.space.map_output(&output, (rect.x, rect.y));
         self.outputs.insert(name.clone(), output);
         self.tree.add_output(&name, rect);
-        self.relayout();
+        // Panels on it set the area for windows; this also lays out.
+        self.arrange_layers();
     }
 
     // ---- applying the tree ---------------------------------------------
@@ -255,10 +269,12 @@ impl Ri3 {
         }
         self.space.refresh();
 
-        let target = focus
-            .and_then(|id| self.windows.get(&id))
-            .and_then(|w| w.toplevel())
-            .map(|t| t.wl_surface().clone());
+        let target = self.layer_keyboard_focus().or_else(|| {
+            focus
+                .and_then(|id| self.windows.get(&id))
+                .and_then(|w| w.toplevel())
+                .map(|t| t.wl_surface().clone())
+        });
         let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
         if keyboard.current_focus() != target {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());

@@ -224,7 +224,13 @@ fn node_json(
         NodeKind::Output {
             name, rect, real, ..
         } => {
-            json!({"type": "output", "name": name, "rect": rect, "active": real})
+            json!({
+                "type": "output",
+                "name": name,
+                "rect": rect,
+                "usable": tree.output_usable(id),
+                "active": real,
+            })
         }
         NodeKind::Workspace {
             num, fullscreen, ..
@@ -268,7 +274,7 @@ pub fn workspaces_json(tree: &Tree) -> Value {
                 "id": ws.get(),
                 "num": tree.workspace_num(ws),
                 "output": tree.output_name(output),
-                "rect": tree.output_rect(output),
+                "rect": tree.output_usable(output),
                 "visible": tree.is_visible(ws),
                 "focused": ws == focused,
             })
@@ -287,6 +293,7 @@ pub fn outputs_json(tree: &Tree) -> Value {
                 "id": o.get(),
                 "name": tree.output_name(o),
                 "rect": tree.output_rect(o),
+                "usable": tree.output_usable(o),
                 "focused": o == focused,
                 "current_workspace": tree.visible_workspace(o).map(|w| tree.workspace_num(w)),
             })

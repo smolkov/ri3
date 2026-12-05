@@ -102,6 +102,10 @@ pub enum NodeKind {
     Output {
         name: String,
         rect: Rect,
+        /// The part of `rect` not taken by panels such as a status bar,
+        /// where tiled windows go; `None` is all of it. Fullscreen windows
+        /// still cover `rect`.
+        usable: Option<Rect>,
         visible: Option<NodeId>,
         /// False only for the hidden output that holds workspaces while no
         /// real output exists.
@@ -242,6 +246,7 @@ impl Tree {
             NodeKind::Output {
                 name: FALLBACK_OUTPUT.into(),
                 rect: FALLBACK_RECT,
+                usable: None,
                 visible: None,
                 real: false,
             },
@@ -332,6 +337,14 @@ impl Tree {
     pub fn output_rect(&self, output: NodeId) -> Rect {
         match self.node(output).kind {
             NodeKind::Output { rect, .. } => rect,
+            _ => panic!("{output} is not an output"),
+        }
+    }
+
+    /// The part of the output for tiled windows: without panels.
+    pub fn output_usable(&self, output: NodeId) -> Rect {
+        match self.node(output).kind {
+            NodeKind::Output { rect, usable, .. } => usable.unwrap_or(rect),
             _ => panic!("{output} is not an output"),
         }
     }

@@ -1,7 +1,5 @@
 //! The nested backend: `ri3` runs in a window of the current session.
 
-use std::time::Duration;
-
 use ri3_core::geometry::Rect;
 use ri3_core::theme::Theme;
 use smithay::backend::renderer::damage::OutputDamageTracker;
@@ -92,7 +90,7 @@ fn render(state: &mut Ri3) {
     let age = w.backend.buffer_age().unwrap_or(0);
     let result = match w.backend.bind() {
         Ok((renderer, mut framebuffer)) => {
-            let elements = state.output_elements(renderer, &layout, (0, 0).into());
+            let elements = state.output_elements(renderer, &w.output, &layout);
             w.damage_tracker
                 .render_output(
                     renderer,
@@ -115,15 +113,7 @@ fn render(state: &mut Ri3) {
         Err(e) => error!("render: {e}"),
     }
 
-    let time = state.start_time.elapsed();
-    for frame in &layout.frames {
-        if let Some(window) = state.windows.get(&frame.window) {
-            let output = &w.output;
-            window.send_frame(output, time, Some(Duration::ZERO), |_, _| {
-                Some(output.clone())
-            });
-        }
-    }
+    state.send_frames(&w.output, &layout);
     state.space.refresh();
     state.popups.cleanup();
     state.backend = Backend::Winit(w);

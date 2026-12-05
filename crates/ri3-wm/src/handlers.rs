@@ -24,13 +24,15 @@ use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
     set_data_device_focus,
 };
+use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
+use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_shell,
+    delegate_xdg_decoration, delegate_xdg_shell,
 };
 use tracing::warn;
 
@@ -50,6 +52,10 @@ impl CompositorHandler for Ri3 {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        if self.layer_commit(surface) {
+            self.backend.request_redraw();
+            return;
+        }
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -140,6 +146,29 @@ impl XdgShellHandler for Ri3 {
     }
 }
 
+/// ri3 draws borders and title bars itself, so it asks every client that
+/// supports `xdg-decoration` to leave its own decorations out.
+impl XdgDecorationHandler for Ri3 {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        server_side(&toplevel);
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
+        server_side(&toplevel);
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        server_side(&toplevel);
+    }
+}
+
+fn server_side(toplevel: &ToplevelSurface) {
+    toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
+    if toplevel.is_initial_configure_sent() {
+        toplevel.send_pending_configure();
+    }
+}
+
 impl SeatHandler for Ri3 {
     type KeyboardFocus = WlSurface;
     type PointerFocus = WlSurface;
@@ -184,3 +213,4 @@ delegate_xdg_shell!(Ri3);
 delegate_seat!(Ri3);
 delegate_data_device!(Ri3);
 delegate_output!(Ri3);
+delegate_xdg_decoration!(Ri3);

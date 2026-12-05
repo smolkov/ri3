@@ -38,15 +38,9 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
 
     handle
         .insert_source(Timer::from_duration(FRAME), move |_, (), state| {
-            let time = state.start_time.elapsed();
             if let Some(node) = state.tree.output_by_name(OUTPUT_NAME) {
-                for frame in state.tree.layout(node).frames {
-                    if let Some(window) = state.windows.get(&frame.window) {
-                        window.send_frame(&output, time, Some(Duration::ZERO), |_, _| {
-                            Some(output.clone())
-                        });
-                    }
-                }
+                let layout = state.tree.layout(node);
+                state.send_frames(&output, &layout);
             }
             state.space.refresh();
             state.popups.cleanup();

@@ -9,10 +9,15 @@ use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRen
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
 use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
-use smithay::desktop::Window;
+use std::time::Duration;
+
+use smithay::desktop::{Window, layer_map_for_output};
+use smithay::output::Output;
 use smithay::render_elements;
 use smithay::utils::{Point, Scale};
+use smithay::wayland::shell::wlr_layer::Layer;
 
+use crate::layers::{ABOVE_WINDOWS, BELOW_WINDOWS};
 use crate::state::Ri3;
 
 render_elements! {
@@ -87,13 +92,14 @@ fn border_strips(rect: Rect, content: Rect) -> [Rect; 4] {
 }
 
 impl Ri3 {
-    /// Elements for one output, topmost first. `origin` is the output's
-    /// position, as elements are drawn relative to it.
+    /// Elements for one output, topmost first: overlay and top layers,
+    /// windows with their borders, title bars, bottom and background
+    /// layers. A fullscreen window hides the top layer.
     pub fn output_elements<R>(
         &mut self,
         renderer: &mut R,
+        output: &Output,
         layout: &OutputLayout,
-        origin: Point<i32, smithay::utils::Logical>,
     ) -> Vec<OutputElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
@@ -101,6 +107,18 @@ impl Ri3 {
     {
         let theme = Theme::default();
         let mut elements = Vec::new();
+        let origin = self
+            .space
+            .output_geometry(output)
+            .map(|g| g.loc)
+            .unwrap_or_default();
+        let fullscreen = layout.frames.iter().any(|f| f.fullscreen);
+        let above: &[Layer] = if fullscreen {
+            &[Layer::Overlay]
+        } else {
+            &ABOVE_WINDOWS
+        };
+        elements.extend(layer_elements(renderer, output, above));
         let local = |r: Rect| Rect::new(r.x - origin.x, r.y - origin.y, r.width, r.height);
 
         // Frames are tiled first, then floating from bottom to top; draw
@@ -137,9 +155,56 @@ impl Ri3 {
                 elements.push(OutputElement::Solid(e));
             }
         }
+        elements.extend(layer_elements(renderer, output, &BELOW_WINDOWS));
         self.decorations.prune();
         elements
     }
+
+    /// Tells the clients shown on `output` that a frame was drawn, so they
+    /// draw their next one.
+    pub fn send_frames(&self, output: &Output, layout: &OutputLayout) {
+        let time = self.start_time.elapsed();
+        let throttle = Some(Duration::ZERO);
+        for frame in &layout.frames {
+            if let Some(window) = self.windows.get(&frame.window) {
+                window.send_frame(output, time, throttle, |_, _| Some(output.clone()));
+            }
+        }
+        let mut map = layer_map_for_output(output);
+        for layer in map.layers() {
+            layer.send_frame(output, time, throttle, |_, _| Some(output.clone()));
+        }
+        map.cleanup();
+    }
+}
+
+/// Layer surfaces on `layers` (given top down), topmost first.
+fn layer_elements<R>(renderer: &mut R, output: &Output, layers: &[Layer]) -> Vec<OutputElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + 'static,
+{
+    let map = layer_map_for_output(output);
+    let mut out = Vec::new();
+    for &layer in layers {
+        for surface in map.layers_on(layer).rev() {
+            let Some(geo) = map.layer_geometry(surface) else {
+                continue;
+            };
+            out.extend(
+                AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
+                    surface,
+                    renderer,
+                    geo.loc.to_physical(1),
+                    Scale::from(1.0),
+                    1.0,
+                )
+                .into_iter()
+                .map(OutputElement::Surface),
+            );
+        }
+    }
+    out
 }
 
 fn window_elements<R>(

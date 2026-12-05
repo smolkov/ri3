@@ -61,7 +61,8 @@ impl Tree {
         let Some(ws) = self.visible_workspace(output) else {
             return out;
         };
-        out.rects.insert(ws, rect);
+        let usable = self.output_usable(output);
+        out.rects.insert(ws, usable);
 
         if let Some(fs) = self.fullscreen_of(ws) {
             out.rects.insert(fs, rect);
@@ -77,7 +78,7 @@ impl Tree {
             return out;
         }
 
-        self.layout_children(ws, rect, &mut out);
+        self.layout_children(ws, usable, &mut out);
         for &f in &self.node(ws).floating {
             if let NodeKind::Window {
                 id,

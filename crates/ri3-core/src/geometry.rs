@@ -47,6 +47,16 @@ impl Rect {
         )
     }
 
+    /// The overlap of both, if it is not empty.
+    pub fn intersect(&self, other: Rect) -> Option<Self> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let (right, bottom) = (
+            self.right().min(other.right()),
+            self.bottom().min(other.bottom()),
+        );
+        (right > x && bottom > y).then(|| Self::new(x, y, right - x, bottom - y))
+    }
+
     /// Moved by `dx`, `dy`.
     pub const fn translate(&self, dx: i32, dy: i32) -> Self {
         Self::new(self.x + dx, self.y + dy, self.width, self.height)
@@ -178,5 +188,15 @@ mod tests {
             Some(50)
         );
         assert_eq!(Direction::Down.gap(&a, &Rect::new(0, 100, 10, 10)), Some(0));
+    }
+
+    #[test]
+    fn intersect() {
+        let a = Rect::new(0, 0, 100, 100);
+        assert_eq!(
+            a.intersect(Rect::new(50, -10, 100, 30)),
+            Some(Rect::new(50, 0, 50, 20))
+        );
+        assert_eq!(a.intersect(Rect::new(100, 0, 10, 10)), None);
     }
 }

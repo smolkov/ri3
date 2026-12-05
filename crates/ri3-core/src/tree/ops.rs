@@ -43,6 +43,7 @@ impl Tree {
             NodeKind::Output {
                 name: name.to_owned(),
                 rect,
+                usable: None,
                 visible: None,
                 real: true,
             },
@@ -117,10 +118,21 @@ impl Tree {
         Ok(())
     }
 
+    /// Sets the part of the output left by panels; `None` is all of it.
+    /// It is cut to the output, and an empty result counts as all of it.
+    pub fn set_output_usable(&mut self, output: NodeId, area: Option<Rect>) {
+        let full = self.output_rect(output);
+        let area = area.and_then(|a| a.intersect(full)).filter(|a| *a != full);
+        if let NodeKind::Output { usable, .. } = &mut self.node_mut(output).kind {
+            *usable = area;
+        }
+    }
+
     pub fn set_output_rect(&mut self, output: NodeId, new: Rect) {
         let old = self.output_rect(output);
-        if let NodeKind::Output { rect, .. } = &mut self.node_mut(output).kind {
+        if let NodeKind::Output { rect, usable, .. } = &mut self.node_mut(output).kind {
             *rect = new;
+            *usable = None;
         }
         // Floating windows keep their place relative to the output.
         let (dx, dy) = (new.x - old.x, new.y - old.y);

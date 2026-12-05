@@ -632,3 +632,24 @@ fn errors_say_what_is_wrong() {
         "no window with id 9"
     );
 }
+
+#[test]
+fn panels_shrink_tiling_but_not_fullscreen() {
+    let mut t = tree();
+    open(&mut t, 2);
+    let out = t.focused_output();
+    t.set_output_usable(out, Some(Rect::new(0, 30, 1920, 1050)));
+    assert_eq!(rect_of(&t, 1), Rect::new(0, 30, 960, 1050));
+    t.fullscreen_toggle().unwrap();
+    assert_eq!(rect_of(&t, 2), HD);
+    // Outside the output it is cut; all of it, or nothing left, is `None`.
+    t.set_output_usable(out, Some(Rect::new(-10, 0, 1000, 5000)));
+    assert_eq!(t.output_usable(out), Rect::new(0, 0, 990, 1080));
+    t.set_output_usable(out, Some(Rect::new(5000, 0, 10, 10)));
+    assert_eq!(t.output_usable(out), HD);
+    // A new output size starts without panels, until they are arranged.
+    t.set_output_usable(out, Some(Rect::new(0, 30, 1920, 1050)));
+    t.set_output_rect(out, Rect::new(0, 0, 1280, 720));
+    assert_eq!(t.output_usable(out), Rect::new(0, 0, 1280, 720));
+    check(&t);
+}

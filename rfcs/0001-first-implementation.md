@@ -186,11 +186,16 @@ what this RFC adds or decides.
    - Tests: IPC integration tests; headless smoke test (opens a `foot`
      window when `foot` is installed; no pixman, as nothing is drawn).
 7. **Layer-shell and decorations**
-   - Status: todo
-   - Files: `ri3-wm/src/`
+   - Status: done
+   - Files: `ri3-wm/src/layers.rs`, `ri3-wm/src/handlers.rs`,
+     `ri3-core/src/tree/`
    - Result: `waybar` and `fuzzel` work; windows draw no title bar of
-     their own.
-   - Tests: manual checklist with `waybar`.
+     their own. Panels shrink the area for tiled windows; fullscreen
+     windows still cover the output and hide the top layer. Exclusive
+     keyboard layers (launchers) take the keyboard; on-demand ones take
+     it when clicked.
+   - Tests: smoke test with a test client's window and 30 pixel panel;
+     manual check with `foot` (server-side decorations) and `swaybg`.
 8. **Tabbed and stacked title bars**
    - Status: todo
    - Files: `ri3-wm/src/render/`

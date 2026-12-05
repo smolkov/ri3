@@ -1,10 +1,11 @@
 //! Smoke test: starts `ri3 --headless`, drives it with `ri3msg` and
-//! checks the state through IPC. Opens a `foot` window when `foot` is
-//! installed.
+//! checks the state through IPC, with a test client's window and panel.
+
+mod client;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Output};
 use std::time::{Duration, Instant};
 
@@ -71,9 +72,15 @@ impl Drop for Ri3 {
     }
 }
 
-fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| Path::new(&d).join(program).is_file()))
+/// The tiled window named `app_id` in the tree, if there is one.
+fn window(tree: &Value, app_id: &str) -> Option<Value> {
+    if tree["type"] == "window" && tree["app_id"] == app_id {
+        return Some(tree.clone());
+    }
+    tree["nodes"]
+        .as_array()?
+        .iter()
+        .find_map(|n| window(n, app_id))
 }
 
 #[test]
@@ -92,45 +99,50 @@ fn headless_session() {
     assert_eq!(failed.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&failed.stderr).contains("focus"));
 
-    if on_path("foot") {
-        let mut events = UnixStream::connect(&ri3.socket).unwrap();
-        events
-            .write_all(b"{\"type\":\"subscribe\",\"events\":[\"window\"]}\n")
-            .unwrap();
-        events
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut events = BufReader::new(events).lines();
-        assert_eq!(events.next().unwrap().unwrap(), "{\"ok\":true}");
+    let mut events = UnixStream::connect(&ri3.socket).unwrap();
+    events
+        .write_all(b"{\"type\":\"subscribe\",\"events\":[\"window\"]}\n")
+        .unwrap();
+    events
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut events = BufReader::new(events).lines();
+    assert_eq!(events.next().unwrap().unwrap(), "{\"ok\":true}");
 
-        assert_eq!(ri3.json(&["exec", "foot"]), json!({"ok": true}));
-        let new: Value = serde_json::from_str(&events.next().unwrap().unwrap()).unwrap();
-        assert_eq!(
-            (new["event"].clone(), new["change"].clone()),
-            (json!("window"), json!("new"))
-        );
+    // A window fills the output.
+    let wayland = ri3.runtime.join("wayland-1");
+    client::spawn(&wayland, client::Kind::Window("test-window"));
+    let new: Value = serde_json::from_str(&events.next().unwrap().unwrap()).unwrap();
+    assert_eq!(
+        (new["event"].clone(), new["change"].clone()),
+        (json!("window"), json!("new"))
+    );
+    ri3.wait_for(|| {
+        window(&ri3.json(&["-t", "get_tree"]), "test-window")
+            .is_some_and(|w| w["rect"] == json!({"x": 0, "y": 0, "width": 1920, "height": 1080}))
+    });
 
-        let tree = ri3.json(&["-t", "get_tree"]);
-        let ws = &tree["nodes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|o| o["name"] == "headless")
-            .unwrap()["nodes"][0];
-        assert_eq!(ws["num"], 4);
-        let window = &ws["nodes"][0];
-        assert_eq!(window["type"], "window");
-        assert_eq!(window["rect"]["width"], 1920);
+    // A 30 pixel panel at the top takes its space from the window.
+    client::spawn(&wayland, client::Kind::Panel(30));
+    ri3.wait_for(|| {
+        window(&ri3.json(&["-t", "get_tree"]), "test-window")
+            .is_some_and(|w| w["rect"] == json!({"x": 0, "y": 30, "width": 1920, "height": 1050}))
+    });
+    let ws = ri3.json(&["-t", "get_workspaces"]);
+    assert_eq!(ws[0]["rect"]["y"], 30);
 
-        assert_eq!(ri3.json(&["kill"]), json!({"ok": true}));
-        loop {
-            let e: Value = serde_json::from_str(&events.next().unwrap().unwrap()).unwrap();
-            if e["change"] == "close" {
-                break;
-            }
+    // Fullscreen still covers all of it.
+    assert_eq!(ri3.json(&["fullscreen", "toggle"]), json!({"ok": true}));
+    let w = window(&ri3.json(&["-t", "get_tree"]), "test-window").unwrap();
+    assert_eq!(w["rect"]["height"], 1080);
+
+    // kill closes the window; the client goes away.
+    assert_eq!(ri3.json(&["kill"]), json!({"ok": true}));
+    loop {
+        let e: Value = serde_json::from_str(&events.next().unwrap().unwrap()).unwrap();
+        if e["change"] == "close" {
+            break;
         }
-    } else {
-        eprintln!("foot is not installed: no window opened");
     }
 
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));

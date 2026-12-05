@@ -1242,6 +1242,7 @@ dependencies = [
  "ri3-core",
  "serde_json",
  "smithay",
+ "smithay-client-toolkit",
  "tracing",
  "tracing-subscriber",
 ]

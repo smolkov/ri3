@@ -5,6 +5,7 @@ mod handlers;
 mod headless;
 mod input;
 mod ipc;
+mod layers;
 mod render;
 mod state;
 mod winit;
