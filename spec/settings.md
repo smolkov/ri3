@@ -80,6 +80,8 @@ marked **(proposal)**.
   [Sound management UI](sound.md), and a Bluetooth page
   that shows Bluetooth on/off and paired devices, and opens the
   [Bluetooth management UI](bluetooth.md).
+- Has an Agent page for the AI agent's provider, model, permissions
+  and history. See [Agent](agent.md#settings).
 - Except for the Network page, changes apply at once and are written
   back to the config file, and everything the window sets can also be
   set in the config by hand.

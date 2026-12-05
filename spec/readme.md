@@ -43,6 +43,7 @@ other tools.
 | [`sound.md`](sound.md) | Sound management and Bluetooth audio. |
 | [`wifi.md`](wifi.md) | Wi-Fi management. |
 | [`bluetooth.md`](bluetooth.md) | Bluetooth management. |
+| [`agent.md`](agent.md) | The AI agent: panel, tools, permissions, providers and models. |
 
 A topic that grows past a few screens moves into its own file here, and
 this table gets a line for it.

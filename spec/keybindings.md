@@ -8,7 +8,9 @@ marked **(proposal)**.
 - `Mod` is a modifier set in the config, `Super` by default.
 - Default bindings include `Super+Shift+P` → `command-panel`, which
   opens the [command panel](panels.md#command-panel), and `Super+Shift+T` →
-  `theme-panel`, which opens the [theme panel](panels.md#theme-panel).
+  `theme-panel`, which opens the [theme panel](panels.md#theme-panel),
+  and `Super+Shift+I` → `agent-panel`, which opens the
+  [agent panel](agent.md#agent-panel).
 - Modes: a named set of bindings, such as `resize`, entered and left by
   command. Only the bindings of the current mode are active.
 - Bindings match by key symbol, so they follow the keyboard layout.
