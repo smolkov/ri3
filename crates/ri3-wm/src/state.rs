@@ -1,0 +1,407 @@
+//! The compositor's state, and how tree changes reach Wayland clients.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::Command as Process;
+use std::sync::Arc;
+use std::time::Instant;
+
+use ri3_core::command::{self, Command, Effect};
+use ri3_core::config::{Config, ConfigError, DEFAULT_MODE};
+use ri3_core::geometry::Rect;
+use ri3_core::keys::Key;
+use ri3_core::tree::{Tree, WindowId, WindowInfo};
+use smithay::desktop::{PopupManager, Space, Window};
+use smithay::input::keyboard::{Keycode, XkbConfig, xkb};
+use smithay::input::{Seat, SeatState};
+use smithay::output::Output;
+use smithay::reexports::calloop::LoopSignal;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::reexports::wayland_server::DisplayHandle;
+use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
+use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::output::OutputManagerState;
+use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState, XdgToplevelSurfaceData};
+use smithay::wayland::shm::ShmState;
+use tracing::{info, warn};
+
+use crate::backend::Backend;
+use crate::render::Decorations;
+
+/// Per-client data Smithay needs.
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+pub struct Ri3 {
+    pub display_handle: DisplayHandle,
+    pub loop_signal: LoopSignal,
+    pub socket_name: OsString,
+    pub start_time: Instant,
+    pub backend: Backend,
+
+    // Wayland protocol state.
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    pub shm_state: ShmState,
+    /// Not read, but owns the `xdg-output` global, so it must live.
+    #[allow(dead_code)]
+    pub output_manager_state: OutputManagerState,
+    pub seat_state: SeatState<Ri3>,
+    pub data_device_state: DataDeviceState,
+    pub popups: PopupManager,
+    pub seat: Seat<Ri3>,
+    /// Where visible windows are, for pointer hit tests and output
+    /// enter/leave. The tree decides; this follows it.
+    pub space: Space<Window>,
+
+    // ri3.
+    pub tree: Tree,
+    pub config: Config,
+    pub config_path: Option<PathBuf>,
+    pub mode: String,
+    pub windows: HashMap<WindowId, Window>,
+    next_window: u64,
+    /// Smithay outputs by name.
+    pub outputs: HashMap<String, Output>,
+    pub decorations: Decorations,
+    /// Keys whose press ran a binding: their release is not sent to clients.
+    pub suppressed_keys: HashSet<Keycode>,
+    /// Release bindings waiting for their key to go up.
+    pub pending_release: HashMap<Keycode, Vec<Command>>,
+}
+
+impl Ri3 {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        display_handle: DisplayHandle,
+        loop_signal: LoopSignal,
+        socket_name: OsString,
+        config: Config,
+        config_path: Option<PathBuf>,
+    ) -> Result<Self, String> {
+        let dh = &display_handle;
+        let compositor_state = CompositorState::new::<Self>(dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(dh);
+        let shm_state = ShmState::new::<Self>(dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
+        let data_device_state = DataDeviceState::new::<Self>(dh);
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(dh, "seat0");
+        let k = &config.keyboard;
+        seat.add_keyboard(
+            xkb_config(&config),
+            i32::try_from(k.repeat_delay).unwrap_or(300),
+            i32::try_from(k.repeat_rate).unwrap_or(30),
+        )
+        .map_err(|e| format!("keyboard layout `{}`: {e}", k.layout))?;
+        seat.add_pointer();
+
+        Ok(Self {
+            display_handle,
+            loop_signal,
+            socket_name,
+            start_time: Instant::now(),
+            backend: Backend::None,
+            compositor_state,
+            xdg_shell_state,
+            shm_state,
+            output_manager_state,
+            seat_state,
+            data_device_state,
+            popups: PopupManager::default(),
+            seat,
+            space: Space::default(),
+            tree: Tree::new(config.tree.clone()),
+            config,
+            config_path,
+            mode: DEFAULT_MODE.to_owned(),
+            windows: HashMap::new(),
+            next_window: 1,
+            outputs: HashMap::new(),
+            decorations: Decorations::default(),
+            suppressed_keys: HashSet::new(),
+            pending_release: HashMap::new(),
+        })
+    }
+
+    // ---- windows -------------------------------------------------------
+
+    pub fn add_toplevel(&mut self, toplevel: ToplevelSurface) {
+        let id = WindowId(self.next_window);
+        self.next_window += 1;
+        let info = toplevel_info(&toplevel);
+        let window = Window::new_wayland_window(toplevel);
+        window.user_data().insert_if_missing(|| id);
+        self.windows.insert(id, window);
+        self.tree.add_window(id, info);
+        self.relayout();
+    }
+
+    pub fn remove_toplevel(&mut self, toplevel: &ToplevelSurface) {
+        if let Some(id) = self.window_id_for(toplevel.wl_surface()) {
+            if let Some(w) = self.windows.remove(&id) {
+                self.space.unmap_elem(&w);
+            }
+            let _ = self.tree.remove_window(id);
+            self.relayout();
+        }
+    }
+
+    pub fn update_toplevel_info(&mut self, toplevel: &ToplevelSurface) {
+        if let Some(id) = self.window_id_for(toplevel.wl_surface()) {
+            let _ = self.tree.set_window_info(id, toplevel_info(toplevel));
+        }
+    }
+
+    pub fn window_id_for(&self, surface: &WlSurface) -> Option<WindowId> {
+        self.windows
+            .iter()
+            .find(|(_, w)| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
+            .map(|(&id, _)| id)
+    }
+
+    pub fn window_id_of(window: &Window) -> Option<WindowId> {
+        window.user_data().get::<WindowId>().copied()
+    }
+
+    // ---- outputs -------------------------------------------------------
+
+    pub fn add_output(&mut self, output: Output, rect: Rect) {
+        let name = output.name();
+        self.space.map_output(&output, (rect.x, rect.y));
+        self.outputs.insert(name.clone(), output);
+        self.tree.add_output(&name, rect);
+        self.relayout();
+    }
+
+    // ---- applying the tree ---------------------------------------------
+
+    /// Makes Wayland match the tree: window sizes and states, what is
+    /// visible, and keyboard focus. Call after every tree change.
+    pub fn relayout(&mut self) {
+        let focus = self.tree.keyboard_focus();
+        let mut visible = HashSet::new();
+        let mut floating_on_top = Vec::new();
+
+        for (_, layout) in self.tree.layout_all() {
+            for frame in &layout.frames {
+                let Some(window) = self.windows.get(&frame.window) else {
+                    continue;
+                };
+                visible.insert(frame.window);
+                let c = frame.content;
+                if let Some(toplevel) = window.toplevel() {
+                    toplevel.with_pending_state(|s| {
+                        s.size = Some(Size::from((c.width, c.height)));
+                        let tiled = !frame.floating && !frame.fullscreen;
+                        for st in [
+                            xdg_toplevel::State::TiledLeft,
+                            xdg_toplevel::State::TiledRight,
+                            xdg_toplevel::State::TiledTop,
+                            xdg_toplevel::State::TiledBottom,
+                        ] {
+                            if tiled {
+                                s.states.set(st);
+                            } else {
+                                s.states.unset(st);
+                            }
+                        }
+                        if frame.fullscreen {
+                            s.states.set(xdg_toplevel::State::Fullscreen);
+                        } else {
+                            s.states.unset(xdg_toplevel::State::Fullscreen);
+                        }
+                    });
+                    window.set_activated(focus == Some(frame.window));
+                    if toplevel.is_initial_configure_sent() {
+                        toplevel.send_pending_configure();
+                    }
+                }
+                let loc: Point<i32, Logical> = Point::from((c.x, c.y)) - window.geometry().loc;
+                if frame.floating {
+                    floating_on_top.push((window.clone(), loc));
+                } else {
+                    self.space.map_element(window.clone(), loc, false);
+                }
+            }
+        }
+        // Floating windows go above tiled ones, in their order.
+        for (window, loc) in floating_on_top {
+            self.space.map_element(window, loc, false);
+        }
+        let hidden: Vec<Window> = self
+            .windows
+            .iter()
+            .filter(|(id, _)| !visible.contains(id))
+            .map(|(_, w)| w.clone())
+            .collect();
+        for w in hidden {
+            self.space.unmap_elem(&w);
+        }
+        self.space.refresh();
+
+        let target = focus
+            .and_then(|id| self.windows.get(&id))
+            .and_then(|w| w.toplevel())
+            .map(|t| t.wl_surface().clone());
+        let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        if keyboard.current_focus() != target {
+            keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
+        }
+        self.backend.request_redraw();
+    }
+
+    // ---- commands ------------------------------------------------------
+
+    /// Runs commands from a key binding (and later IPC), then applies
+    /// their effects and the new tree.
+    pub fn run_commands(&mut self, commands: &[Command]) -> Result<(), String> {
+        let effects = command::run_parsed(&mut self.tree, commands).map_err(|e| e.to_string())?;
+        for effect in effects {
+            self.apply_effect(effect)?;
+        }
+        self.relayout();
+        Ok(())
+    }
+
+    fn apply_effect(&mut self, effect: Effect) -> Result<(), String> {
+        match effect {
+            Effect::Close(id) => {
+                if let Some(t) = self.windows.get(&id).and_then(|w| w.toplevel()) {
+                    t.send_close();
+                }
+            }
+            Effect::Spawn(cmd) => self.spawn(&cmd),
+            Effect::Exit => {
+                info!("exit");
+                self.loop_signal.stop();
+            }
+            Effect::Reload => {
+                if let Err(e) = self.reload() {
+                    return Err(format!("reload: {e}; the old config stays"));
+                }
+            }
+            Effect::Mode(m) => {
+                if !self.config.modes.contains_key(&m) {
+                    return Err(format!("no mode named `{m}`"));
+                }
+                info!("mode {m}");
+                self.mode = m;
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts a program through `sh -c`, with this session's environment.
+    pub fn spawn(&self, cmd: &str) {
+        info!("exec {cmd}");
+        let mut p = Process::new("sh");
+        p.arg("-c")
+            .arg(cmd)
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env("XDG_CURRENT_DESKTOP", "ri3")
+            .env("XDG_SESSION_TYPE", "wayland");
+        match p.spawn() {
+            // A thread reaps the child, so it does not stay a zombie.
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+            }
+            Err(e) => warn!("exec `{cmd}`: {e}"),
+        }
+    }
+
+    /// Reads the config file again. On error the old config stays.
+    pub fn reload(&mut self) -> Result<(), ConfigError> {
+        let config = match &self.config_path {
+            Some(p) => Config::load(p)?,
+            None => Config::default(),
+        };
+        check_key_names(&config)?;
+        for w in &config.warnings {
+            warn!("config: {w}");
+        }
+        let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        if config.keyboard != self.config.keyboard {
+            keyboard
+                .set_xkb_config(self, xkb_config(&config))
+                .map_err(|e| ConfigError {
+                    line: None,
+                    message: format!("keyboard layout `{}`: {e}", config.keyboard.layout),
+                })?;
+            keyboard.change_repeat_info(
+                i32::try_from(config.keyboard.repeat_rate).unwrap_or(30),
+                i32::try_from(config.keyboard.repeat_delay).unwrap_or(300),
+            );
+        }
+        self.tree.options.focus_wrap = config.tree.focus_wrap;
+        self.tree.options.auto_back_and_forth = config.tree.auto_back_and_forth;
+        if !config.modes.contains_key(&self.mode) {
+            self.mode = DEFAULT_MODE.to_owned();
+        }
+        self.config = config;
+        info!("config reloaded");
+        Ok(())
+    }
+}
+
+pub fn xkb_config(config: &Config) -> XkbConfig<'_> {
+    let k = &config.keyboard;
+    XkbConfig {
+        layout: &k.layout,
+        variant: &k.variant,
+        options: (!k.options.is_empty()).then(|| k.options.clone()),
+        ..XkbConfig::default()
+    }
+}
+
+/// Rejects bindings whose key is not an XKB key name.
+pub fn check_key_names(config: &Config) -> Result<(), ConfigError> {
+    for bindings in config.modes.values() {
+        for b in bindings {
+            if let Key::Sym(name) = &b.combo.key
+                && xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE).raw() == 0
+            {
+                return Err(ConfigError {
+                    line: b.line,
+                    message: format!("unknown key `{name}` in `{}`", b.combo),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn toplevel_info(toplevel: &ToplevelSurface) -> WindowInfo {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        let data = states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .and_then(|d| d.lock().ok());
+        WindowInfo {
+            app_id: data
+                .as_ref()
+                .and_then(|d| d.app_id.clone())
+                .unwrap_or_default(),
+            title: data
+                .as_ref()
+                .and_then(|d| d.title.clone())
+                .unwrap_or_default(),
+        }
+    })
+}
+
+/// So `insert_client` can be called with the right data.
+pub fn client_data() -> Arc<ClientState> {
+    Arc::new(ClientState::default())
+}

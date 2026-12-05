@@ -1,0 +1,208 @@
+//! Keyboard and pointer input.
+
+use ri3_core::command::Command;
+use ri3_core::keys::{Key, Modifiers};
+use smithay::backend::input::{
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+};
+use smithay::desktop::WindowSurfaceType;
+use smithay::input::keyboard::{FilterResult, KeysymHandle, ModifiersState, xkb};
+use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Point, SERIAL_COUNTER};
+use tracing::warn;
+
+use crate::state::Ri3;
+
+/// What the keyboard filter decided.
+enum KeyAction {
+    Run(Vec<Command>),
+    /// Swallow the key: the release of a key whose press ran a binding.
+    Swallow,
+}
+
+impl Ri3 {
+    pub fn handle_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        match event {
+            InputEvent::Keyboard { event } => self.on_key::<I>(&event),
+            InputEvent::PointerMotionAbsolute { event } => {
+                let Some(output) = self.space.outputs().next().cloned() else {
+                    return;
+                };
+                let geo = self.space.output_geometry(&output).unwrap_or_default();
+                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                self.pointer_motion(pos, event.time_msec());
+            }
+            InputEvent::PointerButton { event } => self.on_button::<I>(&event),
+            InputEvent::PointerAxis { event } => self.on_axis::<I>(&event),
+            _ => {}
+        }
+    }
+
+    fn on_key<I: InputBackend>(&mut self, event: &I::KeyboardKeyEvent) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let time = Event::time_msec(event);
+        let code = event.key_code();
+        let state = event.state();
+        let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        let action = keyboard.input(self, code, state, serial, time, |ri3, mods, handle| {
+            ri3.filter_key(code, state, mods, &handle)
+        });
+        match action {
+            Some(KeyAction::Run(commands)) => {
+                if let Err(e) = self.run_commands(&commands) {
+                    warn!("{e}");
+                }
+            }
+            Some(KeyAction::Swallow) | None => {}
+        }
+    }
+
+    /// Decides whether a key runs a binding or goes to the focused client.
+    fn filter_key(
+        &mut self,
+        code: smithay::input::keyboard::Keycode,
+        state: KeyState,
+        mods: &ModifiersState,
+        handle: &KeysymHandle<'_>,
+    ) -> FilterResult<KeyAction> {
+        if state == KeyState::Released {
+            if let Some(commands) = self.pending_release.remove(&code) {
+                self.suppressed_keys.remove(&code);
+                return FilterResult::Intercept(KeyAction::Run(commands));
+            }
+            if self.suppressed_keys.remove(&code) {
+                return FilterResult::Intercept(KeyAction::Swallow);
+            }
+            return FilterResult::Forward;
+        }
+
+        let pressed = modifiers(mods);
+        let digit = match code.raw() {
+            // XKB keycodes of the number row: 1 is 10, …, 9 is 18, 0 is 19.
+            c @ 10..=18 => Some((c - 9) as u8),
+            19 => Some(0),
+            _ => None,
+        };
+        let sym = handle
+            .raw_latin_sym_or_raw_current_sym()
+            .map(|s| xkb::keysym_get_name(s).to_ascii_lowercase());
+        let found = self.config.bindings(&self.mode).iter().find(|b| {
+            b.combo.mods == pressed
+                && match &b.combo.key {
+                    Key::Digit(d) => digit == Some(*d),
+                    Key::Sym(s) => sym.as_deref() == Some(s.as_str()),
+                }
+        });
+        match found {
+            Some(b) if b.combo.release => {
+                self.pending_release.insert(code, b.commands.clone());
+                self.suppressed_keys.insert(code);
+                FilterResult::Intercept(KeyAction::Swallow)
+            }
+            Some(b) => {
+                self.suppressed_keys.insert(code);
+                FilterResult::Intercept(KeyAction::Run(b.commands.clone()))
+            }
+            None => FilterResult::Forward,
+        }
+    }
+
+    pub fn pointer_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
+        let focus = self.surface_under(pos);
+        let pointer = self.seat.get_pointer().expect("seat has a pointer");
+        pointer.motion(
+            self,
+            focus,
+            &MotionEvent {
+                location: pos,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (window, loc) = self.space.element_under(pos)?;
+        window
+            .surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL)
+            .map(|(s, p)| (s, (p + loc).to_f64()))
+    }
+
+    fn on_button<I: InputBackend>(&mut self, event: &I::PointerButtonEvent) {
+        let pointer = self.seat.get_pointer().expect("seat has a pointer");
+        let state = event.state();
+        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+            // Click to focus.
+            let pos = pointer.current_location();
+            if let Some(id) = self
+                .space
+                .element_under(pos)
+                .and_then(|(w, _)| Self::window_id_of(w))
+            {
+                if self.tree.keyboard_focus() != Some(id) {
+                    let _ = self.tree.focus_window(id);
+                    self.relayout();
+                }
+            } else {
+                let name = self.space.output_under(pos).next().map(|o| o.name());
+                if let Some(output) = name.and_then(|n| self.tree.output_by_name(&n)) {
+                    self.tree.focus_output(output);
+                    self.relayout();
+                }
+            }
+        }
+        pointer.button(
+            self,
+            &ButtonEvent {
+                button: event.button_code(),
+                state,
+                serial: SERIAL_COUNTER.next_serial(),
+                time: Event::time_msec(event),
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn on_axis<I: InputBackend>(&mut self, event: &I::PointerAxisEvent) {
+        let source = event.source();
+        let mut frame = AxisFrame::new(Event::time_msec(event)).source(source);
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let amount = event
+                .amount(axis)
+                .or_else(|| event.amount_v120(axis).map(|v| v * 15.0 / 120.0));
+            if let Some(amount) = amount
+                && amount != 0.0
+            {
+                frame = frame
+                    .relative_direction(axis, event.relative_direction(axis))
+                    .value(axis, amount);
+                if let Some(v120) = event.amount_v120(axis) {
+                    frame = frame.v120(axis, v120 as i32);
+                }
+            } else if source == AxisSource::Finger {
+                frame = frame.stop(axis);
+            }
+        }
+        let pointer = self.seat.get_pointer().expect("seat has a pointer");
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+}
+
+fn modifiers(m: &ModifiersState) -> Modifiers {
+    let mut out = Modifiers::NONE;
+    for (on, flag) in [
+        (m.shift, Modifiers::SHIFT),
+        (m.ctrl, Modifiers::CTRL),
+        (m.alt, Modifiers::ALT),
+        (m.logo, Modifiers::SUPER),
+    ] {
+        if on {
+            out = out.with(flag);
+        }
+    }
+    out
+}

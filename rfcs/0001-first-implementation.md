@@ -166,16 +166,17 @@ what this RFC adds or decides.
      errors carry the line number and reason.
    - Tests: an empty file, every key, invalid files.
 5. **Nested compositor**
-   - Status: todo
+   - Status: done
    - Files: `ri3-wm/src/`
    - Result: `ri3 --nested` shows `xdg-shell` windows tiled with
      borders; bindings run commands; workspaces work.
-   - Tests: headless smoke test; manual checklist.
+   - Tests: manual checklist. The headless smoke test moved to step 6,
+     because it needs IPC to read the tree.
 6. **IPC and `ri3msg`**
    - Status: todo
    - Files: `ri3-core/src/ipc/`, `ri3-wm/src/ipc.rs`, `ri3-wm/src/bin/ri3msg.rs`
    - Result: commands, state queries and events over the socket.
-   - Tests: IPC integration tests.
+   - Tests: IPC integration tests; headless smoke test.
 7. **Layer-shell and decorations**
    - Status: todo
    - Files: `ri3-wm/src/`
