@@ -2,7 +2,9 @@
 
 mod backend;
 mod handlers;
+mod headless;
 mod input;
+mod ipc;
 mod render;
 mod state;
 mod winit;
@@ -21,18 +23,21 @@ use crate::state::{Ri3, check_key_names, client_data};
 
 struct Args {
     nested: bool,
+    headless: bool,
     config: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
         nested: false,
+        headless: false,
         config: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
             "--nested" => args.nested = true,
+            "--headless" => args.headless = true,
             "--config" | "-c" => {
                 args.config = Some(it.next().ok_or("--config needs a path")?.into());
             }
@@ -44,6 +49,7 @@ fn parse_args() -> Result<Args, String> {
                 println!(
                     "usage: ri3 [--nested] [--config PATH]\n\n  \
                      --nested       run in a window of the current session\n  \
+                     --headless     run without a screen (for tests)\n  \
                      --config PATH  config file (default $XDG_CONFIG_HOME/ri3/config)"
                 );
                 std::process::exit(0);
@@ -78,7 +84,10 @@ fn load_config(path: Option<&PathBuf>) -> Config {
 
 fn run() -> Result<(), String> {
     let args = parse_args()?;
-    if !args.nested {
+    if args.nested && args.headless {
+        return Err("--nested and --headless exclude each other".into());
+    }
+    if !args.nested && !args.headless {
         return Err(
             "running from a TTY is not built yet (RFC 0001 step 9); use `ri3 --nested`".into(),
         );
@@ -119,7 +128,12 @@ fn run() -> Result<(), String> {
         config,
         config_path,
     )?;
-    winit::init(&mut state, &handle)?;
+    ipc::init(&mut state, &handle)?;
+    if args.headless {
+        headless::init(&mut state, &handle)?;
+    } else {
+        winit::init(&mut state, &handle)?;
+    }
     info!(
         "listening on WAYLAND_DISPLAY={}",
         socket_name.to_string_lossy()

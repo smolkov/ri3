@@ -10,6 +10,7 @@ use std::time::Instant;
 use ri3_core::command::{self, Command, Effect};
 use ri3_core::config::{Config, ConfigError, DEFAULT_MODE};
 use ri3_core::geometry::Rect;
+use ri3_core::ipc::{Event, SOCKET_ENV};
 use ri3_core::keys::Key;
 use ri3_core::tree::{Tree, WindowId, WindowInfo};
 use smithay::desktop::{PopupManager, Space, Window};
@@ -79,6 +80,7 @@ pub struct Ri3 {
     pub suppressed_keys: HashSet<Keycode>,
     /// Release bindings waiting for their key to go up.
     pub pending_release: HashMap<Keycode, Vec<Command>>,
+    pub ipc: crate::ipc::IpcServer,
 }
 
 impl Ri3 {
@@ -132,6 +134,7 @@ impl Ri3 {
             decorations: Decorations::default(),
             suppressed_keys: HashSet::new(),
             pending_release: HashMap::new(),
+            ipc: crate::ipc::IpcServer::default(),
         })
     }
 
@@ -161,6 +164,7 @@ impl Ri3 {
     pub fn update_toplevel_info(&mut self, toplevel: &ToplevelSurface) {
         if let Some(id) = self.window_id_for(toplevel.wl_surface()) {
             let _ = self.tree.set_window_info(id, toplevel_info(toplevel));
+            self.emit_tree_events();
         }
     }
 
@@ -259,20 +263,28 @@ impl Ri3 {
         if keyboard.current_focus() != target {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
         }
+        self.emit_tree_events();
         self.backend.request_redraw();
     }
 
     // ---- commands ------------------------------------------------------
 
-    /// Runs commands from a key binding (and later IPC), then applies
+    /// Runs commands from a key binding or IPC, then applies
     /// their effects and the new tree.
     pub fn run_commands(&mut self, commands: &[Command]) -> Result<(), String> {
         let effects = command::run_parsed(&mut self.tree, commands).map_err(|e| e.to_string())?;
+        // The tree has changed already: apply every effect and the layout
+        // even when one effect fails, then report the first failure.
+        let mut result = Ok(());
         for effect in effects {
-            self.apply_effect(effect)?;
+            if let Err(e) = self.apply_effect(effect)
+                && result.is_ok()
+            {
+                result = Err(e);
+            }
         }
         self.relayout();
-        Ok(())
+        result
     }
 
     fn apply_effect(&mut self, effect: Effect) -> Result<(), String> {
@@ -291,13 +303,15 @@ impl Ri3 {
                 if let Err(e) = self.reload() {
                     return Err(format!("reload: {e}; the old config stays"));
                 }
+                self.emit(&[Event::Reload]);
             }
             Effect::Mode(m) => {
                 if !self.config.modes.contains_key(&m) {
                     return Err(format!("no mode named `{m}`"));
                 }
                 info!("mode {m}");
-                self.mode = m;
+                self.mode.clone_from(&m);
+                self.emit(&[Event::Mode { name: m }]);
             }
         }
         Ok(())
@@ -312,6 +326,9 @@ impl Ri3 {
             .env("WAYLAND_DISPLAY", &self.socket_name)
             .env("XDG_CURRENT_DESKTOP", "ri3")
             .env("XDG_SESSION_TYPE", "wayland");
+        if let Some(sock) = &self.ipc.path {
+            p.env(SOCKET_ENV, sock);
+        }
         match p.spawn() {
             // A thread reaps the child, so it does not stay a zombie.
             Ok(mut child) => {

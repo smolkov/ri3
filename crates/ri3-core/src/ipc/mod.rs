@@ -1,0 +1,367 @@
+//! The IPC protocol. See `spec/architecture.md#ipc`.
+//!
+//! One JSON message per line, both ways. A client sends requests and gets
+//! one reply per request, in order. After `subscribe` the server also sends
+//! events, each with an `event` field, which replies never have.
+//!
+//! Requests:
+//!
+//! ```text
+//! {"type":"command","command":"workspace 3"}  → {"ok":true} or {"ok":false,"error":"…"}
+//! {"type":"get_tree"}                         → the tree, root first
+//! {"type":"get_workspaces"}                   → [{"num":1,"output":"DP-1",…}, …]
+//! {"type":"get_outputs"}                      → [{"name":"DP-1",…}, …]
+//! {"type":"subscribe","events":["window"]}    → {"ok":true}, then events
+//! ```
+//!
+//! This module has no sockets: [`Connection`] turns bytes in into lines
+//! out, so the compositor and the tests share it.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::tree::{Layout, NodeId, NodeKind, Tree, WindowId};
+
+#[cfg(test)]
+mod tests;
+
+/// The socket's file name in `$XDG_RUNTIME_DIR/ri3/`.
+pub const SOCKET_NAME: &str = "ipc.sock";
+/// The environment variable that holds the socket path.
+pub const SOCKET_ENV: &str = "RI3_SOCK";
+
+/// Where clients look for the socket: `RI3_SOCK`, else the default path.
+pub fn socket_path() -> Option<std::path::PathBuf> {
+    std::env::var_os(SOCKET_ENV)
+        .map(Into::into)
+        .or_else(default_socket_path)
+}
+
+/// `$XDG_RUNTIME_DIR/ri3/ipc.sock`, where the compositor puts the socket.
+pub fn default_socket_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|d| std::path::PathBuf::from(d).join("ri3").join(SOCKET_NAME))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    Command { command: String },
+    GetTree,
+    GetWorkspaces,
+    GetOutputs,
+    Subscribe { events: Vec<EventKind> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    Window,
+    Workspace,
+    Mode,
+    Reload,
+}
+
+impl EventKind {
+    pub const ALL: [Self; 4] = [Self::Window, Self::Workspace, Self::Mode, Self::Reload];
+}
+
+/// Something that happened, sent to subscribed clients.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    /// `change` is `new`, `close`, `focus` or `title`.
+    Window {
+        change: &'static str,
+        id: u64,
+        app_id: String,
+        title: String,
+    },
+    /// `change` is `focus`; `old` is the workspace focused before.
+    Workspace {
+        change: &'static str,
+        num: u8,
+        old: Option<u8>,
+    },
+    Mode {
+        name: String,
+    },
+    Reload,
+}
+
+impl Event {
+    pub const fn kind(&self) -> EventKind {
+        match self {
+            Self::Window { .. } => EventKind::Window,
+            Self::Workspace { .. } => EventKind::Workspace,
+            Self::Mode { .. } => EventKind::Mode,
+            Self::Reload => EventKind::Reload,
+        }
+    }
+}
+
+/// What the IPC server needs from the compositor.
+pub trait Handler {
+    /// Runs a command chain; the error is the message to show.
+    fn command(&mut self, text: &str) -> Result<(), String>;
+    fn tree(&self) -> &Tree;
+}
+
+/// One client: its unfinished input line and its subscriptions.
+#[derive(Debug, Default)]
+pub struct Connection {
+    buffer: Vec<u8>,
+    subscribed: BTreeSet<EventKind>,
+}
+
+/// Longest request line; longer input closes the connection.
+pub const MAX_LINE: usize = 1 << 20;
+
+impl Connection {
+    /// Takes bytes read from the client and returns the reply lines to
+    /// write, each ending in `\n`. `Err` means the client misbehaved and
+    /// should be dropped.
+    pub fn receive(
+        &mut self,
+        bytes: &[u8],
+        handler: &mut impl Handler,
+    ) -> Result<Vec<String>, String> {
+        self.buffer.extend_from_slice(bytes);
+        let mut out = Vec::new();
+        while let Some(end) = self.buffer.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.buffer.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&line[..end]);
+            if line.trim().is_empty() {
+                continue;
+            }
+            let mut reply = self.request(line.trim(), handler).to_string();
+            reply.push('\n');
+            out.push(reply);
+        }
+        if self.buffer.len() > MAX_LINE {
+            return Err("request line too long".into());
+        }
+        Ok(out)
+    }
+
+    fn request(&mut self, line: &str, handler: &mut impl Handler) -> Value {
+        let request: Request = match serde_json::from_str(line) {
+            Ok(r) => r,
+            Err(e) => return json!({"ok": false, "error": format!("bad request: {e}")}),
+        };
+        match request {
+            Request::Command { command } => match handler.command(&command) {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            },
+            Request::GetTree => tree_json(handler.tree()),
+            Request::GetWorkspaces => workspaces_json(handler.tree()),
+            Request::GetOutputs => outputs_json(handler.tree()),
+            Request::Subscribe { events } => {
+                self.subscribed.extend(events);
+                json!({"ok": true})
+            }
+        }
+    }
+
+    pub fn is_subscribed(&self, kind: EventKind) -> bool {
+        self.subscribed.contains(&kind)
+    }
+
+    /// The line to send this client for `event`, if it subscribed to it.
+    pub fn event_line(&self, event: &Event) -> Option<String> {
+        self.is_subscribed(event.kind()).then(|| event_line(event))
+    }
+}
+
+pub fn event_line(event: &Event) -> String {
+    let mut s = serde_json::to_string(event).unwrap_or_default();
+    s.push('\n');
+    s
+}
+
+const fn layout_name(layout: Layout) -> &'static str {
+    match layout {
+        Layout::SplitH => "splith",
+        Layout::SplitV => "splitv",
+        Layout::Tabbed => "tabbed",
+        Layout::Stacked => "stacked",
+    }
+}
+
+/// The whole tree as JSON: each node has `id`, `type`, `layout`,
+/// `focused`, `focus` (children, most recent first), `nodes` and
+/// `floating_nodes`, plus fields for its type and `rect` when visible.
+pub fn tree_json(tree: &Tree) -> Value {
+    let rects: std::collections::HashMap<NodeId, crate::geometry::Rect> = tree
+        .layout_all()
+        .into_iter()
+        .flat_map(|(_, l)| l.rects)
+        .collect();
+    node_json(tree, tree.root(), &rects)
+}
+
+fn node_json(
+    tree: &Tree,
+    id: NodeId,
+    rects: &std::collections::HashMap<NodeId, crate::geometry::Rect>,
+) -> Value {
+    let node = tree.node(id);
+    let children =
+        |ids: &[NodeId]| -> Vec<Value> { ids.iter().map(|&c| node_json(tree, c, rects)).collect() };
+    let mut v = json!({
+        "id": id.get(),
+        "layout": layout_name(node.layout),
+        "focused": tree.focused() == id,
+        "focus": node.focus.iter().map(|f| f.get()).collect::<Vec<_>>(),
+        "nodes": children(&node.children),
+        "floating_nodes": children(&node.floating),
+    });
+    let extra = match &node.kind {
+        NodeKind::Root => json!({"type": "root"}),
+        NodeKind::Output {
+            name, rect, real, ..
+        } => {
+            json!({"type": "output", "name": name, "rect": rect, "active": real})
+        }
+        NodeKind::Workspace {
+            num, fullscreen, ..
+        } => json!({
+            "type": "workspace",
+            "num": num,
+            "visible": tree.is_visible(id),
+            "fullscreen": fullscreen.map(NodeId::get),
+        }),
+        NodeKind::Split => json!({"type": "split"}),
+        NodeKind::Window {
+            id: w,
+            info,
+            floating,
+        } => json!({
+            "type": "window",
+            "window": w.0,
+            "app_id": info.app_id,
+            "title": info.title,
+            "floating": floating.is_some(),
+        }),
+    };
+    let obj = v.as_object_mut().expect("object");
+    if let Value::Object(extra) = extra {
+        obj.extend(extra);
+    }
+    if let Some(r) = rects.get(&id) {
+        obj.insert("rect".into(), json!(r));
+    }
+    v
+}
+
+pub fn workspaces_json(tree: &Tree) -> Value {
+    let focused = tree.focused_workspace();
+    let list: Vec<Value> = tree
+        .workspaces()
+        .into_iter()
+        .map(|ws| {
+            let output = tree.output_of(ws);
+            json!({
+                "id": ws.get(),
+                "num": tree.workspace_num(ws),
+                "output": tree.output_name(output),
+                "rect": tree.output_rect(output),
+                "visible": tree.is_visible(ws),
+                "focused": ws == focused,
+            })
+        })
+        .collect();
+    Value::Array(list)
+}
+
+pub fn outputs_json(tree: &Tree) -> Value {
+    let focused = tree.focused_output();
+    let list: Vec<Value> = tree
+        .outputs()
+        .into_iter()
+        .map(|o| {
+            json!({
+                "id": o.get(),
+                "name": tree.output_name(o),
+                "rect": tree.output_rect(o),
+                "focused": o == focused,
+                "current_workspace": tree.visible_workspace(o).map(|w| tree.workspace_num(w)),
+            })
+        })
+        .collect();
+    Value::Array(list)
+}
+
+/// What events are derived from: the parts of the tree clients watch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    /// Windows with app id and title, by id.
+    windows: std::collections::BTreeMap<WindowId, (String, String)>,
+    focus: Option<WindowId>,
+    workspace: Option<u8>,
+}
+
+impl Snapshot {
+    pub fn take(tree: &Tree) -> Self {
+        let windows = tree
+            .windows()
+            .map(|(w, n)| {
+                let info = tree.window_info(n).cloned().unwrap_or_default();
+                (w, (info.app_id, info.title))
+            })
+            .collect();
+        let ws = tree.focused_workspace();
+        Self {
+            windows,
+            focus: tree.keyboard_focus(),
+            workspace: tree
+                .get(ws)
+                .filter(|n| n.is_workspace())
+                .map(|_| tree.workspace_num(ws)),
+        }
+    }
+
+    /// Events that turn `self` into `new`, in a stable order: closed
+    /// windows, new windows and title changes by window id, then
+    /// workspace focus, then window focus.
+    pub fn events(&self, new: &Self) -> Vec<Event> {
+        let window = |change, id: WindowId, (app_id, title): &(String, String)| Event::Window {
+            change,
+            id: id.0,
+            app_id: app_id.clone(),
+            title: title.clone(),
+        };
+        let mut out = Vec::new();
+        for (&id, info) in &self.windows {
+            if !new.windows.contains_key(&id) {
+                out.push(window("close", id, info));
+            }
+        }
+        for (&id, info) in &new.windows {
+            match self.windows.get(&id) {
+                None => out.push(window("new", id, info)),
+                Some(old) if old.1 != info.1 => out.push(window("title", id, info)),
+                Some(_) => {}
+            }
+        }
+        if new.workspace != self.workspace
+            && let Some(num) = new.workspace
+        {
+            out.push(Event::Workspace {
+                change: "focus",
+                num,
+                old: self.workspace,
+            });
+        }
+        if new.focus != self.focus
+            && let Some(id) = new.focus
+            && let Some(info) = new.windows.get(&id)
+        {
+            out.push(window("focus", id, info));
+        }
+        out
+    }
+}

@@ -1,0 +1,174 @@
+use super::*;
+use crate::command;
+use crate::geometry::Rect;
+use crate::tree::{TreeOptions, WindowInfo};
+
+struct State(Tree);
+
+impl Handler for State {
+    fn command(&mut self, text: &str) -> Result<(), String> {
+        command::run(&mut self.0, text)
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+    fn tree(&self) -> &Tree {
+        &self.0
+    }
+}
+
+fn state() -> State {
+    let mut tree = Tree::new(TreeOptions::default());
+    tree.add_output("DP-1", Rect::new(0, 0, 1000, 500));
+    for (i, app) in [(1, "foot"), (2, "firefox")] {
+        tree.add_window(
+            WindowId(i),
+            WindowInfo {
+                app_id: app.into(),
+                title: format!("{app} title"),
+            },
+        );
+    }
+    State(tree)
+}
+
+fn ask(conn: &mut Connection, s: &mut State, line: &str) -> Value {
+    let out = conn.receive(format!("{line}\n").as_bytes(), s).unwrap();
+    assert_eq!(out.len(), 1, "{out:?}");
+    serde_json::from_str(&out[0]).unwrap()
+}
+
+#[test]
+fn command_replies_ok_or_error() {
+    let (mut c, mut s) = (Connection::default(), state());
+    assert_eq!(
+        ask(
+            &mut c,
+            &mut s,
+            r#"{"type":"command","command":"workspace 3"}"#
+        ),
+        json!({"ok": true})
+    );
+    assert_eq!(s.0.workspace_num(s.0.focused_workspace()), 3);
+    assert_eq!(
+        ask(&mut c, &mut s, r#"{"type":"command","command":"jump"}"#),
+        json!({"ok": false, "error": "`jump`: unknown command `jump`"})
+    );
+    let bad = ask(&mut c, &mut s, r#"{"type":"fly"}"#);
+    assert_eq!(bad["ok"], false);
+    assert!(bad["error"].as_str().unwrap().starts_with("bad request"));
+}
+
+#[test]
+fn lines_may_arrive_in_pieces_and_together() {
+    let (mut c, mut s) = (Connection::default(), state());
+    assert!(
+        c.receive(br#"{"type":"get_out"#, &mut s)
+            .unwrap()
+            .is_empty()
+    );
+    let out = c
+        .receive(b"puts\"}\n\n{\"type\":\"get_workspaces\"}\n", &mut s)
+        .unwrap();
+    assert_eq!(out.len(), 2);
+    assert!(out.iter().all(|l| l.ends_with('\n')));
+    assert!(c.receive(&vec![b'x'; MAX_LINE + 1], &mut s).is_err());
+}
+
+#[test]
+fn tree_shows_windows_with_rects() {
+    let (mut c, mut s) = (Connection::default(), state());
+    let tree = ask(&mut c, &mut s, r#"{"type":"get_tree"}"#);
+    assert_eq!(tree["type"], "root");
+    let outputs = tree["nodes"].as_array().unwrap();
+    let hidden = outputs
+        .iter()
+        .find(|o| o["name"] == "__ri3_none__")
+        .unwrap();
+    assert_eq!(hidden["active"], false);
+    let output = outputs.iter().find(|o| o["name"] == "DP-1").unwrap();
+    assert_eq!(output["active"], true);
+    let ws = &output["nodes"][0];
+    assert_eq!(
+        (ws["type"].clone(), ws["num"].clone()),
+        (json!("workspace"), json!(1))
+    );
+    assert_eq!(ws["layout"], "splith");
+    let windows = ws["nodes"].as_array().unwrap();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[1]["app_id"], "firefox");
+    assert_eq!(windows[1]["focused"], true);
+    assert_eq!(windows[0]["rect"]["width"], 500);
+}
+
+#[test]
+fn workspaces_and_outputs() {
+    let (mut c, mut s) = (Connection::default(), state());
+    s.0.switch_workspace(crate::tree::WorkspaceTarget::Number(2));
+    let ws = ask(&mut c, &mut s, r#"{"type":"get_workspaces"}"#);
+    let nums: Vec<_> = ws
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["num"].clone())
+        .collect();
+    assert_eq!(nums, [json!(1), json!(2)]);
+    assert_eq!(ws[1]["focused"], true);
+    assert_eq!(ws[0]["visible"], false);
+    let out = ask(&mut c, &mut s, r#"{"type":"get_outputs"}"#);
+    assert_eq!(out[0]["current_workspace"], 2);
+}
+
+#[test]
+fn only_subscribed_events_are_sent() {
+    let (mut c, mut s) = (Connection::default(), state());
+    let ev = Event::Mode {
+        name: "resize".into(),
+    };
+    assert_eq!(c.event_line(&ev), None);
+    assert_eq!(
+        ask(&mut c, &mut s, r#"{"type":"subscribe","events":["mode"]}"#),
+        json!({"ok": true})
+    );
+    assert_eq!(
+        c.event_line(&ev).as_deref(),
+        Some("{\"event\":\"mode\",\"name\":\"resize\"}\n")
+    );
+    assert_eq!(c.event_line(&Event::Reload), None);
+}
+
+#[test]
+fn snapshots_give_events() {
+    let mut s = state();
+    let before = Snapshot::take(&s.0);
+    s.0.remove_window(WindowId(1)).unwrap();
+    s.0.add_window(WindowId(3), WindowInfo::default());
+    s.0.set_window_info(
+        WindowId(2),
+        WindowInfo {
+            app_id: "firefox".into(),
+            title: "new".into(),
+        },
+    )
+    .unwrap();
+    s.0.switch_workspace(crate::tree::WorkspaceTarget::Number(4));
+    let events = before.events(&Snapshot::take(&s.0));
+    let summary: Vec<String> = events
+        .iter()
+        .map(|e| match e {
+            Event::Window { change, id, .. } => format!("window {change} {id}"),
+            Event::Workspace { num, old, .. } => format!("workspace {num} from {old:?}"),
+            _ => unreachable!(),
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            "window close 1",
+            "window title 2",
+            "window new 3",
+            "workspace 4 from Some(1)"
+        ]
+    );
+    let after = Snapshot::take(&s.0);
+    assert!(after.events(&after).is_empty());
+}

@@ -9,12 +9,14 @@ pub enum Backend {
     None,
     /// A window in another Wayland or X11 session (`--nested`).
     Winit(Box<WinitData>),
+    /// No screen (`--headless`), for tests.
+    Headless,
 }
 
 impl Backend {
     pub fn request_redraw(&self) {
         match self {
-            Self::None => {}
+            Self::None | Self::Headless => {}
             Self::Winit(w) => w.backend.window().request_redraw(),
         }
     }

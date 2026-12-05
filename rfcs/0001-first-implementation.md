@@ -111,6 +111,11 @@ what this RFC adds or decides.
   - Requests: `command`, `get_tree`, `get_workspaces`, `get_outputs`,
     `subscribe`.
   - `ri3msg` exits with status 1 when a command fails.
+  - Events: `window` (`new`, `close`, `focus`, `title`), `workspace`
+    (`focus`), `mode`, `reload`. The message formats are documented in
+    `ri3-core/src/ipc/mod.rs`.
+  - A nested ri3 inside ri3 finds the socket taken and uses
+    `ipc-<pid>.sock`; its children get that path in `RI3_SOCK`.
 - **Title bars** in tabbed and stacked layouts show the window title in
   one font **(proposal: `cosmic-text`)**. All colours come from one
   `Theme` value with the `ri3-dark` palette, so theme files can be
@@ -173,10 +178,13 @@ what this RFC adds or decides.
    - Tests: manual checklist. The headless smoke test moved to step 6,
      because it needs IPC to read the tree.
 6. **IPC and `ri3msg`**
-   - Status: todo
-   - Files: `ri3-core/src/ipc/`, `ri3-wm/src/ipc.rs`, `ri3-wm/src/bin/ri3msg.rs`
+   - Status: done
+   - Files: `ri3-core/src/ipc/`, `ri3-wm/src/ipc.rs`, `ri3-wm/src/bin/ri3msg.rs`,
+     `ri3-wm/src/headless.rs`
    - Result: commands, state queries and events over the socket.
-   - Tests: IPC integration tests; headless smoke test.
+     `ri3 --headless` runs with one virtual output and no drawing.
+   - Tests: IPC integration tests; headless smoke test (opens a `foot`
+     window when `foot` is installed; no pixman, as nothing is drawn).
 7. **Layer-shell and decorations**
    - Status: todo
    - Files: `ri3-wm/src/`

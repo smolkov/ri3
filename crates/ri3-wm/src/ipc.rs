@@ -1,0 +1,227 @@
+//! The IPC socket: accepting clients, answering requests, sending events.
+//! The protocol itself is in `ri3_core::ipc`.
+
+use std::collections::HashMap;
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ri3_core::command;
+use ri3_core::ipc::{self, Connection, Event, Handler, Snapshot};
+use ri3_core::tree::Tree;
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
+use tracing::{debug, info, warn};
+
+use crate::state::Ri3;
+
+/// A client that does not read its replies for this long is dropped.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+pub struct IpcServer {
+    pub path: Option<PathBuf>,
+    clients: HashMap<u64, Client>,
+    next: u64,
+    /// The state events were last computed from.
+    last: Snapshot,
+    /// While a client's request runs, its events wait here, so that
+    /// client gets them too, after its reply.
+    handling: bool,
+    held: Vec<Event>,
+}
+
+struct Client {
+    /// A second handle to the socket, for writing; the event source owns
+    /// the first.
+    writer: UnixStream,
+    conn: Connection,
+}
+
+impl Client {
+    /// Writes `lines`; on failure the socket is shut down, so its event
+    /// source sees the end and removes the client.
+    fn send(&mut self, lines: &[String]) -> bool {
+        for line in lines {
+            if let Err(e) = self.writer.write_all(line.as_bytes()) {
+                debug!("ipc client: {e}");
+                let _ = self.writer.shutdown(std::net::Shutdown::Both);
+                return false;
+            }
+        }
+        true
+    }
+}
+
+impl Drop for IpcServer {
+    fn drop(&mut self) {
+        if let Some(p) = &self.path {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// Picks the socket path: the default one, unless another ri3 answers
+/// there (a nested ri3 inside ri3); then one with our process id.
+fn choose_path() -> Result<PathBuf, String> {
+    let default = ipc::default_socket_path().ok_or("XDG_RUNTIME_DIR is not set")?;
+    let dir = default.parent().unwrap_or(Path::new("/"));
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    if UnixStream::connect(&default).is_err() {
+        // Nobody listens: a socket left by a crashed ri3, or nothing.
+        let _ = std::fs::remove_file(&default);
+        return Ok(default);
+    }
+    let own = dir.join(format!("ipc-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&own);
+    Ok(own)
+}
+
+pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), String> {
+    let path = choose_path()?;
+    let listener =
+        UnixListener::bind(&path).map_err(|e| format!("ipc socket {}: {e}", path.display()))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("ipc socket: {e}"))?;
+    info!("ipc socket {}", path.display());
+    state.ipc.path = Some(path);
+    state.ipc.last = Snapshot::take(&state.tree);
+
+    let clients = handle.clone();
+    handle
+        .insert_source(
+            Generic::new(listener, Interest::READ, Mode::Level),
+            move |_, listener, state| {
+                loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => add_client(state, &clients, stream),
+                        Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                        Err(e) => {
+                            warn!("ipc accept: {e}");
+                            break;
+                        }
+                    }
+                }
+                Ok(PostAction::Continue)
+            },
+        )
+        .map_err(|e| format!("ipc source: {e}"))?;
+    Ok(())
+}
+
+fn add_client(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>, stream: UnixStream) {
+    let setup = stream
+        .set_nonblocking(false)
+        .and_then(|()| stream.set_write_timeout(Some(WRITE_TIMEOUT)))
+        .and_then(|()| stream.try_clone());
+    let writer = match setup {
+        Ok(w) => w,
+        Err(e) => {
+            warn!("ipc client: {e}");
+            return;
+        }
+    };
+    let id = state.ipc.next;
+    state.ipc.next += 1;
+    let source = Generic::new(stream, Interest::READ, Mode::Level);
+    let inserted = handle.insert_source(source, move |_, stream, state| {
+        // The socket is readable, so one read does not block.
+        let mut buf = [0u8; 4096];
+        let keep = match (&**stream).read(&mut buf) {
+            Ok(0) => false,
+            Ok(n) => state.ipc_receive(id, &buf[..n]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => true,
+            Err(e) => {
+                debug!("ipc client {id}: {e}");
+                false
+            }
+        };
+        if keep {
+            Ok(PostAction::Continue)
+        } else {
+            state.ipc.clients.remove(&id);
+            Ok(PostAction::Remove)
+        }
+    });
+    match inserted {
+        Ok(_) => {
+            state.ipc.clients.insert(
+                id,
+                Client {
+                    writer,
+                    conn: Connection::default(),
+                },
+            );
+        }
+        Err(e) => warn!("ipc client source: {e}"),
+    }
+}
+
+impl Handler for Ri3 {
+    fn command(&mut self, text: &str) -> Result<(), String> {
+        let commands = command::parse(text).map_err(|e| e.to_string())?;
+        self.run_commands(&commands)
+    }
+
+    fn tree(&self) -> &Tree {
+        &self.tree
+    }
+}
+
+impl Ri3 {
+    /// Handles bytes from client `id`; false drops the client.
+    fn ipc_receive(&mut self, id: u64, bytes: &[u8]) -> bool {
+        let Some(mut client) = self.ipc.clients.remove(&id) else {
+            return false;
+        };
+        self.ipc.handling = true;
+        let result = client.conn.receive(bytes, self);
+        self.ipc.handling = false;
+        let keep = match result {
+            Ok(lines) => client.send(&lines),
+            Err(e) => {
+                warn!("ipc client {id}: {e}");
+                false
+            }
+        };
+        if keep {
+            self.ipc.clients.insert(id, client);
+        }
+        let held = std::mem::take(&mut self.ipc.held);
+        self.emit(&held);
+        keep
+    }
+
+    /// Sends `events` to the clients that subscribed to them.
+    pub fn emit(&mut self, events: &[Event]) {
+        if events.is_empty() {
+            return;
+        }
+        if self.ipc.handling {
+            self.ipc.held.extend_from_slice(events);
+            return;
+        }
+        for e in events {
+            debug!("event {e:?}");
+        }
+        self.ipc.clients.retain(|_, c| {
+            let lines: Vec<String> = events.iter().filter_map(|e| c.conn.event_line(e)).collect();
+            c.send(&lines)
+        });
+    }
+
+    /// Sends the events for what changed in the tree since the last call.
+    pub fn emit_tree_events(&mut self) {
+        let now = Snapshot::take(&self.tree);
+        let events = self.ipc.last.events(&now);
+        self.ipc.last = now;
+        self.emit(&events);
+    }
+}
