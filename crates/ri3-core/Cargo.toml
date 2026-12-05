@@ -1,0 +1,15 @@
+[package]
+name = "ri3-core"
+description = "Tree, commands, config and IPC types for ri3. No Wayland dependency."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

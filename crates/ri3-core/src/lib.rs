@@ -1,0 +1,4 @@
+//! Core of `ri3`: the window tree, commands, config and IPC message types.
+//!
+//! This crate has no Wayland dependency, so all of it is tested without a
+//! display. The compositor in `ri3-wm` drives it.

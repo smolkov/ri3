@@ -143,7 +143,7 @@ what this RFC adds or decides.
 ## Implementation plan
 
 1. **Workspace skeleton**
-   - Status: todo
+   - Status: done
    - Files: `Cargo.toml`, `crates/ri3-core/`, `crates/ri3-wm/`; remove `src/`
    - Result: `cargo build` and `cargo test` pass on an empty workspace.
    - Tests: CI runs build, test, clippy and fmt.

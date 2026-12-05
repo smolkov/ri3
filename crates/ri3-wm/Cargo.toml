@@ -1,0 +1,23 @@
+[package]
+name = "ri3-wm"
+description = "The ri3 Wayland compositor and the ri3msg tool."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "ri3"
+path = "src/main.rs"
+
+[[bin]]
+name = "ri3msg"
+path = "src/bin/ri3msg.rs"
+
+[dependencies]
+ri3-core.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
