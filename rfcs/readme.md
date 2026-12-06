@@ -9,7 +9,7 @@ predictable for everyone involved.
 
 | RFC | Title | Status |
 |-----|-------|--------|
-| [0001](0001-first-implementation.md) | First implementation | accepted |
+| [0001](0001-first-implementation.md) | First implementation | done |
 
 
 

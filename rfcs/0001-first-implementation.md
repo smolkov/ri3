@@ -1,7 +1,7 @@
 # First implementation
 
 - RFC: 0001
-- Status: accepted
+- Status: done
 - Spec: [architecture](../spec/architecture.md),
   [window management](../spec/window-management.md),
   [workspaces](../spec/workspaces.md),
