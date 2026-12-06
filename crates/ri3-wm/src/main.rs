@@ -89,6 +89,18 @@ fn run(args: Args) -> Result<(), String> {
     if args.nested && args.headless {
         return Err("--nested and --headless exclude each other".into());
     }
+    if !args.nested && !args.headless {
+        let inside = ["WAYLAND_DISPLAY", "DISPLAY"]
+            .into_iter()
+            .find(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()));
+        if let Some(var) = inside {
+            return Err(format!(
+                "${var} is set, so this is inside a graphical session, which owns the screen. \
+                 Log in on a text console (Ctrl+Alt+F3) and start ri3 there, \
+                 or run `ri3 --nested` here"
+            ));
+        }
+    }
     let config_path = args.config.or_else(Config::default_path);
     let config = load_config(config_path.as_ref());
 
