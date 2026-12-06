@@ -5,11 +5,16 @@ marked **(proposal)**.
 
 ## Application runner
 
-- Opened by a key binding. Lists installed applications from their
+- Opened by the `runner` command, bound to `Mod+d` by default; the
+  same key closes it. Lists installed applications from their
   `.desktop` files.
 - Typing filters the list by fuzzy match on name and keywords.
 - `Enter` starts the selected application; `Escape` closes the runner.
 - Recently started applications are listed first.
+- A query that matches no application offers to run it as a shell
+  command.
+- Being built in [RFC 0004](../rfcs/0004-application-runner.md), which
+  has the details.
 
 ## Command panel
 
