@@ -202,11 +202,13 @@ impl Ri3 {
             } else if let Some((_, _, layer)) = self.layer_surface_under(pos, &BELOW_WINDOWS) {
                 self.click_layer(&layer);
             } else {
+                // The empty desktop: a click outside any panel.
+                self.layer_focus = None;
                 let name = self.space.output_under(pos).next().map(|o| o.name());
                 if let Some(output) = name.and_then(|n| self.tree.output_by_name(&n)) {
                     self.tree.focus_output(output);
-                    self.relayout();
                 }
+                self.relayout();
             }
         }
         pointer.button(

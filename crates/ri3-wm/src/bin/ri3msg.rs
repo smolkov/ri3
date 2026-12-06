@@ -22,14 +22,15 @@ usage: ri3msg [-s SOCKET] [-t TYPE] [-m] [-p] [MESSAGE...]
   -s, --socket PATH  the IPC socket (default $RI3_SOCK, else
                      $XDG_RUNTIME_DIR/ri3/ipc.sock)
   -t, --type TYPE    command (default), get_tree, get_workspaces,
-                     get_outputs, get_bar_config or subscribe
+                     get_outputs, get_bar_config, get_sound_config
+                     or subscribe
   -m, --monitor      with subscribe: print events until ri3 exits,
                      instead of only the first one
   -p, --pretty       print JSON indented
   -q, --quiet        print nothing; only the exit status tells
 
 MESSAGE is the command for `command`, and event names (window,
-workspace, mode, reload, output, bar; default all) for `subscribe`.";
+workspace, mode, reload, output, bar, ui; default all) for `subscribe`.";
 
 struct Args {
     socket: Option<PathBuf>,
@@ -91,6 +92,7 @@ fn request(args: &Args) -> Result<Request, String> {
         "get_workspaces" => no_message(Request::GetWorkspaces),
         "get_outputs" => no_message(Request::GetOutputs),
         "get_bar_config" => no_message(Request::GetBarConfig),
+        "get_sound_config" => no_message(Request::GetSoundConfig),
         "subscribe" => {
             let events = if args.message.is_empty() {
                 EventKind::ALL.to_vec()

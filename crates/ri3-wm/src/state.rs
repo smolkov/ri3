@@ -10,7 +10,7 @@ use std::time::Instant;
 use ri3_core::command::{self, Command, Effect};
 use ri3_core::config::{Config, ConfigError, DEFAULT_MODE};
 use ri3_core::geometry::Rect;
-use ri3_core::ipc::{Event, SOCKET_ENV};
+use ri3_core::ipc::{Event, EventKind, SOCKET_ENV};
 use ri3_core::keys::Key;
 use ri3_core::tree::{Tree, WindowId, WindowInfo};
 use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
@@ -382,6 +382,13 @@ impl Ri3 {
                 info!("mode {m}");
                 self.mode.clone_from(&m);
                 self.emit(&[Event::Mode { name: m }]);
+            }
+            Effect::Ui(action) => {
+                if !self.ipc.has_subscriber(EventKind::Ui) {
+                    return Err(format!("`{}`: no ri3-status is running", action.name()));
+                }
+                let output = self.tree.output_name(self.tree.focused_output()).to_owned();
+                self.emit(&[Event::ui(action, output)]);
             }
         }
         Ok(())

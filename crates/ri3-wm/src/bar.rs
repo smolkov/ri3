@@ -1,5 +1,7 @@
-//! Running the status bar (RFC 0002): `ri3` starts the `[bar] command`,
-//! starts it again when it exits, and stops it when `[bar]` turns it off.
+//! Running the status bar (RFC 0002): `ri3` starts the `[bar] command`
+//! and starts it again when it exits. With `[bar] enabled = false` it
+//! runs `ri3-status` without bars, for the quick panels and sound
+//! commands (RFC 0003).
 
 use std::process::ExitStatus;
 use std::time::Instant;
@@ -110,14 +112,23 @@ fn resolve(command: &str) -> String {
     }
 }
 
+/// The program `ri3` runs for `bar`: its `command`, or the built-in
+/// `ri3-status` when the bar is off, which then shows no bars and serves
+/// the quick panels.
+fn bar_program(bar: &Bar) -> &str {
+    if bar.enabled { &bar.command } else { BUILT_IN }
+}
+
+const BUILT_IN: &str = "ri3-status";
+
 impl Ri3 {
-    /// Starts the bar if `[bar]` wants one and it is not running.
+    /// Starts the bar program if it is not running.
     pub fn start_bar(&mut self) {
-        if !self.config.bar.enabled || self.bar.running.is_some() {
+        if self.bar.running.is_some() {
             return;
         }
         self.bar.cancel_retry();
-        let command = resolve(&self.config.bar.command);
+        let command = resolve(bar_program(&self.config.bar));
         info!("bar: {command}");
         // A process group of its own, so stopping it reaches the bar
         // and not only the shell that started it.
@@ -172,14 +183,11 @@ impl Ri3 {
         }
     }
 
-    /// Applies a reloaded `[bar]`: off stops the bar, on starts it, and a
-    /// new command restarts it. Other changes reach the running bar as
+    /// Applies a reloaded `[bar]`: a different program restarts it. Other
+    /// changes, `enabled` among them, reach the running `ri3-status` as
     /// the `bar` event.
     pub fn bar_config_changed(&mut self, old: &Bar) {
-        let new = &self.config.bar;
-        if !new.enabled {
-            self.bar.stop();
-        } else if !old.enabled || old.command != new.command {
+        if bar_program(old) != bar_program(&self.config.bar) {
             self.bar.stop();
             self.bar.restarts.reset();
             self.start_bar();
@@ -195,6 +203,16 @@ impl Ri3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bar_turned_off_runs_ri3_status_for_the_panels() {
+        let mut bar = Bar::default();
+        assert_eq!(bar_program(&bar), "ri3-status");
+        bar.command = "waybar".into();
+        assert_eq!(bar_program(&bar), "waybar");
+        bar.enabled = false;
+        assert_eq!(bar_program(&bar), "ri3-status");
+    }
 
     #[test]
     fn programs_beside_ri3_win_over_path() {

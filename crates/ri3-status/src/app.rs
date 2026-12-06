@@ -1,4 +1,5 @@
-//! The iced program: one layer-shell surface per output.
+//! The iced program: one layer-shell bar per output, and the quick panel
+//! surface while a panel is open.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -12,15 +13,18 @@ use iced_layershell::reexport::{
 };
 use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
-use ri3_core::config::{Bar as BarConfig, Position};
+use ri3_core::command::UiAction;
+use ri3_core::config::{Bar as BarConfig, Block, Position, Sound as SoundConfig};
 use ri3_core::ipc::Request;
 use ri3_core::theme::Theme;
 use serde_json::Value;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::blocks::{self, Level};
 use crate::ipc::{Client, Incoming};
 use crate::model::{Model, Refresh, click_command, scroll_command};
+use crate::panels::{self, Change, Kind, Metrics, Open, Panels, Place};
+use crate::{sound, wifi};
 
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
@@ -29,36 +33,68 @@ pub enum Message {
     Workspace(u8),
     Scroll(f32),
     Block(blocks::Update),
-    BlockClick(usize),
+    /// A left click on block `i` on an output's bar.
+    BlockPress(usize, String),
+    BlockMiddle(usize),
+    BlockScroll(usize, f32),
+    /// The pointer moved onto block `i` on an output's bar.
+    BlockEnter(usize, String),
+    Sound(sound::Update),
+    Wifi(wifi::Update),
+    SoundPanel(panels::sound::Msg),
+    WifiPanel(panels::wifi::Msg),
+    Key(panels::Key),
+    /// A surface of this program lost the keyboard.
+    KeyboardLost,
+}
+
+/// The open panel's surface.
+#[derive(Clone, Debug)]
+struct PanelSurface {
+    id: IcedId,
+    output: String,
+    height: u32,
 }
 
 pub struct Bar {
     client: Client,
     config: BarConfig,
+    sound_config: SoundConfig,
     theme: Theme,
     /// The font from `[bar] font`, or `sans` when it is not installed.
     font: iced::Font,
     model: Model,
-    /// What each block in `[bar] blocks` shows; `None` hides it.
+    /// What each threaded block in `[bar] blocks` shows; `None` hides it.
     blocks: Vec<Option<blocks::Output>>,
-    /// The surface on each output, by output name.
+    /// Every output's width, by name.
+    outputs: BTreeMap<String, i32>,
+    /// The bar on each output, by output name, while `[bar]` is enabled.
     surfaces: BTreeMap<String, IcedId>,
+    sound: sound::State,
+    sound_control: Option<sound::Control>,
+    wifi: wifi::State,
+    wifi_control: Option<wifi::Control>,
+    panels: Panels,
+    panel: Option<PanelSurface>,
+    sound_panel: panels::sound::Panel,
+    wifi_panel: panels::wifi::Panel,
 }
 
 pub fn run() -> Result<(), String> {
     let mut client = Client::connect()?;
     let config = bar_config(&mut client)?;
-    let outputs = output_names(&mut client)?;
+    let sound_config = sound_config(&mut client);
+    let outputs = outputs(&mut client)?;
     // The boot function must be `Fn`; it runs once.
-    let boot = Mutex::new(Some((client, config, outputs)));
+    let boot = Mutex::new(Some((client, config, sound_config, outputs)));
     iced_layershell::daemon(
         move || {
-            let (client, config, outputs) = boot
+            let (client, config, sound_config, outputs) = boot
                 .lock()
                 .ok()
                 .and_then(|mut b| b.take())
                 .expect("the bar boots once");
-            Bar::new(client, config, &outputs)
+            Bar::new(client, config, sound_config, outputs)
         },
         "ri3-status",
         Bar::update,
@@ -73,6 +109,9 @@ pub fn run() -> Result<(), String> {
         Subscription::batch([
             Subscription::run(crate::ipc::events).map(Message::Ipc),
             Subscription::run_with(bar.config.blocks.clone(), blocks::stream).map(Message::Block),
+            Subscription::run(sound::stream).map(Message::Sound),
+            Subscription::run(wifi::stream).map(Message::Wifi),
+            iced::event::listen_with(input_event),
         ])
     })
     .settings(Settings {
@@ -86,21 +125,55 @@ pub fn run() -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Keys and keyboard focus, from any surface. Keys go to the surface the
+/// pointer last clicked, not always the panel, so the panel takes them
+/// from here.
+fn input_event(event: iced::Event, _: iced::event::Status, _: IcedId) -> Option<Message> {
+    use iced::keyboard::Event as K;
+    use iced::window::Event as W;
+    match event {
+        iced::Event::Keyboard(K::KeyPressed {
+            key,
+            modifiers,
+            text,
+            ..
+        }) => panels::Key::from_iced(&key, modifiers, text.as_deref()).map(Message::Key),
+        // `Focused` also comes from pointer clicks, and not when a panel
+        // gets the keyboard as it maps; only `Unfocused` is a real
+        // keyboard leave.
+        iced::Event::Window(W::Unfocused) => Some(Message::KeyboardLost),
+        _ => None,
+    }
+}
+
 fn bar_config(client: &mut Client) -> Result<BarConfig, String> {
     let value = client.request(&Request::GetBarConfig)?;
     serde_json::from_value(value).map_err(|e| format!("bad bar config from ri3: {e}"))
 }
 
-fn output_names(client: &mut Client) -> Result<Vec<String>, String> {
+fn sound_config(client: &mut Client) -> SoundConfig {
+    client
+        .request(&Request::GetSoundConfig)
+        .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+        .unwrap_or_else(|e| {
+            warn!("sound config: {e}");
+            SoundConfig::default()
+        })
+}
+
+/// Output names and widths.
+fn outputs(client: &mut Client) -> Result<BTreeMap<String, i32>, String> {
     let value = client.request(&Request::GetOutputs)?;
     Ok(value
         .as_array()
-        .map(|list| {
-            list.iter()
-                .filter_map(|o| o["name"].as_str().map(str::to_owned))
-                .collect()
-        })
+        .map(|list| list.iter().filter_map(output_entry).collect())
         .unwrap_or_default())
+}
+
+fn output_entry(o: &Value) -> Option<(String, i32)> {
+    let name = o["name"].as_str()?.to_owned();
+    let width = o["rect"]["width"].as_i64().unwrap_or(0);
+    Some((name, i32::try_from(width).unwrap_or(0)))
 }
 
 /// The layer-shell settings of the bar on `output`.
@@ -125,28 +198,69 @@ fn anchor(position: Position) -> Anchor {
     }
 }
 
+fn panel_anchor(place: Place) -> Anchor {
+    if place.bottom {
+        Anchor::Bottom | Anchor::Right
+    } else {
+        Anchor::Top | Anchor::Right
+    }
+}
+
+/// The layer-shell settings of a panel: on the overlay layer, so it shows
+/// over fullscreen windows too; it takes the keyboard when it maps, and
+/// on demand after. Its exclusive zone of 0 keeps it off the bar.
+fn panel_settings(output: &str, place: Place, height: u32) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((panels::WIDTH, height)),
+        layer: Layer::Overlay,
+        anchor: panel_anchor(place),
+        exclusive_zone: Some(0),
+        margin: Some((0, place.right, 0, 0)),
+        keyboard_interactivity: KeyboardInteractivity::OnDemand,
+        output_option: OutputOption::OutputName(output.to_owned()),
+        events_transparent: false,
+        namespace: Some("ri3-panel".into()),
+    }
+}
+
 impl Bar {
-    fn new(client: Client, config: BarConfig, outputs: &[String]) -> (Self, Task<Message>) {
+    fn new(
+        client: Client,
+        config: BarConfig,
+        sound_config: SoundConfig,
+        outputs: BTreeMap<String, i32>,
+    ) -> (Self, Task<Message>) {
         let mut bar = Self {
             font: font(&config),
             client,
             config,
+            sound_config,
             theme: Theme::default(),
             model: Model::default(),
             blocks: Vec::new(),
+            outputs,
             surfaces: BTreeMap::new(),
+            sound: sound::State::default(),
+            sound_control: None,
+            wifi: wifi::State::default(),
+            wifi_control: None,
+            panels: Panels::default(),
+            panel: None,
+            sound_panel: panels::sound::Panel::default(),
+            wifi_panel: panels::wifi::Panel::default(),
         };
         bar.refresh(Refresh {
             workspaces: true,
             title: true,
         });
-        let tasks: Vec<_> = outputs.iter().map(|o| bar.open(o)).collect();
+        let names: Vec<String> = bar.outputs.keys().cloned().collect();
+        let tasks: Vec<_> = names.iter().map(|o| bar.open(o)).collect();
         (bar, Task::batch(tasks))
     }
 
-    /// Opens the bar on `output`.
+    /// Opens the bar on `output`, if bars are on.
     fn open(&mut self, output: &str) -> Task<Message> {
-        if self.surfaces.contains_key(output) {
+        if !self.config.enabled || self.surfaces.contains_key(output) {
             return Task::none();
         }
         info!("bar on {output}");
@@ -169,6 +283,11 @@ impl Bar {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        Task::batch([task, self.fit_panel()])
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Ipc(Incoming::Event(event)) => {
                 let refresh = self.model.on_event(&event);
@@ -177,10 +296,11 @@ impl Bar {
             }
             Message::Workspace(num) => {
                 self.run(&click_command(num));
-                Task::none()
+                let change = self.panels.close();
+                self.apply(change)
             }
             Message::Block((i, output)) => {
-                tracing::debug!("block {i}: {output:?}");
+                debug!("block {i}: {output:?}");
                 if self.blocks.len() != self.config.blocks.len() {
                     self.blocks = vec![None; self.config.blocks.len()];
                 }
@@ -189,17 +309,105 @@ impl Bar {
                 }
                 Task::none()
             }
-            Message::BlockClick(i) => {
-                if let Some(block) = self.config.blocks.get(i) {
-                    blocks::click(block);
+            Message::BlockPress(i, output) => {
+                let Some(block) = self.config.blocks.get(i) else {
+                    return Task::none();
+                };
+                let change = match Kind::of(block) {
+                    Some(kind) => self.panels.click(kind, &output),
+                    None => {
+                        blocks::click(block);
+                        // A click elsewhere on the bar is outside the panel.
+                        self.panels.close()
+                    }
+                };
+                self.apply(change)
+            }
+            Message::BlockMiddle(i) => {
+                if self.config.blocks.get(i) == Some(&Block::Volume) {
+                    self.sound_command(sound::Command::MuteToggle);
                 }
                 Task::none()
+            }
+            Message::BlockScroll(i, y) => {
+                if self.config.blocks.get(i) == Some(&Block::Volume) && y != 0.0 {
+                    let c = if y > 0.0 {
+                        sound::Command::Up
+                    } else {
+                        sound::Command::Down
+                    };
+                    self.sound_command(c);
+                }
+                Task::none()
+            }
+            Message::BlockEnter(i, output) => {
+                let kind = self.config.blocks.get(i).and_then(Kind::of);
+                match kind {
+                    Some(kind) => {
+                        let change = self.panels.hover(kind, &output);
+                        self.apply(change)
+                    }
+                    None => Task::none(),
+                }
             }
             Message::Scroll(y) => {
                 if let Some(command) = scroll_command(y) {
                     self.run(command);
                 }
                 Task::none()
+            }
+            Message::Sound(update) => {
+                match update {
+                    sound::Update::Ready(c) => {
+                        // A panel open before the backend was ready.
+                        if self
+                            .panels
+                            .open
+                            .as_ref()
+                            .is_some_and(|o| o.kind == Kind::Sound)
+                        {
+                            c.send(sound::Request::Meter(true));
+                        }
+                        self.sound_control = Some(c);
+                    }
+                    sound::Update::State(s) => self.sound = s,
+                    sound::Update::Level(l) => self.sound_panel.level = l,
+                }
+                Task::none()
+            }
+            Message::Wifi(update) => {
+                match update {
+                    wifi::Update::Ready(c) => self.wifi_control = Some(c),
+                    wifi::Update::State(s) => self.wifi = s,
+                }
+                Task::none()
+            }
+            Message::SoundPanel(msg) => {
+                let requests = self
+                    .sound_panel
+                    .update(msg, &self.sound, self.sound_config.step);
+                for r in requests {
+                    self.sound_request(r);
+                }
+                Task::none()
+            }
+            Message::WifiPanel(msg) => {
+                let requests = self.wifi_panel.update(msg, &self.wifi);
+                for r in requests {
+                    self.wifi_request(r);
+                }
+                Task::none()
+            }
+            Message::Key(key) => self.key(&key),
+            Message::KeyboardLost => {
+                debug!("keyboard lost");
+                // Only a panel ever has the keyboard: ri3 gives it to the
+                // panel when it maps. Losing it is a click outside.
+                if self.panel.is_none() {
+                    return Task::none();
+                }
+                let change = self.panels.focus_lost(self.panel_busy());
+                self.apply(change)
             }
             Message::Ipc(Incoming::Lost(e)) => {
                 // ri3 restarts the bar, or the session is over.
@@ -210,19 +418,254 @@ impl Bar {
         }
     }
 
+    fn key(&mut self, key: &panels::Key) -> Task<Message> {
+        let Some(open) = &self.panels.open else {
+            return Task::none();
+        };
+        let close = match open.kind {
+            Kind::Sound => {
+                let out = self
+                    .sound_panel
+                    .key(key, &self.sound, self.sound_config.step);
+                for r in out.requests {
+                    self.sound_request(r);
+                }
+                out.close
+            }
+            Kind::Wifi => {
+                let out = self.wifi_panel.key(key, &self.wifi);
+                for r in out.requests {
+                    self.wifi_request(r);
+                }
+                out.close
+            }
+        };
+        if close {
+            let change = self.panels.close();
+            self.apply(change)
+        } else {
+            Task::none()
+        }
+    }
+
+    fn panel_busy(&self) -> bool {
+        match self.panels.open.as_ref().map(|o| o.kind) {
+            Some(Kind::Sound) => self.sound_panel.busy(),
+            Some(Kind::Wifi) => self.wifi_panel.busy(&self.wifi),
+            None => false,
+        }
+    }
+
+    fn sound_command(&mut self, c: sound::Command) {
+        if let Some(r) = self.sound.command(c, self.sound_config.step) {
+            self.sound_request(r);
+        }
+    }
+
+    fn sound_request(&mut self, r: sound::Request) {
+        self.sound.apply(&r);
+        if let Some(c) = &self.sound_control {
+            c.send(r);
+        }
+    }
+
+    fn wifi_request(&mut self, r: wifi::Request) {
+        if let Some(c) = &self.wifi_control {
+            c.send(r);
+        }
+    }
+
+    /// Carries out a panel change: shows a panel in the open surface or
+    /// a new one, or closes it.
+    fn apply(&mut self, change: Change) -> Task<Message> {
+        match change {
+            Change::None => Task::none(),
+            Change::Close => self.close_panel(),
+            Change::Show(open) => self.show_panel(&open),
+        }
+    }
+
+    fn close_panel(&mut self) -> Task<Message> {
+        self.sound_panel = panels::sound::Panel::default();
+        self.wifi_panel = panels::wifi::Panel::default();
+        if let Some(c) = &self.sound_control {
+            c.send(sound::Request::Meter(false));
+        }
+        match self.panel.take() {
+            Some(p) => {
+                debug!("panel closed");
+                Task::done(Message::RemoveWindow(p.id))
+            }
+            None => Task::none(),
+        }
+    }
+
+    fn show_panel(&mut self, open: &Open) -> Task<Message> {
+        info!("{:?} panel on {}", open.kind, open.output);
+        // A panel starts fresh each time it is shown.
+        self.sound_panel = panels::sound::Panel {
+            level: self.sound_panel.level,
+            ..panels::sound::Panel::default()
+        };
+        self.wifi_panel = panels::wifi::Panel::default();
+        if let Some(c) = &self.sound_control {
+            c.send(sound::Request::Meter(open.kind == Kind::Sound));
+        }
+        if open.kind == Kind::Wifi {
+            self.wifi_request(wifi::Request::Scan);
+        }
+        let place = self.place(open);
+        let height = self.panel_height(open.kind);
+        match &mut self.panel {
+            Some(p) if p.output == open.output => {
+                p.height = height;
+                let id = p.id;
+                Task::batch([
+                    Task::done(Message::AnchorSizeChange {
+                        id,
+                        anchor: panel_anchor(place),
+                        size: (panels::WIDTH, height),
+                    }),
+                    Task::done(Message::MarginChange {
+                        id,
+                        margin: (0, place.right, 0, 0),
+                    }),
+                ])
+            }
+            _ => {
+                let remove = self
+                    .panel
+                    .take()
+                    .map(|p| Task::done(Message::RemoveWindow(p.id)));
+                let id = IcedId::unique();
+                self.panel = Some(PanelSurface {
+                    id,
+                    output: open.output.clone(),
+                    height,
+                });
+                Task::batch([
+                    remove.unwrap_or_else(Task::none),
+                    Task::done(Message::NewLayerShell {
+                        settings: panel_settings(&open.output, place, height),
+                        id,
+                    }),
+                ])
+            }
+        }
+    }
+
+    /// Resizes the panel when its content changed.
+    fn fit_panel(&mut self) -> Task<Message> {
+        let Some(kind) = self.panels.open.as_ref().map(|o| o.kind) else {
+            return Task::none();
+        };
+        let height = self.panel_height(kind);
+        match &mut self.panel {
+            Some(p) if p.height != height => {
+                p.height = height;
+                Task::done(Message::SizeChange {
+                    id: p.id,
+                    size: (panels::WIDTH, height),
+                })
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn metrics(&self) -> Metrics {
+        Metrics::new(self.font, self.size())
+    }
+
+    fn panel_height(&self, kind: Kind) -> u32 {
+        let m = self.metrics();
+        match kind {
+            Kind::Sound => {
+                self.sound_panel
+                    .height(&self.sound, &self.theme, &m, self.sound_config.step)
+            }
+            Kind::Wifi => self.wifi_panel.height(&self.wifi, &self.theme, &m),
+        }
+    }
+
+    /// Where a panel goes: under its block on the output's bar, or the
+    /// output's top-right corner.
+    fn place(&self, open: &Open) -> Place {
+        let bar = self
+            .surfaces
+            .contains_key(&open.output)
+            .then_some(self.config.position);
+        let outputs = self.block_outputs();
+        let widths: Vec<Option<f32>> = outputs
+            .iter()
+            .map(|o| {
+                o.as_ref()
+                    .map(|o| ri3_ui::text::width(&o.text, self.font, self.size()))
+            })
+            .collect();
+        let edges = panels::block_edges(&widths);
+        let block = self
+            .config
+            .blocks
+            .iter()
+            .position(|b| Kind::of(b) == Some(open.kind))
+            .and_then(|i| Some((edges[i]?, widths[i]? + 2.0 * panels::BLOCK_PAD)));
+        let width = self.outputs.get(&open.output).copied().unwrap_or(0);
+        panels::place(bar, block, width)
+    }
+
     fn on_event(&mut self, event: &Value) -> Task<Message> {
         match event["event"].as_str() {
             Some("output") => {
-                let name = event["name"].as_str().unwrap_or_default().to_owned();
+                let Some((name, width)) = output_entry(event) else {
+                    return Task::none();
+                };
                 match event["change"].as_str() {
-                    Some("added") => self.open(&name),
-                    Some("removed") => self.close(&name),
+                    Some("added") => {
+                        self.outputs.insert(name.clone(), width);
+                        self.open(&name)
+                    }
+                    Some("removed") => {
+                        self.outputs.remove(&name);
+                        let change = self.panels.output_removed(&name);
+                        Task::batch([self.apply(change), self.close(&name)])
+                    }
                     _ => Task::none(),
                 }
             }
             Some("bar") => self.reload(),
+            Some("reload") => {
+                self.sound_config = sound_config(&mut self.client);
+                Task::none()
+            }
+            Some("ui") => self.ui(event),
             _ => Task::none(),
         }
+    }
+
+    /// A quick panel or sound command from ri3.
+    fn ui(&mut self, event: &Value) -> Task<Message> {
+        let Some(action) = event["action"].as_str().and_then(UiAction::from_name) else {
+            warn!("unknown ui event {event}");
+            return Task::none();
+        };
+        let output = event["output"].as_str().unwrap_or_default().to_owned();
+        let command = match action {
+            UiAction::WifiPanel | UiAction::SoundPanel => {
+                let kind = if action == UiAction::WifiPanel {
+                    Kind::Wifi
+                } else {
+                    Kind::Sound
+                };
+                let change = self.panels.command(kind, &output);
+                return self.apply(change);
+            }
+            UiAction::VolumeUp => sound::Command::Up,
+            UiAction::VolumeDown => sound::Command::Down,
+            UiAction::VolumeMuteToggle => sound::Command::MuteToggle,
+            UiAction::MicMuteToggle => sound::Command::MicMuteToggle,
+        };
+        self.sound_command(command);
+        Task::none()
     }
 
     /// Applies a changed `[bar]`.
@@ -239,24 +682,36 @@ impl Bar {
             self.blocks = vec![None; config.blocks.len()];
         }
         let old = std::mem::replace(&mut self.config, config);
+        // The panel's place may have changed with the bar.
+        let close_panel = self.panels.close();
+        let mut tasks = vec![self.apply(close_panel)];
+        if old.enabled != self.config.enabled {
+            let names: Vec<String> = self.outputs.keys().cloned().collect();
+            for name in names {
+                tasks.push(if self.config.enabled {
+                    self.open(&name)
+                } else {
+                    self.close(&name)
+                });
+            }
+            return Task::batch(tasks);
+        }
         if old.position == self.config.position && old.height == self.config.height {
-            return Task::none();
+            return Task::batch(tasks);
         }
         let height = self.config.height;
-        let tasks = self.surfaces.values().flat_map(|&id| {
-            [
-                Task::done(Message::AnchorSizeChange {
-                    id,
-                    anchor: anchor(self.config.position),
-                    size: (0, height),
-                }),
-                Task::done(Message::ExclusiveZoneChange {
-                    id,
-                    zone_size: i32::try_from(height).unwrap_or(26),
-                }),
-            ]
-        });
-        Task::batch(tasks.collect::<Vec<_>>())
+        for &id in self.surfaces.values() {
+            tasks.push(Task::done(Message::AnchorSizeChange {
+                id,
+                anchor: anchor(self.config.position),
+                size: (0, height),
+            }));
+            tasks.push(Task::done(Message::ExclusiveZoneChange {
+                id,
+                zone_size: i32::try_from(height).unwrap_or(26),
+            }));
+        }
+        Task::batch(tasks)
     }
 
     fn run(&mut self, command: &str) {
@@ -285,6 +740,20 @@ impl Bar {
         self.config.font.pixels()
     }
 
+    /// What every block in `[bar] blocks` shows; `None` hides it.
+    fn block_outputs(&self) -> Vec<Option<blocks::Output>> {
+        self.config
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| match b {
+                Block::Network => blocks::network::text(&self.wifi),
+                Block::Volume => blocks::volume::text(&self.sound),
+                _ => self.blocks.get(i).cloned().flatten(),
+            })
+            .collect()
+    }
+
     /// A piece of text in the bar's font, centred vertically.
     fn label<'a>(&self, content: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
         text(content)
@@ -296,6 +765,11 @@ impl Bar {
     }
 
     fn view(&self, id: IcedId) -> Element<'_, Message> {
+        if let Some(p) = &self.panel
+            && p.id == id
+        {
+            return self.panel_view();
+        }
         let output = self
             .surfaces
             .iter()
@@ -321,13 +795,11 @@ impl Bar {
         }))
         .spacing(2)
         .height(Length::Fill);
-        let workspaces = mouse_area(workspaces).on_scroll(|delta| {
-            Message::Scroll(match delta {
-                ScrollDelta::Lines { y, .. } | ScrollDelta::Pixels { y, .. } => y,
-            })
-        });
+        let workspaces = mouse_area(workspaces).on_scroll(|delta| Message::Scroll(scroll_y(delta)));
 
-        let mut bar = row![workspaces].spacing(8).height(Length::Fill);
+        let mut bar = row![workspaces]
+            .spacing(panels::BAR_SPACING)
+            .height(Length::Fill);
         if let Some(mode) = self.model.shown_mode() {
             let (bg, fg) = (ri3_ui::color(t.warning), ri3_ui::color(t.background));
             bar = bar.push(
@@ -356,26 +828,60 @@ impl Bar {
             })
             .width(Length::Fill),
         );
-        // Blocks: `text`, or `warning` / `urgent` by level.
-        for (i, output) in self.blocks.iter().enumerate() {
-            let Some(output) = output else {
+        // Blocks: `text`, or `warning` / `urgent` / `text-muted` by
+        // level; `accent` while their panel is open.
+        for (i, shown) in self.block_outputs().into_iter().enumerate() {
+            let Some(shown) = shown else {
                 continue;
             };
-            let c = match output.level {
+            let block = &self.config.blocks[i];
+            let active = Kind::of(block).is_some_and(|k| self.panels.is_open(k, output));
+            let c = match shown.level {
+                _ if active => t.accent,
                 Level::Normal => t.text,
                 Level::Warning => t.warning,
                 Level::Critical => t.urgent,
+                Level::Muted => t.text_muted,
             };
-            let label = self.label(output.text.clone()).color(ri3_ui::color(c));
-            bar = bar.push(
-                mouse_area(container(label).padding([0, 4])).on_press(Message::BlockClick(i)),
-            );
+            let label = self.label(shown.text).color(ri3_ui::color(c));
+            let area = mouse_area(container(label).padding([0.0, panels::BLOCK_PAD]))
+                .on_press(Message::BlockPress(i, output.to_owned()))
+                .on_enter(Message::BlockEnter(i, output.to_owned()));
+            let area = if *block == Block::Volume {
+                area.on_middle_press(Message::BlockMiddle(i))
+                    .on_scroll(move |d| Message::BlockScroll(i, scroll_y(d)))
+            } else {
+                area
+            };
+            bar = bar.push(area);
         }
         container(bar)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding([0, 4])
+            .padding([0.0, panels::BAR_PAD])
             .into()
+    }
+
+    fn panel_view(&self) -> Element<'_, Message> {
+        let m = self.metrics();
+        let content = match self.panels.open.as_ref().map(|o| o.kind) {
+            Some(Kind::Sound) => self
+                .sound_panel
+                .view(&self.sound, &self.theme, &m, self.sound_config.step)
+                .map(Message::SoundPanel),
+            Some(Kind::Wifi) => self
+                .wifi_panel
+                .view(&self.wifi, &self.theme, &m)
+                .map(Message::WifiPanel),
+            None => iced::widget::Space::new().into(),
+        };
+        panels::frame(&self.theme, content)
+    }
+}
+
+fn scroll_y(delta: ScrollDelta) -> f32 {
+    match delta {
+        ScrollDelta::Lines { y, .. } | ScrollDelta::Pixels { y, .. } => y,
     }
 }
 

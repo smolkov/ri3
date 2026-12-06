@@ -1,7 +1,7 @@
 # Quick panels
 
 - RFC: 0003
-- Status: draft
+- Status: done
 - Spec: [quick panels](../spec/status-bar.md#quick-panels),
   [Wi-Fi quick panel](../spec/wifi.md#quick-panel),
   [sound quick panel](../spec/sound.md#quick-panel),
@@ -53,85 +53,49 @@ Out, for later RFCs:
 
 ## Guide-level explanation
 
-```toml
-[[bar.blocks]]
-type = "network"            # ▂▄▆█ HomeNet; click: Wi-Fi panel
-
-[[bar.blocks]]
-type = "volume"             # 🔊 62%; click: panel, middle: mute, scroll
-
-[sound]
-step = 5                    # percent per `volume up` / scroll step
-
-[keys.bindings]
-"XF86AudioRaiseVolume" = "volume up"
-"XF86AudioLowerVolume" = "volume down"
-"XF86AudioMute"        = "volume mute toggle"
-"Mod+Shift+w"          = "wifi-panel"
-```
-
-- Click the network block: the Wi-Fi panel opens under it. Move the
-  pointer to the volume block: the sound panel replaces it.
-- `ri3msg sound-panel` opens the sound panel on the focused output,
-  with the keyboard.
-- With `waybar`, a click action `ri3msg wifi-panel` opens the same
-  panel; `[bar] enabled = false` keeps `ri3-status` running for the
-  panels.
+Moved into the user documentation: [Quick panels](../readme.md#quick-panels).
 
 ## Reference-level explanation
 
-- **Blocks:**
-  - `network`: signal bars and the network name when connected;
-    `connecting…`; `disconnected` in `text-muted`; `Wi-Fi off` in
-    `text-muted`. Hidden without a Wi-Fi adapter or without
-    NetworkManager.
-  - `volume`: an icon and the default output's volume, `muted` in
-    `text-muted` when muted. Hidden without a sound server.
-  - Default `[[bar.blocks]]` become `network`, `volume`, `battery`,
-    `clock` **(proposal)**; hidden blocks take no space.
-- **Panels as surfaces:** each open panel is a layer-shell surface of
-  `ri3-status` on the `overlay` layer, so it also shows over a
-  fullscreen window. It is anchored to the bar's edge and the right
-  side; its margins put it under (or above) its block and keep it on
-  the output. Keyboard interactivity is `on_demand`.
-- **Keyboard focus (proposal):** today an `on_demand` layer gets the
-  keyboard only when clicked. `ri3` will also give the keyboard to an
-  `on_demand` layer surface on the `top` or `overlay` layer when it
-  maps. This is what makes command-opened panels usable without the
-  mouse.
-- **Closing:** a panel closes when it loses the keyboard. Clicking a
-  window or another surface moves the keyboard away, so this is
-  "clicking outside". A click on the open panel's own block closes it
-  and does not open it again. It stays open while a connection is in
-  progress, a password field has text, or a slider is dragged.
-- **Commands:** `wifi-panel` and `sound-panel` are new `ri3` commands.
-  So are `volume up|down`, `volume mute toggle` and `mic mute toggle`,
-  which `ri3-status` carries out with its sound backend. `ri3` passes
-  them on as a new `ui` event (`{"event":"ui","action":"sound-panel",
-  "output":"DP-1"}`, the focused output). With no client subscribed to
-  `ui`, the command fails: `no ri3-status is running`.
-- **`[bar] enabled = false`** no longer stops `ri3-status`: it runs
-  without bars and serves the panels and sound commands. This changes
-  RFC 0002's behaviour; a custom `[bar] command` (such as `waybar`)
-  still replaces it, and then the panels are not available.
-- **`[sound] step`:** percent, 1–25, default 5. Volume stays within
-  0–100 %.
-- **Sound backend:** `libpulse` through `libpulse-binding`, on its
-  threaded main loop; PipeWire serves this interface. Subscribes to
-  sink, source, sink-input and server changes, so the panel and block
-  follow changes made elsewhere. The level meter is a peak-detect
-  record stream on the default source, open only while the panel is.
-- **Wi-Fi backend:** NetworkManager over the system D-Bus with `zbus`.
-  It reads `WirelessEnabled`, the first Wi-Fi device, its access points
-  and active connection, the IPv4 address and `Connectivity` (for
-  "no internet"), and follows their change signals. Saved networks are
-  settings connections whose SSID matches. A new secured network is
-  joined with `AddAndActivateConnection` and the typed password; failure
-  reasons come from the device's state change reason (wrong password,
-  no reply, other).
-- **Off the UI loop:** each backend runs on its own thread and talks to
-  the iced program through channels, as the blocks do.
-- **Text in panels:** the bar's font and size; panel width 320 px.
+The behaviour built by this RFC is in the spec:
+
+- [Status bar](../spec/status-bar.md): the `network` and `volume`
+  blocks, the default blocks, `enabled = false`, and
+  [Quick panels](../spec/status-bar.md#quick-panels): surface,
+  placement, keyboard, closing, commands.
+- [Sound](../spec/sound.md): `[sound] step`, the sound commands, the
+  panel as built.
+- [Wi-Fi](../spec/wifi.md): the panel as built, failure reasons.
+- [IPC](../spec/architecture.md#ipc): `get_sound_config`, the `ui`
+  event, `layer_focus` in the tree.
+
+Decisions this RFC made:
+
+- Panels are `on_demand` layer surfaces on the `overlay` layer, not
+  `xdg_popup`s, and close when they lose the keyboard. `ri3` gives the
+  keyboard to such a surface when it maps.
+- A click on a layer surface above windows that never takes the
+  keyboard (a bar) leaves the keyboard where it is; a click on the empty
+  desktop or a wallpaper takes it away from a panel. So clicking the
+  bar's blocks switches and toggles panels, and clicking outside closes
+  them, without races between focus loss and the click.
+- One panel surface at a time; switching panels on the same output
+  keeps it and changes its size and margin.
+- iced_layershell sends keys to the surface last clicked and reports
+  `Focused` unreliably, so `ri3-status` takes keys from every surface
+  and treats any keyboard leave while a panel is open as focus loss.
+  The password field is drawn by the panel, not an iced `text_input`.
+- Placement and panel height are computed, not measured from layout:
+  block edges from text widths (`panels::block_edges`), heights from
+  fixed rows. Both are unit tested.
+- The volume block reads `VOL 62%` and the mute buttons `VOL` / `MIC`:
+  text, like `BAT`, so it needs no icon font.
+- Backends: `libpulse` on a threaded main loop, with one worker thread
+  owning all state; NetworkManager with blocking `zbus`, one thread for
+  signals and one for requests. The panels' logic is pure: keys and
+  clicks give requests, tested without a backend.
+- `iced` gets the `image-without-codecs` feature, which `iced_audio`'s
+  slider needs.
 
 ## Dependencies
 
@@ -152,9 +116,11 @@ step = 5                    # percent per `volume up` / scroll step
   signal bars); block texts; volume steps and limits; NetworkManager
   state reasons to messages.
 - **Backends** sit behind traits; the panels are tested with fakes.
-- **Smoke test:** headless `ri3` with `ri3-status`: `ri3msg wifi-panel`
-  maps a second layer surface that takes the keyboard (seen in the
-  tree as layer focus) and `Escape` sent by IPC closes it.
+- **Smoke test:** headless `ri3` with `ri3-status` and the bar off:
+  `ri3msg sound-panel` maps a panel that takes the keyboard (seen as
+  `layer_focus` in the tree); the command again closes it. IPC cannot
+  send keys, so `Escape` is checked in `ri3 --nested` instead. Without
+  `ri3-status` the command fails with `no ri3-status is running`.
 - **Manual checklist:** on a laptop with PipeWire and NetworkManager:
   volume keys, the panels from the bar and from `ri3msg`, hover
   switching, joining a secured network with a wrong and a right
@@ -163,49 +129,57 @@ step = 5                    # percent per `volume up` / scroll step
 ## Implementation plan
 
 1. **Commands, `ui` event and panel focus**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/command.rs`, `ri3-core/src/config/`,
      `ri3-core/src/ipc/`, `ri3-wm/src/layers.rs`, `ri3-wm/src/bar.rs`
    - Result: the six commands reach subscribers as `ui` events;
      `[sound] step`; on-demand layers get the keyboard when they map;
      `enabled = false` runs `ri3-status` without bars.
-   - Tests: core unit tests; smoke test of the `ui` event.
+   - Tests: core unit tests; smoke tests of the `ui` event and of the
+     error without `ri3-status`.
 2. **Panel frame**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/panels/`
    - Result: an empty panel per kind opens, places, switches, closes and
      marks its block, from the bar and from commands.
    - Tests: state machine and placement unit tests; smoke test.
 3. **Sound backend and volume block**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/sound/`, `ri3-status/src/blocks/`
    - Result: the volume block and the four sound commands work.
-   - Tests: unit tests with a fake backend; manual check.
+   - Tests: unit tests of steps, limits and requests; the backend run
+     against this machine's PipeWire (device lists, defaults; a request
+     the server confirmed).
 4. **Sound quick panel**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/panels/sound.rs`
    - Result: the sound panel as in the spec, without the Bluetooth row.
-   - Tests: unit tests; manual checklist.
+   - Tests: unit tests of keys, dragging and the meter; a screenshot in
+     `ri3 --nested`. No microphone on the test machine, so the meter is
+     not seen working yet.
 5. **Wi-Fi backend and network block**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/wifi/`, `ri3-status/src/blocks/`
    - Result: the network block follows NetworkManager.
-   - Tests: unit tests of the mappings; manual check.
+   - Tests: unit tests of the mappings; the backend run against this
+     machine's NetworkManager (current network, address, band, rows).
 6. **Wi-Fi quick panel**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/panels/wifi.rs`
    - Result: the Wi-Fi panel as in the spec, without airplane mode.
      The guide moves into `readme.md`, the behaviour into `spec/`.
-   - Tests: unit tests; manual checklist.
+   - Tests: unit tests; in `ri3 --nested`: opening by command and by
+     click, hover switching, `Escape`, a click outside, a second click
+     on the block. Joining a secured network with a wrong and a right
+     password, plugging in headphones and volume keys on a laptop are
+     not run yet.
 
 ## Open questions
 
-- Panels as `on_demand` layer surfaces that close on focus loss, with
-  `ri3` focusing them when they map, instead of `xdg_popup`s with a
-  grab: a popup grab needs the serial of a click, which a command or
-  key binding does not have. Agreed?
-- Should `[bar] enabled = false` keep `ri3-status` running for the
-  panels (proposed), or should panels be a program of their own?
-- Add `network` and `volume` to the default blocks?
-- `libpulse-binding` (a C library) or plain `pactl` subprocesses? The
-  library gives live updates and the level meter without parsing.
+Answered when the RFC was built, with its proposals:
+
+- Panels are `on_demand` layer surfaces that close on focus loss, with
+  `ri3` focusing them when they map.
+- `[bar] enabled = false` keeps `ri3-status` running for the panels.
+- `network` and `volume` are in the default blocks.
+- `libpulse-binding`, not `pactl` subprocesses.

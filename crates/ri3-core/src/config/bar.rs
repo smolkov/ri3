@@ -1,4 +1,5 @@
-//! `[bar]`: the built-in status bar (RFC 0002).
+//! `[bar]`: the built-in status bar (RFC 0002), with the `network` and
+//! `volume` blocks of RFC 0003.
 //!
 //! The same types are sent to the bar as JSON by `get_bar_config`, so the
 //! bar reads exactly what `ri3` checked.
@@ -85,6 +86,10 @@ pub enum Block {
         format: String,
     },
     Battery,
+    /// Wi-Fi state from NetworkManager; a click opens the Wi-Fi panel.
+    Network,
+    /// The default output's volume; a click opens the sound panel.
+    Volume,
     Command {
         command: String,
         /// Seconds between runs.
@@ -114,6 +119,8 @@ impl Default for Bar {
             font: Font::default(),
             command: "ri3-status".into(),
             blocks: vec![
+                Block::Network,
+                Block::Volume,
                 Block::Battery,
                 Block::Clock {
                     format: DEFAULT_CLOCK_FORMAT.into(),
@@ -231,12 +238,16 @@ impl RawBlock {
                 }
                 Ok(Block::Clock { format })
             }
-            "battery" => {
+            "battery" | "network" | "volume" => {
                 extra("format", self.format.is_some())?;
                 extra("command", self.command.is_some())?;
                 extra("interval", self.interval.is_some())?;
                 extra("on-click", self.on_click.is_some())?;
-                Ok(Block::Battery)
+                Ok(match kind {
+                    "battery" => Block::Battery,
+                    "network" => Block::Network,
+                    _ => Block::Volume,
+                })
             }
             "command" => {
                 extra("format", self.format.is_some())?;
@@ -258,7 +269,7 @@ impl RawBlock {
                 })
             }
             other => Err(format!(
-                "unknown block type `{other}`; use clock, battery or command"
+                "unknown block type `{other}`; use clock, battery, network, volume or command"
             )),
         }
     }

@@ -28,7 +28,27 @@ marked **(proposal)**.
   widget in the shared UI crate. See [UI toolkit](architecture.md#ui-toolkit).
 - Audio calls run off the UI loop, so a slow audio server never freezes
   the window.
-- **(proposal)** Talks to PipeWire through its PulseAudio interface.
+- Talks to PipeWire through its PulseAudio interface (`libpulse`,
+  decided in [RFC 0003](../rfcs/0003-quick-panels.md)), so changes made
+  elsewhere arrive as server events.
+
+Built so far ([RFC 0003](../rfcs/0003-quick-panels.md)): the volume
+block, the sound commands and the quick panel without the Bluetooth row
+and *All settings…*. The Sound window comes later.
+
+```toml
+[sound]
+step = 5                    # percent per `volume up` / `volume down`
+                            # and per scroll step; 1 to 25
+```
+
+- `volume up` and `volume down` move the default output's volume by
+  `step`, onto the next multiple of `step`, within 0–100 %.
+  `volume mute toggle` and `mic mute toggle` mute or unmute the default
+  output and input. `ri3-status` carries them out; without it they fail.
+- The panel shows the mute buttons as `VOL` and `MIC`, crossed out
+  (`VOL×`) when muted, and the device pick as an inline list that opens
+  under the device's name.
 
 ## Quick panel
 
@@ -93,7 +113,8 @@ opening the full Sound window.
 - **No sound server:** the panel shows "Sound service not running" and
   *All settings…*.
 - **Build:** iced and `iced_layershell`, as a layer-shell popup on the
-  top layer, sized to its content (about 320 px wide). The sliders are
+  overlay layer, sized to its content (320 px wide); see
+  [Quick panels](status-bar.md#quick-panels). The sliders are
   `iced_audio` widgets, the same as in the Sound window. It uses the
   same audio backend, calls run off the UI loop, and it follows the
   [theme](theme.md).

@@ -229,7 +229,8 @@ fn bar_config_and_bar_event() {
     let bar = ask(&mut c, &mut s, r#"{"type":"get_bar_config"}"#);
     assert_eq!(bar["enabled"], true);
     assert_eq!(bar["height"], 26);
-    assert_eq!(bar["blocks"][1]["type"], "clock");
+    assert_eq!(bar["blocks"][0]["type"], "network");
+    assert_eq!(bar["blocks"][3]["type"], "clock");
     ask(
         &mut c,
         &mut s,
@@ -238,5 +239,25 @@ fn bar_config_and_bar_event() {
     assert_eq!(
         c.event_line(&Event::Bar).as_deref(),
         Some("{\"event\":\"bar\"}\n")
+    );
+}
+
+#[test]
+fn sound_config_ui_event_and_layer_focus() {
+    let (mut c, mut s) = (Connection::default(), state());
+    assert_eq!(
+        ask(&mut c, &mut s, r#"{"type":"get_sound_config"}"#),
+        json!({"step": 5})
+    );
+    let tree = ask(&mut c, &mut s, r#"{"type":"get_tree"}"#);
+    assert_eq!(tree["layer_focus"], Value::Null);
+    let event = Event::ui(crate::command::UiAction::VolumeMuteToggle, "DP-1");
+    assert!(!c.is_subscribed(EventKind::Ui));
+    assert_eq!(c.event_line(&event), None);
+    ask(&mut c, &mut s, r#"{"type":"subscribe","events":["ui"]}"#);
+    assert!(c.is_subscribed(EventKind::Ui));
+    assert_eq!(
+        c.event_line(&event).as_deref(),
+        Some("{\"event\":\"ui\",\"action\":\"volume mute toggle\",\"output\":\"DP-1\"}\n")
     );
 }

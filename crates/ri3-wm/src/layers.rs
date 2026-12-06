@@ -3,6 +3,7 @@
 //! exclusive zone shrink the area for tiled windows.
 
 use ri3_core::geometry::Rect;
+use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::delegate_layer_shell;
 use smithay::desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output};
 use smithay::output::Output;
@@ -66,6 +67,9 @@ impl WlrLayerShellHandler for Ri3 {
 
 delegate_layer_shell!(Ri3);
 
+/// Marks a layer surface that has been mapped once.
+struct Mapped;
+
 /// Layers drawn above windows, from the top down.
 pub const ABOVE_WINDOWS: [Layer; 2] = [Layer::Overlay, Layer::Top];
 /// Layers drawn below windows, from the top down.
@@ -95,6 +99,21 @@ impl Ri3 {
                 .and_then(|d| d.lock().ok().map(|d| d.initial_configure_sent))
                 .unwrap_or(true)
         });
+        let has_buffer =
+            with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
+        // The first commit with a buffer maps it: an on-demand surface on
+        // the top or overlay layer (a quick panel) takes the keyboard then,
+        // so panels opened by a command work without the mouse.
+        if has_buffer && with_states(surface, |s| s.data_map.insert_if_missing(|| Mapped)) {
+            let map = layer_map_for_output(&output);
+            if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                && layer.cached_state().keyboard_interactivity == KeyboardInteractivity::OnDemand
+                && ABOVE_WINDOWS.contains(&layer.layer())
+            {
+                debug!("layer surface `{}` takes the keyboard", layer.namespace());
+                self.layer_focus = Some(surface.clone());
+            }
+        }
         {
             let mut map = layer_map_for_output(&output);
             map.arrange();
@@ -176,11 +195,31 @@ impl Ri3 {
         None
     }
 
-    /// Focus after a click on a layer surface: kept if it takes the
-    /// keyboard on demand.
+    /// Focus after a click on a layer surface: it takes the keyboard if
+    /// it wants it on demand. A click on a bar or panel above windows
+    /// that never takes the keyboard leaves the focus where it is, so a
+    /// quick panel stays open while its bar is used; one on a wallpaper
+    /// is a click outside, like one on the empty desktop.
     pub fn click_layer(&mut self, layer: &LayerSurface) {
-        let wants = layer.cached_state().keyboard_interactivity != KeyboardInteractivity::None;
-        self.layer_focus = wants.then(|| layer.wl_surface().clone());
+        if layer.cached_state().keyboard_interactivity == KeyboardInteractivity::None {
+            if ABOVE_WINDOWS.contains(&layer.layer()) {
+                return;
+            }
+            self.layer_focus = None;
+        } else {
+            self.layer_focus = Some(layer.wl_surface().clone());
+        }
         self.relayout();
+    }
+
+    /// The namespace of the layer surface that has the keyboard.
+    pub fn keyboard_layer_namespace(&self) -> Option<String> {
+        let keyboard = self.seat.get_keyboard()?;
+        let focus = keyboard.current_focus()?;
+        self.outputs.values().find_map(|o| {
+            layer_map_for_output(o)
+                .layer_for_surface(&focus, WindowSurfaceType::TOPLEVEL)
+                .map(|l| l.namespace().to_owned())
+        })
     }
 }

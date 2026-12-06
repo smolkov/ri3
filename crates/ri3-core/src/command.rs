@@ -34,6 +34,47 @@ pub enum Command {
     Reload,
     Exit,
     Mode(String),
+    /// A quick panel or sound command, carried out by `ri3-status`.
+    Ui(UiAction),
+}
+
+/// What `ri3-status` does for a [`Command::Ui`]: open a quick panel, or
+/// change the sound (`spec/status-bar.md#quick-panels`, `spec/sound.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiAction {
+    WifiPanel,
+    SoundPanel,
+    VolumeUp,
+    VolumeDown,
+    VolumeMuteToggle,
+    MicMuteToggle,
+}
+
+impl UiAction {
+    pub const ALL: [Self; 6] = [
+        Self::WifiPanel,
+        Self::SoundPanel,
+        Self::VolumeUp,
+        Self::VolumeDown,
+        Self::VolumeMuteToggle,
+        Self::MicMuteToggle,
+    ];
+
+    /// The command text, which is also the `action` of the `ui` event.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::WifiPanel => "wifi-panel",
+            Self::SoundPanel => "sound-panel",
+            Self::VolumeUp => "volume up",
+            Self::VolumeDown => "volume down",
+            Self::VolumeMuteToggle => "volume mute toggle",
+            Self::MicMuteToggle => "mic mute toggle",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.name() == name)
+    }
 }
 
 /// Something a command asks the compositor to do beyond changing the tree.
@@ -47,6 +88,8 @@ pub enum Effect {
     Exit,
     /// Switch key binding mode. The caller checks that the mode exists.
     Mode(String),
+    /// Pass the action on to `ri3-status` as a `ui` event.
+    Ui(UiAction),
 }
 
 /// A command that could not be parsed or run.
@@ -145,6 +188,26 @@ pub const COMMANDS: &[CommandInfo] = &[
         name: "mode",
         args: "<name>",
         description: "Switch to a key binding mode; `mode default` goes back.",
+    },
+    CommandInfo {
+        name: "wifi-panel",
+        args: "",
+        description: "Open or close the Wi-Fi quick panel.",
+    },
+    CommandInfo {
+        name: "sound-panel",
+        args: "",
+        description: "Open or close the sound quick panel.",
+    },
+    CommandInfo {
+        name: "volume",
+        args: "up|down|mute toggle",
+        description: "Change the output volume by `[sound] step`, or mute it.",
+    },
+    CommandInfo {
+        name: "mic mute toggle",
+        args: "",
+        description: "Mute or unmute the default microphone.",
     },
 ];
 
@@ -303,6 +366,16 @@ impl Command {
             ["exit", rest @ ..] => end(rest, Self::Exit),
             ["mode", name, rest @ ..] => end(rest, Self::Mode((*name).to_owned())),
             ["mode"] => Err("needs a mode name".into()),
+            ["wifi-panel", rest @ ..] => end(rest, Self::Ui(UiAction::WifiPanel)),
+            ["sound-panel", rest @ ..] => end(rest, Self::Ui(UiAction::SoundPanel)),
+            ["volume", "up", rest @ ..] => end(rest, Self::Ui(UiAction::VolumeUp)),
+            ["volume", "down", rest @ ..] => end(rest, Self::Ui(UiAction::VolumeDown)),
+            ["volume", "mute", "toggle", rest @ ..] => {
+                end(rest, Self::Ui(UiAction::VolumeMuteToggle))
+            }
+            ["volume", ..] => Err("needs up, down or mute toggle".into()),
+            ["mic", "mute", "toggle", rest @ ..] => end(rest, Self::Ui(UiAction::MicMuteToggle)),
+            ["mic", ..] => Err("needs mute toggle".into()),
             [name, ..] => Err(format!("unknown command `{name}`")),
         }
     }
@@ -341,6 +414,7 @@ impl Command {
             Self::Reload => return Ok(vec![Effect::Reload]),
             Self::Exit => return Ok(vec![Effect::Exit]),
             Self::Mode(m) => return Ok(vec![Effect::Mode(m.clone())]),
+            Self::Ui(a) => return Ok(vec![Effect::Ui(*a)]),
         }
         Ok(Vec::new())
     }
@@ -388,6 +462,7 @@ impl fmt::Display for Command {
             Self::Reload => f.write_str("reload"),
             Self::Exit => f.write_str("exit"),
             Self::Mode(m) => write!(f, "mode {m}"),
+            Self::Ui(a) => f.write_str(a.name()),
         }
     }
 }
@@ -459,6 +534,12 @@ mod tests {
             "reload",
             "exit",
             "mode resize",
+            "wifi-panel",
+            "sound-panel",
+            "volume up",
+            "volume down",
+            "volume mute toggle",
+            "mic mute toggle",
         ] {
             let cmds = parse(text).unwrap();
             assert_eq!(cmds.len(), 1, "{text}");
@@ -468,7 +549,15 @@ mod tests {
 
     #[test]
     fn registry_covers_every_command_name() {
-        for text in ["focus left", "kill", "mode x", "exec x"] {
+        for text in [
+            "focus left",
+            "kill",
+            "mode x",
+            "exec x",
+            "wifi-panel",
+            "volume up",
+            "mic mute toggle",
+        ] {
             let first = text.split(' ').next().unwrap();
             assert!(COMMANDS.iter().any(|c| c.name.starts_with(first)), "{text}");
         }
@@ -501,6 +590,11 @@ mod tests {
         assert_eq!(err("kill now"), "`kill now`: unexpected `now`");
         assert_eq!(err("exec"), "`exec`: needs a program to start");
         assert_eq!(err("  ;  "), "`;`: empty command");
+        assert_eq!(
+            err("volume loud"),
+            "`volume loud`: needs up, down or mute toggle"
+        );
+        assert_eq!(err("wifi-panel now"), "`wifi-panel now`: unexpected `now`");
     }
 
     #[test]
@@ -516,6 +610,23 @@ mod tests {
             run(&mut t, "kill").unwrap(),
             [Effect::Close(WindowId(1)), Effect::Close(WindowId(2))]
         );
+    }
+
+    #[test]
+    fn ui_commands_are_effects_with_their_names() {
+        let mut t = tree_with(1);
+        assert_eq!(
+            run(&mut t, "volume up; sound-panel").unwrap(),
+            [
+                Effect::Ui(UiAction::VolumeUp),
+                Effect::Ui(UiAction::SoundPanel)
+            ]
+        );
+        for a in UiAction::ALL {
+            assert_eq!(UiAction::from_name(a.name()), Some(a));
+            assert_eq!(parse(a.name()).unwrap(), [Command::Ui(a)]);
+        }
+        assert_eq!(UiAction::from_name("volume"), None);
     }
 
     #[test]

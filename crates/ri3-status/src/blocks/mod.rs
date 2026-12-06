@@ -1,10 +1,13 @@
-//! The blocks on the right of the bar: clock, battery and command. Each
-//! runs on its own thread and sends what to show; a block that is slow
-//! never holds up another one or the bar.
+//! The blocks on the right of the bar. Clock, battery and command each
+//! run on their own thread and send what to show; a block that is slow
+//! never holds up another one or the bar. Network and volume show what
+//! the Wi-Fi and sound backends report.
 
 mod battery;
 mod clock;
 mod command;
+pub mod network;
+pub mod volume;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
@@ -12,13 +15,15 @@ use std::time::Duration;
 use iced::futures::{SinkExt, Stream};
 use ri3_core::config::Block;
 
-/// How a block is drawn (`spec/theme.md`): `text`, `warning` or `urgent`.
+/// How a block is drawn (`spec/theme.md`): `text`, `warning`, `urgent`
+/// or `text-muted`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Level {
     #[default]
     Normal,
     Warning,
     Critical,
+    Muted,
 }
 
 /// What one block shows. `None` in place of it hides the block.
@@ -81,6 +86,8 @@ fn run(i: usize, block: &Block, tx: &Sender<Update>) {
             Block::Command {
                 command, interval, ..
             } => (command::show(command), Duration::from_secs(*interval)),
+            // Shown from the backends' state.
+            Block::Network | Block::Volume => return,
         };
         if tx.send((i, output)).is_err() {
             return;

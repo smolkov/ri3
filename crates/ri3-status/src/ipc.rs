@@ -64,13 +64,16 @@ pub enum Incoming {
     Lost(String),
 }
 
-/// The events the bar follows.
-const EVENTS: [EventKind; 5] = [
+/// The events the bar follows. `ui` carries the quick panel and sound
+/// commands; `reload` may change `[sound]`.
+const EVENTS: [EventKind; 7] = [
     EventKind::Window,
     EventKind::Workspace,
     EventKind::Mode,
     EventKind::Output,
     EventKind::Bar,
+    EventKind::Ui,
+    EventKind::Reload,
 ];
 
 /// A stream of events from a second connection. A thread does the

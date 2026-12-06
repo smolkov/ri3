@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ri3_core::command;
-use ri3_core::ipc::{self, Connection, Event, Handler, Snapshot};
+use ri3_core::ipc::{self, Connection, Event, EventKind, Handler, Snapshot};
 use ri3_core::tree::Tree;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
@@ -176,6 +176,21 @@ impl Handler for Ri3 {
 
     fn bar(&self) -> ri3_core::config::Bar {
         self.config.bar.clone()
+    }
+
+    fn sound(&self) -> ri3_core::config::Sound {
+        self.config.sound
+    }
+
+    fn layer_focus(&self) -> Option<String> {
+        self.keyboard_layer_namespace()
+    }
+}
+
+impl IpcServer {
+    /// Whether some client listens to events of `kind`.
+    pub fn has_subscriber(&self, kind: EventKind) -> bool {
+        self.clients.values().any(|c| c.conn.is_subscribed(kind))
     }
 }
 

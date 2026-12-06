@@ -3,7 +3,7 @@
 //! See `spec/configuration.md`. This module loads the parts RFC 0001
 //! builds: `[keys]`, `[keyboard]`, `[[startup]]` (`command` and
 //! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`,
-//! and the `[bar]` of RFC 0002.
+//! the `[bar]` of RFC 0002 and the `[sound]` of RFC 0003.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -18,6 +18,21 @@ use toml::Spanned;
 pub mod bar;
 
 pub use bar::{Bar, Block, Font, Position};
+
+/// `[sound]`: settings for the sound commands and the volume block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct Sound {
+    /// Percent per `volume up` / `volume down` and scroll step.
+    pub step: u8,
+}
+
+pub const SOUND_STEP_RANGE: std::ops::RangeInclusive<u8> = 1..=25;
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self { step: 5 }
+    }
+}
 
 use crate::command::{self, Command};
 use crate::keys::{KeyCombo, Modifiers};
@@ -121,6 +136,7 @@ pub struct Config {
     pub startup: Vec<Startup>,
     pub tree: TreeOptions,
     pub bar: Bar,
+    pub sound: Sound,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -163,6 +179,7 @@ struct RawConfig {
     output: Option<toml::Value>,
     input: Option<toml::Value>,
     bar: RawBar,
+    sound: RawSound,
     theme: Option<toml::Value>,
     agent: Option<toml::Value>,
     startup_options: Option<toml::Value>,
@@ -211,6 +228,12 @@ struct RawStartup {
     on_reload: Option<toml::Value>,
     delay: Option<toml::Value>,
     enabled: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct RawSound {
+    step: Option<Spanned<i64>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -397,6 +420,23 @@ impl Config {
             warnings.push("`[workspace] output` is not supported yet and is ignored".into());
         }
         let bar = raw.bar.build(text, &mut warnings)?;
+        let sound = match raw.sound.step {
+            None => Sound::default(),
+            Some(step) => match u8::try_from(*step.get_ref()) {
+                Ok(s) if SOUND_STEP_RANGE.contains(&s) => Sound { step: s },
+                _ => {
+                    return Err(at(
+                        step.span(),
+                        format!(
+                            "sound step must be from {} to {} percent, got {}",
+                            SOUND_STEP_RANGE.start(),
+                            SOUND_STEP_RANGE.end(),
+                            step.get_ref()
+                        ),
+                    ));
+                }
+            },
+        };
         let later = [
             raw.output.is_some(),
             raw.input.is_some(),
@@ -417,6 +457,7 @@ impl Config {
             startup,
             tree,
             bar,
+            sound,
             warnings,
         })
     }

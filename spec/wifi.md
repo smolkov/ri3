@@ -21,8 +21,21 @@ marked **(proposal)**.
 - Built with iced as a normal window. See [UI toolkit](architecture.md#ui-toolkit).
 - Network calls run off the UI loop, so a slow scan or connect never
   freezes the window.
-- **(proposal)** Talks to NetworkManager over D-Bus. `iwd` is the
-  alternative for systems without NetworkManager.
+- Talks to NetworkManager over the system D-Bus (decided in
+  [RFC 0003](../rfcs/0003-quick-panels.md)). `iwd` is the alternative
+  for systems without NetworkManager, not built.
+
+Built so far ([RFC 0003](../rfcs/0003-quick-panels.md)): the network
+block and the quick panel without airplane mode and *All settings…*.
+Hidden networks and the Wi-Fi window come later.
+
+- The panel scans when it opens. A new secured network is joined with
+  the typed password as WPA-PSK; if joining fails, the connection made
+  for it is removed again, so a wrong password is not saved.
+- Failure reasons: *Wrong password* (no secrets, supplicant
+  disconnect), *No reply from the network* (timeouts, DHCP failure, not
+  found), else *Could not connect*.
+- *No internet* is NetworkManager's connectivity below full.
 
 ## Quick panel
 
@@ -80,6 +93,7 @@ full Wi-Fi window.
 - **No Wi-Fi hardware:** the panel shows "No Wi-Fi adapter" and the
   *All settings…* button, which opens the settings Network page instead.
 - **Build:** iced and `iced_layershell`, as a layer-shell popup on the
-  top layer, sized to its content (about 320 px wide). It uses the
+  overlay layer, sized to its content (320 px wide); see
+  [Quick panels](status-bar.md#quick-panels). It uses the
   same network backend as the Wi-Fi window, and calls run off the UI
   loop. It follows the [theme](theme.md).

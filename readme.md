@@ -42,3 +42,42 @@ format = "%a %d %b %H:%M"
 - If the bar crashes, `ri3` starts it again.
 
 All options: [`spec/status-bar.md`](spec/status-bar.md).
+
+## Quick panels
+
+The bar's `network` and `volume` blocks open the Wi-Fi and sound
+panels:
+
+```toml
+[[bar.blocks]]
+type = "network"            # ▂▄▆█ HomeNet; click: Wi-Fi panel
+
+[[bar.blocks]]
+type = "volume"             # VOL 62%; click: panel, middle: mute, scroll
+
+[sound]
+step = 5                    # percent per `volume up` / scroll step
+
+[keys.bindings]
+"XF86AudioRaiseVolume" = "volume up"
+"XF86AudioLowerVolume" = "volume down"
+"XF86AudioMute"        = "volume mute toggle"
+"XF86AudioMicMute"     = "mic mute toggle"
+"Mod+Shift+w"          = "wifi-panel"
+```
+
+- Click the network block: the Wi-Fi panel opens under it. Move the
+  pointer to the volume block: the sound panel takes its place. Click
+  outside or press `Escape` to close it.
+- `ri3msg sound-panel` opens the sound panel on the focused output,
+  with the keyboard: `Tab` moves, the arrows change, `m` mutes.
+- In the Wi-Fi panel, click a network to join it; a new secured one
+  asks for its password in its row. Click the current one twice to
+  disconnect.
+- With `waybar`, a click action `ri3msg wifi-panel` opens the same
+  panel; `[bar] enabled = false` keeps `ri3-status` running for the
+  panels.
+
+Sound goes through PipeWire's PulseAudio interface, Wi-Fi through
+NetworkManager. All options: [`spec/sound.md`](spec/sound.md),
+[`spec/wifi.md`](spec/wifi.md).

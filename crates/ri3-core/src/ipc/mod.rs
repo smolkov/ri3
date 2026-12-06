@@ -12,6 +12,7 @@
 //! {"type":"get_workspaces"}                   → [{"num":1,"output":"DP-1",…}, …]
 //! {"type":"get_outputs"}                      → [{"name":"DP-1",…}, …]
 //! {"type":"get_bar_config"}                   → `[bar]` as JSON (see `config::Bar`)
+//! {"type":"get_sound_config"}                 → `[sound]` as JSON: {"step":5}
 //! {"type":"subscribe","events":["window"]}    → {"ok":true}, then events
 //! ```
 //!
@@ -28,7 +29,13 @@
 //! {"event":"output","change":"added","name":"DP-1","rect":{…}}
 //!     change: added, removed
 //! {"event":"bar"}                              `[bar]` changed on reload
+//! {"event":"ui","action":"sound-panel","output":"DP-1"}
+//!     a quick panel or sound command for `ri3-status` (see
+//!     `command::UiAction`); `output` is the focused one
 //! ```
+//!
+//! The root of `get_tree` also has `layer_focus`: the namespace of the
+//! layer surface that has the keyboard, or null.
 //!
 //! This module has no sockets: [`Connection`] turns bytes in into lines
 //! out, so the compositor and the tests share it.
@@ -38,7 +45,8 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::config::Bar;
+use crate::command::UiAction;
+use crate::config::{Bar, Sound};
 use crate::geometry::Rect;
 use crate::tree::{Layout, NodeId, NodeKind, Tree, WindowId};
 
@@ -71,6 +79,7 @@ pub enum Request {
     GetWorkspaces,
     GetOutputs,
     GetBarConfig,
+    GetSoundConfig,
     Subscribe { events: Vec<EventKind> },
 }
 
@@ -83,16 +92,18 @@ pub enum EventKind {
     Reload,
     Output,
     Bar,
+    Ui,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Window,
         Self::Workspace,
         Self::Mode,
         Self::Reload,
         Self::Output,
         Self::Bar,
+        Self::Ui,
     ];
 }
 
@@ -126,6 +137,11 @@ pub enum Event {
         rect: Rect,
     },
     Bar,
+    /// `action` is a [`UiAction`] name; `output` the focused output.
+    Ui {
+        action: &'static str,
+        output: String,
+    },
 }
 
 impl Event {
@@ -137,6 +153,14 @@ impl Event {
             Self::Reload => EventKind::Reload,
             Self::Output { .. } => EventKind::Output,
             Self::Bar => EventKind::Bar,
+            Self::Ui { .. } => EventKind::Ui,
+        }
+    }
+
+    pub fn ui(action: UiAction, output: impl Into<String>) -> Self {
+        Self::Ui {
+            action: action.name(),
+            output: output.into(),
         }
     }
 }
@@ -149,6 +173,14 @@ pub trait Handler {
     /// The checked `[bar]` section.
     fn bar(&self) -> Bar {
         Bar::default()
+    }
+    /// The checked `[sound]` section.
+    fn sound(&self) -> Sound {
+        Sound::default()
+    }
+    /// The namespace of the layer surface that has the keyboard.
+    fn layer_focus(&self) -> Option<String> {
+        None
     }
 }
 
@@ -199,10 +231,15 @@ impl Connection {
                 Ok(()) => json!({"ok": true}),
                 Err(e) => json!({"ok": false, "error": e}),
             },
-            Request::GetTree => tree_json(handler.tree()),
+            Request::GetTree => {
+                let mut tree = tree_json(handler.tree());
+                tree["layer_focus"] = json!(handler.layer_focus());
+                tree
+            }
             Request::GetWorkspaces => workspaces_json(handler.tree()),
             Request::GetOutputs => outputs_json(handler.tree()),
             Request::GetBarConfig => serde_json::to_value(handler.bar()).unwrap_or(Value::Null),
+            Request::GetSoundConfig => serde_json::to_value(handler.sound()).unwrap_or(Value::Null),
             Request::Subscribe { events } => {
                 self.subscribed.extend(events);
                 json!({"ok": true})

@@ -13,10 +13,11 @@ marked **(proposal)**.
   See [UI toolkit](architecture.md#ui-toolkit). It draws in software
   (iced's `tiny-skia` renderer) and needs no GPU.
 
-Built so far ([RFC 0002](../rfcs/0002-status-bar.md)): workspaces,
-mode, title, and the `clock`, `battery` and `command` blocks. Volume,
-network and Bluetooth blocks, workspace names, urgent workspaces and the
-tray come later.
+Built so far ([RFC 0002](../rfcs/0002-status-bar.md),
+[RFC 0003](../rfcs/0003-quick-panels.md)): workspaces, mode, title, the
+`clock`, `battery`, `command`, `network` and `volume` blocks, and the
+Wi-Fi and sound quick panels. The Bluetooth block, workspace names,
+urgent workspaces and the tray come later.
 
 ## Layout
 
@@ -30,11 +31,13 @@ tray come later.
 - Colours ([theme](theme.md)): bar `background`; workspaces `surface`
   with `text`, the focused one `accent` with `background` text; the mode
   `warning` with `background` text; blocks `text`, a block's warning
-  state `warning`, critical state `urgent`.
+  state `warning`, critical state `urgent`, an off state (`Wi-Fi off`,
+  `muted`) `text-muted`; the block whose panel is open `accent`.
 - The bar is a layer-shell surface on the `top` layer, anchored to the
   top or bottom edge and both sides. Its exclusive zone is its height,
-  so tiled windows do not go under it. It never takes the keyboard.
-  Fullscreen windows cover it.
+  so tiled windows do not go under it. It never takes the keyboard, and
+  a click on it leaves the keyboard where it is, so an open quick panel
+  keeps it. Fullscreen windows cover it.
 
 ## Config
 
@@ -60,8 +63,9 @@ type   = "clock"
 format = "%a %d %b %H:%M"
 ```
 
-- Without `[[bar.blocks]]` the blocks are `battery`, then `clock`.
-  `blocks = []` shows none.
+- Without `[[bar.blocks]]` the blocks are `network`, `volume`,
+  `battery`, then `clock`. `blocks = []` shows none. Hidden blocks take
+  no space.
 - **`font`** is a family and a size in points, split at the last
   space, as in `[theme] font` ([theme](theme.md)). `sans`, `serif` and
   `monospace` are the system's default fonts of that kind; any other
@@ -87,6 +91,15 @@ format = "%a %d %b %H:%M"
   averaged. Shows `BAT 87%`, with `+` while charging. Warning at 20 %
   or less and critical at 10 % or less, only while discharging. Hidden
   when there is no battery.
+- **`network`:** the Wi-Fi state from NetworkManager: signal bars and
+  the network name when connected (`▂▄▆_ HomeNet`), `connecting…`,
+  `disconnected` or `Wi-Fi off` (both `text-muted`). Hidden without a
+  Wi-Fi adapter or without NetworkManager. A click opens the
+  [Wi-Fi quick panel](wifi.md#quick-panel).
+- **`volume`:** the default output's volume, `VOL 62%`, or `VOL muted`
+  in `text-muted`. Hidden without a sound server. A click opens the
+  [sound quick panel](sound.md#quick-panel), a middle click mutes or
+  unmutes, scrolling changes the volume by `[sound] step`.
 - **`command`:** runs `command` through `sh -c` every `interval`
   seconds and shows the first line it prints; nothing printed hides the
   block. Exit status 33 shows it as a warning, 34 as critical; any other
@@ -105,10 +118,15 @@ format = "%a %d %b %H:%M"
 - When the bar exits, `ri3` starts it again after 1, 2, 4 … up to 60
   seconds; a run that lasted a minute starts the waiting over. After 5
   exits in a minute `ri3` gives up and logs it.
-- On `reload`: `enabled = false` stops the bar (SIGTERM to its process
-  group); turning it on starts it; a changed `command` restarts it. Any
-  other change is applied by the running bar, which gets the `bar`
-  event and reads `get_bar_config` again.
+- With `enabled = false`, `ri3` still runs `ri3-status`, which then
+  shows no bars and serves the quick panels and sound commands. A
+  custom `command` (such as `waybar`) replaces `ri3-status`; the panels
+  are then not available.
+- On `reload`: a change of the program to run (the `command`, or
+  `enabled` with a custom `command`) stops the old one (SIGTERM to its
+  process group) and starts the new one. Any other change, `enabled`
+  for `ri3-status` among them, is applied by the running bar, which gets
+  the `bar` event and reads `get_bar_config` again.
 - On `exit` `ri3` stops the bar. A bar that loses its IPC connection
   exits with status 1.
 - The bar reads everything it shows over [IPC](architecture.md#ipc)
@@ -143,3 +161,21 @@ Both quick panels open from the bar, from their block:
 - **External bar:** with the built-in bar turned off, an external bar
   can open the panels by running `ri3msg wifi-panel` or
   `ri3msg sound-panel` on click.
+- **Surface:** an open panel is a layer-shell surface of `ri3-status`
+  (namespace `ri3-panel`) on the `overlay` layer, so it also shows over
+  a fullscreen window. It is anchored to the bar's edge and the right
+  side, with exclusive zone 0, so it stays off the bar; 320 pixels wide
+  and as tall as its content; in the bar's font. Switching to the other
+  panel keeps the surface. Keyboard interactivity is `on_demand`.
+- **Keyboard:** `ri3` gives the keyboard to an `on_demand` layer
+  surface on the `top` or `overlay` layer when it maps, so a panel
+  opened by a command is usable without the mouse.
+- **Closing:** `Escape`, a click outside (on a window, the empty
+  desktop, a wallpaper, or another surface that takes the keyboard: the
+  panel loses the keyboard), a click on the open panel's block (which
+  does not open it again), or a click elsewhere on the bar. A panel
+  stays open while a connection is in progress, a password field has
+  text, or a slider is dragged.
+- **Commands without `ri3-status`:** `ri3` passes the panel and sound
+  commands to `ri3-status` as `ui` events. With no `ri3-status` running
+  they fail with `no ri3-status is running`.

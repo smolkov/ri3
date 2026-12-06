@@ -207,3 +207,39 @@ fn a_bar_that_exits_is_started_again() {
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
     let _ = std::fs::remove_dir_all(&runtime);
 }
+
+/// The namespace of the layer surface with the keyboard.
+fn layer_focus(ri3: &Ri3) -> Value {
+    ri3.json(&["-t", "get_tree"])["layer_focus"].clone()
+}
+
+#[test]
+fn panel_commands_open_a_panel_that_takes_the_keyboard() {
+    let bar = std::path::Path::new(env!("CARGO_BIN_EXE_ri3")).with_file_name("ri3-status");
+    if !bar.is_file() {
+        eprintln!("skipped: {} is not built", bar.display());
+        return;
+    }
+    // With the bar off, ri3-status still runs, for the panels.
+    let ri3 = Ri3::start("panels", "[bar]\nenabled = false\n");
+    assert_eq!(ri3.usable(), area(0, 1080));
+    // It answers once it has subscribed to `ui`.
+    ri3.wait_for(|| ri3.msg(&["sound-panel"]).status.success());
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-panel");
+    // The panel covers no space of the windows'.
+    assert_eq!(ri3.usable(), area(0, 1080));
+    // The same command again closes it, and the keyboard goes back.
+    assert_eq!(ri3.json(&["sound-panel"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == Value::Null);
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
+#[test]
+fn panel_commands_fail_without_ri3_status() {
+    let ri3 = Ri3::start("no-panels", "[bar]\ncommand = \"sleep 600\"\n");
+    let out = ri3.msg(&["wifi-panel"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("no ri3-status is running"), "{stderr}");
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}

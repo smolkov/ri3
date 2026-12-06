@@ -260,6 +260,8 @@ fn bar_defaults() {
     assert_eq!(
         b.blocks,
         [
+            Block::Network,
+            Block::Volume,
             Block::Battery,
             Block::Clock {
                 format: "%a %d %b %H:%M".into()
@@ -363,7 +365,7 @@ fn bar_errors_have_lines() {
     );
     assert_eq!(
         err("[[bar.blocks]]\ntype = \"weather\"\n"),
-        "line 1: unknown block type `weather`; use clock, battery or command"
+        "line 1: unknown block type `weather`; use clock, battery, network, volume or command"
     );
     assert_eq!(
         err("[[bar.blocks]]\ntype = \"battery\"\nformat = \"%H\"\n"),
@@ -400,4 +402,34 @@ fn bar_round_trips_through_json() {
     assert_eq!(json["font"]["family"], "sans");
     let back: Bar = serde_json::from_value(json).unwrap();
     assert_eq!(back, b);
+}
+
+#[test]
+fn sound_step_default_range_and_errors() {
+    assert_eq!(Config::default().sound.step, 5);
+    let c = Config::parse("[sound]\nstep = 25\n").unwrap();
+    assert_eq!(c.sound, Sound { step: 25 });
+    assert_eq!(
+        err("[sound]\nstep = 0\n"),
+        "line 2: sound step must be from 1 to 25 percent, got 0"
+    );
+    assert_eq!(
+        err("[sound]\n\nstep = 26\n"),
+        "line 3: sound step must be from 1 to 25 percent, got 26"
+    );
+    assert!(err("[sound]\nvolume = 3\n").starts_with("line 2:"));
+}
+
+#[test]
+fn network_and_volume_blocks() {
+    let d = Config::default().bar.blocks;
+    assert_eq!(d[..2], [Block::Network, Block::Volume]);
+    let c =
+        Config::parse("[[bar.blocks]]\ntype = \"volume\"\n[[bar.blocks]]\ntype = \"network\"\n")
+            .unwrap();
+    assert_eq!(c.bar.blocks, [Block::Volume, Block::Network]);
+    assert_eq!(
+        err("[[bar.blocks]]\ntype = \"volume\"\ncommand = \"x\"\n"),
+        "line 1: a `volume` block has no `command`"
+    );
 }
