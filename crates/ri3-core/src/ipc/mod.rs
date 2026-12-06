@@ -11,7 +11,23 @@
 //! {"type":"get_tree"}                         → the tree, root first
 //! {"type":"get_workspaces"}                   → [{"num":1,"output":"DP-1",…}, …]
 //! {"type":"get_outputs"}                      → [{"name":"DP-1",…}, …]
+//! {"type":"get_bar_config"}                   → `[bar]` as JSON (see `config::Bar`)
 //! {"type":"subscribe","events":["window"]}    → {"ok":true}, then events
+//! ```
+//!
+//! Events (`subscribe` takes their names):
+//!
+//! ```text
+//! {"event":"window","change":"new","id":3,"app_id":"foot","title":"~"}
+//!     change: new, close, focus, title
+//! {"event":"workspace","change":"focus","num":2,"old":1}
+//!     change: init (it exists now), empty (it is gone), move (to
+//!     another output), focus; `old` only with focus
+//! {"event":"mode","name":"resize"}
+//! {"event":"reload"}
+//! {"event":"output","change":"added","name":"DP-1","rect":{…}}
+//!     change: added, removed
+//! {"event":"bar"}                              `[bar]` changed on reload
 //! ```
 //!
 //! This module has no sockets: [`Connection`] turns bytes in into lines
@@ -22,6 +38,8 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::config::Bar;
+use crate::geometry::Rect;
 use crate::tree::{Layout, NodeId, NodeKind, Tree, WindowId};
 
 #[cfg(test)]
@@ -52,6 +70,7 @@ pub enum Request {
     GetTree,
     GetWorkspaces,
     GetOutputs,
+    GetBarConfig,
     Subscribe { events: Vec<EventKind> },
 }
 
@@ -62,10 +81,19 @@ pub enum EventKind {
     Workspace,
     Mode,
     Reload,
+    Output,
+    Bar,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 4] = [Self::Window, Self::Workspace, Self::Mode, Self::Reload];
+    pub const ALL: [Self; 6] = [
+        Self::Window,
+        Self::Workspace,
+        Self::Mode,
+        Self::Reload,
+        Self::Output,
+        Self::Bar,
+    ];
 }
 
 /// Something that happened, sent to subscribed clients.
@@ -79,16 +107,25 @@ pub enum Event {
         app_id: String,
         title: String,
     },
-    /// `change` is `focus`; `old` is the workspace focused before.
+    /// `change` is `init`, `empty`, `move` or `focus`; with `focus`,
+    /// `old` is the workspace focused before.
     Workspace {
         change: &'static str,
         num: u8,
+        #[serde(skip_serializing_if = "Option::is_none")]
         old: Option<u8>,
     },
     Mode {
         name: String,
     },
     Reload,
+    /// `change` is `added` or `removed`.
+    Output {
+        change: &'static str,
+        name: String,
+        rect: Rect,
+    },
+    Bar,
 }
 
 impl Event {
@@ -98,6 +135,8 @@ impl Event {
             Self::Workspace { .. } => EventKind::Workspace,
             Self::Mode { .. } => EventKind::Mode,
             Self::Reload => EventKind::Reload,
+            Self::Output { .. } => EventKind::Output,
+            Self::Bar => EventKind::Bar,
         }
     }
 }
@@ -107,6 +146,10 @@ pub trait Handler {
     /// Runs a command chain; the error is the message to show.
     fn command(&mut self, text: &str) -> Result<(), String>;
     fn tree(&self) -> &Tree;
+    /// The checked `[bar]` section.
+    fn bar(&self) -> Bar {
+        Bar::default()
+    }
 }
 
 /// One client: its unfinished input line and its subscriptions.
@@ -159,6 +202,7 @@ impl Connection {
             Request::GetTree => tree_json(handler.tree()),
             Request::GetWorkspaces => workspaces_json(handler.tree()),
             Request::GetOutputs => outputs_json(handler.tree()),
+            Request::GetBarConfig => serde_json::to_value(handler.bar()).unwrap_or(Value::Null),
             Request::Subscribe { events } => {
                 self.subscribed.extend(events);
                 json!({"ok": true})
@@ -309,6 +353,10 @@ pub struct Snapshot {
     windows: std::collections::BTreeMap<WindowId, (String, String)>,
     focus: Option<WindowId>,
     workspace: Option<u8>,
+    /// Existing workspaces and the output each is on.
+    workspaces: std::collections::BTreeMap<u8, String>,
+    /// Outputs by name.
+    outputs: std::collections::BTreeMap<String, Rect>,
 }
 
 impl Snapshot {
@@ -321,8 +369,25 @@ impl Snapshot {
             })
             .collect();
         let ws = tree.focused_workspace();
+        let workspaces = tree
+            .workspaces()
+            .into_iter()
+            .map(|w| {
+                (
+                    tree.workspace_num(w),
+                    tree.output_name(tree.output_of(w)).to_owned(),
+                )
+            })
+            .collect();
+        let outputs = tree
+            .outputs()
+            .into_iter()
+            .map(|o| (tree.output_name(o).to_owned(), tree.output_rect(o)))
+            .collect();
         Self {
             windows,
+            workspaces,
+            outputs,
             focus: tree.keyboard_focus(),
             workspace: tree
                 .get(ws)
@@ -331,9 +396,10 @@ impl Snapshot {
         }
     }
 
-    /// Events that turn `self` into `new`, in a stable order: closed
-    /// windows, new windows and title changes by window id, then
-    /// workspace focus, then window focus.
+    /// Events that turn `self` into `new`, in a stable order: outputs
+    /// added, closed windows, new windows and title changes by window
+    /// id, workspaces created and moved, workspace focus, workspaces
+    /// gone, window focus, then outputs removed.
     pub fn events(&self, new: &Self) -> Vec<Event> {
         let window = |change, id: WindowId, (app_id, title): &(String, String)| Event::Window {
             change,
@@ -341,7 +407,22 @@ impl Snapshot {
             app_id: app_id.clone(),
             title: title.clone(),
         };
+        let output = |change, name: &String, rect: &Rect| Event::Output {
+            change,
+            name: name.clone(),
+            rect: *rect,
+        };
+        let workspace = |change, num| Event::Workspace {
+            change,
+            num,
+            old: None,
+        };
         let mut out = Vec::new();
+        for (name, rect) in &new.outputs {
+            if !self.outputs.contains_key(name) {
+                out.push(output("added", name, rect));
+            }
+        }
         for (&id, info) in &self.windows {
             if !new.windows.contains_key(&id) {
                 out.push(window("close", id, info));
@@ -354,6 +435,13 @@ impl Snapshot {
                 Some(_) => {}
             }
         }
+        for (&num, on) in &new.workspaces {
+            match self.workspaces.get(&num) {
+                None => out.push(workspace("init", num)),
+                Some(old) if old != on => out.push(workspace("move", num)),
+                Some(_) => {}
+            }
+        }
         if new.workspace != self.workspace
             && let Some(num) = new.workspace
         {
@@ -363,11 +451,21 @@ impl Snapshot {
                 old: self.workspace,
             });
         }
+        for &num in self.workspaces.keys() {
+            if !new.workspaces.contains_key(&num) {
+                out.push(workspace("empty", num));
+            }
+        }
         if new.focus != self.focus
             && let Some(id) = new.focus
             && let Some(info) = new.windows.get(&id)
         {
             out.push(window("focus", id, info));
+        }
+        for (name, rect) in &self.outputs {
+            if !new.outputs.contains_key(name) {
+                out.push(output("removed", name, rect));
+            }
         }
         out
     }

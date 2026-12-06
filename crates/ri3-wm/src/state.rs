@@ -355,10 +355,14 @@ impl Ri3 {
                 self.loop_signal.stop();
             }
             Effect::Reload => {
+                let old_bar = self.config.bar.clone();
                 if let Err(e) = self.reload() {
                     return Err(format!("reload: {e}; the old config stays"));
                 }
                 self.emit(&[Event::Reload]);
+                if self.config.bar != old_bar {
+                    self.emit(&[Event::Bar]);
+                }
             }
             Effect::Mode(m) => {
                 if !self.config.modes.contains_key(&m) {

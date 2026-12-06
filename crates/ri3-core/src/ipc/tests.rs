@@ -156,7 +156,7 @@ fn snapshots_give_events() {
         .iter()
         .map(|e| match e {
             Event::Window { change, id, .. } => format!("window {change} {id}"),
-            Event::Workspace { num, old, .. } => format!("workspace {num} from {old:?}"),
+            Event::Workspace { change, num, old } => format!("workspace {change} {num} {old:?}"),
             _ => unreachable!(),
         })
         .collect();
@@ -166,9 +166,77 @@ fn snapshots_give_events() {
             "window close 1",
             "window title 2",
             "window new 3",
-            "workspace 4 from Some(1)"
+            "workspace init 4 None",
+            "workspace focus 4 Some(1)"
         ]
     );
     let after = Snapshot::take(&s.0);
     assert!(after.events(&after).is_empty());
+}
+
+#[test]
+fn workspace_and_output_events() {
+    let mut s = state();
+    let before = Snapshot::take(&s.0);
+    s.0.add_output("HDMI-A-1", crate::geometry::Rect::new(1920, 0, 1280, 1024));
+    let added = before.events(&Snapshot::take(&s.0));
+    assert!(matches!(
+        added.as_slice(),
+        [Event::Output { change: "added", name, .. }, ..] if name == "HDMI-A-1"
+    ));
+    // The new output shows a new workspace.
+    assert!(
+        added
+            .iter()
+            .any(|e| matches!(e, Event::Workspace { change: "init", .. }))
+    );
+
+    let before = Snapshot::take(&s.0);
+    s.0.remove_output("HDMI-A-1").unwrap();
+    let removed = before.events(&Snapshot::take(&s.0));
+    let last = removed.last().unwrap();
+    assert!(matches!(last, Event::Output { change: "removed", name, .. } if name == "HDMI-A-1"));
+    let line = event_line(last);
+    assert!(line.starts_with(r#"{"event":"output","change":"removed","name":"HDMI-A-1","rect":{"#));
+
+    // A workspace left empty when focus moves away is gone.
+    let before = Snapshot::take(&s.0);
+    s.0.switch_workspace(crate::tree::WorkspaceTarget::Number(5));
+    let mid = Snapshot::take(&s.0);
+    s.0.switch_workspace(crate::tree::WorkspaceTarget::Number(1));
+    let events = mid.events(&Snapshot::take(&s.0));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        Event::Workspace {
+            change: "empty",
+            num: 5,
+            ..
+        }
+    )));
+    assert!(before.events(&mid).iter().any(|e| matches!(
+        e,
+        Event::Workspace {
+            change: "init",
+            num: 5,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn bar_config_and_bar_event() {
+    let (mut c, mut s) = (Connection::default(), state());
+    let bar = ask(&mut c, &mut s, r#"{"type":"get_bar_config"}"#);
+    assert_eq!(bar["enabled"], true);
+    assert_eq!(bar["height"], 26);
+    assert_eq!(bar["blocks"][1]["type"], "clock");
+    ask(
+        &mut c,
+        &mut s,
+        r#"{"type":"subscribe","events":["bar","output"]}"#,
+    );
+    assert_eq!(
+        c.event_line(&Event::Bar).as_deref(),
+        Some("{\"event\":\"bar\"}\n")
+    );
 }

@@ -246,3 +246,158 @@ fn reload_reads_the_changed_file_or_reports_the_error() {
     assert_eq!(e.line, Some(3));
     std::fs::remove_file(&path).unwrap();
 }
+
+// ---- [bar] ----------------------------------------------------------------
+
+#[test]
+fn bar_defaults() {
+    let b = Config::default().bar;
+    assert!(b.enabled);
+    assert_eq!(b.position, Position::Top);
+    assert_eq!(b.height, 26);
+    assert_eq!(b.font, Font::parse("sans 10").unwrap());
+    assert_eq!(b.command, "ri3-status");
+    assert_eq!(
+        b.blocks,
+        [
+            Block::Battery,
+            Block::Clock {
+                format: "%a %d %b %H:%M".into()
+            }
+        ]
+    );
+}
+
+#[test]
+fn bar_every_key() {
+    let c = Config::parse(
+        r#"
+[bar]
+enabled = false
+position = "bottom"
+height = 30
+font = "JetBrains Mono 11.5"
+command = "/opt/bar"
+
+[[bar.blocks]]
+type = "command"
+command = "date +%s"
+interval = 60
+on-click = "foot"
+
+[[bar.blocks]]
+type = "clock"
+format = "%H:%M:%S"
+"#,
+    )
+    .unwrap();
+    let b = c.bar;
+    assert!(!b.enabled);
+    assert_eq!(b.position, Position::Bottom);
+    assert_eq!(b.height, 30);
+    assert_eq!(b.font.family, "JetBrains Mono");
+    assert!((b.font.size - 11.5).abs() < f32::EPSILON);
+    assert_eq!(b.command, "/opt/bar");
+    assert_eq!(
+        b.blocks,
+        [
+            Block::Command {
+                command: "date +%s".into(),
+                interval: 60,
+                on_click: Some("foot".into())
+            },
+            Block::Clock {
+                format: "%H:%M:%S".into()
+            }
+        ]
+    );
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+}
+
+#[test]
+fn bar_command_block_defaults_and_empty_block_list() {
+    let c = Config::parse("[bar]\nblocks = [{ type = \"command\", command = \"x\" }]\n").unwrap();
+    assert_eq!(
+        c.bar.blocks,
+        [Block::Command {
+            command: "x".into(),
+            interval: 5,
+            on_click: None
+        }]
+    );
+    let c = Config::parse("[bar]\nblocks = []\n").unwrap();
+    assert!(c.bar.blocks.is_empty());
+}
+
+#[test]
+fn bar_font_parsing() {
+    let f = Font::parse("  Noto Sans Mono 9 ").unwrap();
+    assert_eq!(f.family, "Noto Sans Mono");
+    assert!((f.size - 9.0).abs() < f32::EPSILON);
+    assert!(
+        Font::parse("sans")
+            .unwrap_err()
+            .contains("needs a family and a size")
+    );
+    assert!(Font::parse("sans big").unwrap_err().contains("not a size"));
+    assert!(Font::parse("sans 5").unwrap_err().contains("from 6 to 32"));
+    assert!(Font::parse("sans 33").unwrap_err().contains("from 6 to 32"));
+    assert!(Font::parse(" 10").is_err());
+}
+
+#[test]
+fn bar_errors_have_lines() {
+    assert_eq!(
+        err("[bar]\nheight = 10\n"),
+        "line 2: bar height must be from 16 to 64 pixels, got 10"
+    );
+    assert_eq!(
+        err("[bar]\n\nfont = \"sans 40\"\n"),
+        "line 3: font `sans 40`: the size must be from 6 to 32 points"
+    );
+    assert!(err("[bar]\nposition = \"left\"\n").starts_with("line 2:"));
+    assert!(err("[bar]\ncolour = 1\n").starts_with("line 2:"));
+    assert_eq!(
+        err("[bar]\ncommand = \" \"\n"),
+        "line 2: the bar `command` is empty"
+    );
+    assert_eq!(
+        err("[[bar.blocks]]\ntype = \"weather\"\n"),
+        "line 1: unknown block type `weather`; use clock, battery or command"
+    );
+    assert_eq!(
+        err("[[bar.blocks]]\ntype = \"battery\"\nformat = \"%H\"\n"),
+        "line 1: a `battery` block has no `format`"
+    );
+    assert_eq!(
+        err("[[bar.blocks]]\ntype = \"command\"\n"),
+        "line 1: a `command` block needs a `command`"
+    );
+    assert_eq!(
+        err("[[bar.blocks]]\ntype = \"command\"\ncommand = \"x\"\ninterval = 0\n"),
+        "line 1: `interval` must be at least 1 second, got 0"
+    );
+}
+
+#[test]
+fn bar_font_taller_than_the_bar_warns() {
+    let c = Config::parse("[bar]\nheight = 16\nfont = \"sans 20\"\n").unwrap();
+    assert_eq!(
+        c.warnings,
+        ["the bar font `sans 20` is taller than the bar (16 pixels); text will be cut"]
+    );
+}
+
+#[test]
+fn bar_round_trips_through_json() {
+    let b = Config::parse("[bar]\nblocks = [{ type = \"command\", command = \"x\", on-click = \"y\" }, { type = \"battery\" }]\n")
+        .unwrap()
+        .bar;
+    let json = serde_json::to_value(&b).unwrap();
+    assert_eq!(json["blocks"][0]["on-click"], "y");
+    assert_eq!(json["blocks"][1]["type"], "battery");
+    assert_eq!(json["position"], "top");
+    assert_eq!(json["font"]["family"], "sans");
+    let back: Bar = serde_json::from_value(json).unwrap();
+    assert_eq!(back, b);
+}

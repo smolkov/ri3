@@ -2,7 +2,8 @@
 //!
 //! See `spec/configuration.md`. This module loads the parts RFC 0001
 //! builds: `[keys]`, `[keyboard]`, `[[startup]]` (`command` and
-//! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`.
+//! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`,
+//! and the `[bar]` of RFC 0002.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -14,9 +15,14 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use toml::Spanned;
 
+pub mod bar;
+
+pub use bar::{Bar, Block, Font, Position};
+
 use crate::command::{self, Command};
 use crate::keys::{KeyCombo, Modifiers};
 use crate::tree::{TreeOptions, WORKSPACES};
+use bar::RawBar;
 
 /// The bindings every session starts with. `Mod` is `[keys] mod`.
 /// See `spec/keybindings.md`, `spec/workspaces.md` and
@@ -60,14 +66,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
 ];
 
 /// Top-level sections the spec defines that are not built yet.
-const LATER_SECTIONS: &[&str] = &[
-    "output",
-    "input",
-    "theme",
-    "bar",
-    "agent",
-    "startup-options",
-];
+const LATER_SECTIONS: &[&str] = &["output", "input", "theme", "agent", "startup-options"];
 
 pub const DEFAULT_MODE: &str = "default";
 
@@ -113,7 +112,7 @@ pub struct Startup {
     pub workspace: Option<u8>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub modifier: Modifiers,
     /// Bindings by mode name. Always has [`DEFAULT_MODE`].
@@ -121,6 +120,7 @@ pub struct Config {
     pub keyboard: Keyboard,
     pub startup: Vec<Startup>,
     pub tree: TreeOptions,
+    pub bar: Bar,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -162,8 +162,8 @@ struct RawConfig {
     // Sections from the spec that are not built yet.
     output: Option<toml::Value>,
     input: Option<toml::Value>,
+    bar: RawBar,
     theme: Option<toml::Value>,
-    bar: Option<toml::Value>,
     agent: Option<toml::Value>,
     startup_options: Option<toml::Value>,
 }
@@ -396,11 +396,11 @@ impl Config {
         if raw.workspace.output.is_some() {
             warnings.push("`[workspace] output` is not supported yet and is ignored".into());
         }
+        let bar = raw.bar.build(text, &mut warnings)?;
         let later = [
             raw.output.is_some(),
             raw.input.is_some(),
             raw.theme.is_some(),
-            raw.bar.is_some(),
             raw.agent.is_some(),
             raw.startup_options.is_some(),
         ];
@@ -416,6 +416,7 @@ impl Config {
             keyboard,
             startup,
             tree,
+            bar,
             warnings,
         })
     }

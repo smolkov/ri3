@@ -39,7 +39,8 @@ In:
 - Blocks: `clock`, `battery`, `command`.
 - `[bar]` config, applied on `reload`.
 - `ri3` starts, restarts and stops the bar.
-- IPC: `get_bar_config` request; `output` and `bar` events.
+- IPC: `get_bar_config` request; `output` and `bar` events; workspace
+  `init`, `empty` and `move` events.
 
 Out, for later RFCs:
 
@@ -136,6 +137,10 @@ format = "%a %d %b %H:%M"
   - `output` event (`added`, `removed`) when an output is plugged in
     or out, with its name and rect.
   - `bar` event after a `reload` that changed `[bar]`.
+  - `workspace` events also have `init` (a workspace now exists),
+    `empty` (it is gone) and `move` (to another output), so the bar
+    sees workspaces that appear without a focus change, such as after
+    `move container to workspace 4`.
   - The bar subscribes to `window`, `workspace`, `mode`, `output` and
     `bar`. On any workspace or window event it reads `get_workspaces`
     again, so it never keeps its own copy of the tree.
@@ -180,10 +185,10 @@ format = "%a %d %b %H:%M"
 ## Implementation plan
 
 1. **Bar config and IPC**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/config/`, `ri3-core/src/ipc/`, `ri3-wm/src/ipc.rs`
-   - Result: `[bar]` loads; `get_bar_config`, `output` and `bar` events
-     work.
+   - Result: `[bar]` loads; `get_bar_config`, `output`, `bar` and the
+     new `workspace` events work; `ri3msg -t get_bar_config`.
    - Tests: config and IPC unit tests.
 2. **UI crate and bar skeleton**
    - Status: todo

@@ -173,6 +173,10 @@ impl Handler for Ri3 {
     fn tree(&self) -> &Tree {
         &self.tree
     }
+
+    fn bar(&self) -> ri3_core::config::Bar {
+        self.config.bar.clone()
+    }
 }
 
 impl Ri3 {

@@ -154,6 +154,10 @@ fn subscribers_get_events_from_other_clients() {
     );
     assert_eq!(
         watcher.read(),
+        json!({"event": "workspace", "change": "init", "num": 5})
+    );
+    assert_eq!(
+        watcher.read(),
         json!({"event": "workspace", "change": "focus", "num": 5, "old": 1})
     );
     assert_eq!(
@@ -161,4 +165,9 @@ fn subscribers_get_events_from_other_clients() {
         json!({"ok": true})
     );
     assert_eq!(watcher.read()["num"], 1);
+    // The empty workspace 5 is gone once focus leaves it.
+    assert_eq!(
+        watcher.read(),
+        json!({"event": "workspace", "change": "empty", "num": 5})
+    );
 }
