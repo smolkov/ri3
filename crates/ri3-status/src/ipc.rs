@@ -32,7 +32,6 @@ impl Client {
     }
 
     /// Runs a command; the error is ri3's message.
-    #[allow(dead_code)] // used from step 3 on
     pub fn command(&mut self, command: &str) -> Result<(), String> {
         let reply = self.request(&Request::Command {
             command: command.to_owned(),

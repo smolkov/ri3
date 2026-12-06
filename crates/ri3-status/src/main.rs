@@ -3,6 +3,7 @@
 
 mod app;
 mod ipc;
+mod model;
 
 use std::process::ExitCode;
 

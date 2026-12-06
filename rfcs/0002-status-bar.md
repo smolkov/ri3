@@ -205,11 +205,14 @@ format = "%a %d %b %H:%M"
      `get_outputs` shows the usable area 26 pixels shorter at the top,
      then 40 at the bottom after `reload`.
 3. **Workspaces, mode and title**
-   - Status: todo
-   - Files: `ri3-status/src/`
+   - Status: done
+   - Files: `ri3-status/src/`, `ri3-ui/src/text.rs`
    - Result: the left part of the bar from IPC; clicks and scrolls
-     switch workspaces; outputs plugged in and out.
-   - Tests: model unit tests; manual check.
+     switch workspaces; outputs plugged in and out. Titles are cut with
+     "…" by measuring with iced's font system; a missing font family
+     falls back to `sans`.
+   - Tests: model unit tests; text cutting unit tests; a screenshot of
+     the bar in `ri3 --nested`.
 4. **Blocks**
    - Status: todo
    - Files: `ri3-status/src/blocks/`

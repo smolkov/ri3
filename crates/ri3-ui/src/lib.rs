@@ -2,6 +2,8 @@
 //! palette, colours and fonts. See `spec/theme.md` and
 //! `spec/architecture.md#ui-toolkit`.
 
+pub mod text;
+
 use iced::font::Family;
 use ri3_core::theme::{Rgba, Theme};
 
