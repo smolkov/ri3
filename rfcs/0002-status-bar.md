@@ -1,7 +1,7 @@
 # Status bar
 
 - RFC: 0002
-- Status: accepted
+- Status: done
 - Spec: [status bar](../spec/status-bar.md),
   [theme](../spec/theme.md) (status bar colours),
   [architecture](../spec/architecture.md#ui-toolkit) (UI toolkit),

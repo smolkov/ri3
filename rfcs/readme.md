@@ -10,7 +10,7 @@ predictable for everyone involved.
 | RFC | Title | Status |
 |-----|-------|--------|
 | [0001](0001-first-implementation.md) | First implementation | done |
-| [0002](0002-status-bar.md) | Status bar | accepted |
+| [0002](0002-status-bar.md) | Status bar | done |
 
 
 
