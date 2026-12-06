@@ -3,12 +3,15 @@
 use super::{Level, Output};
 use crate::sound::State;
 
-/// `VOL 62%`, or `VOL muted` (muted). Hidden without a sound server.
+/// `VOL 62%`, or `VOL muted` (muted); `VOL –` (muted) without a sound
+/// server or output device, so the panel can still be opened to fix it.
 pub fn text(state: &State) -> Option<Output> {
-    if !state.connected {
-        return None;
-    }
-    let out = state.output()?;
+    let Some(out) = state.output().filter(|_| state.problem().is_none()) else {
+        return Some(Output {
+            text: "VOL –".into(),
+            level: Level::Muted,
+        });
+    };
     Some(if out.muted {
         Output {
             text: "VOL muted".into(),
@@ -26,10 +29,14 @@ mod tests {
 
     #[test]
     fn texts() {
+        let none = Some(Output {
+            text: "VOL –".into(),
+            level: Level::Muted,
+        });
         let mut s = State::default();
-        assert_eq!(text(&s), None);
+        assert_eq!(text(&s), none);
         s.connected = true;
-        assert_eq!(text(&s), None);
+        assert_eq!(text(&s), none);
         s.outputs.push(Device {
             name: "a".into(),
             volume: 62,

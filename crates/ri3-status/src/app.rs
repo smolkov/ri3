@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use iced::alignment::Vertical;
 use iced::mouse::ScrollDelta;
@@ -46,6 +47,30 @@ pub enum Message {
     Key(panels::Key),
     /// A surface of this program lost the keyboard.
     KeyboardLost,
+    /// The sound restart command ended.
+    SoundRestarted(Result<(), String>),
+    /// The time the sound has to come back after a restart is up.
+    SoundRestartWaited,
+}
+
+/// How long the sound has to come back after the restart command ends:
+/// the backend connects again after 2 s, then lists the devices.
+const RESTART_WAIT: Duration = Duration::from_secs(8);
+
+/// A task that runs `f` on a thread of its own and gives its result.
+fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+    msg: impl Fn(T) -> Message + Send + 'static,
+) -> Task<Message> {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    Task::perform(rx, move |r| match r {
+        Ok(v) => Some(msg(v)),
+        Err(_) => None,
+    })
+    .and_then(Task::done)
 }
 
 /// The open panel's surface.
@@ -370,7 +395,12 @@ impl Bar {
                         }
                         self.sound_control = Some(c);
                     }
-                    sound::Update::State(s) => self.sound = s,
+                    sound::Update::State(s) => {
+                        if s.problem().is_none() {
+                            self.sound_panel.fix = panels::sound::Fix::Idle;
+                        }
+                        self.sound = s;
+                    }
                     sound::Update::Level(l) => self.sound_panel.level = l,
                 }
                 Task::none()
@@ -383,11 +413,43 @@ impl Bar {
                 Task::none()
             }
             Message::SoundPanel(msg) => {
-                let requests = self
+                let out = self
                     .sound_panel
                     .update(msg, &self.sound, self.sound_config.step);
-                for r in requests {
+                for r in out.requests {
                     self.sound_request(r);
+                }
+                self.restart_sound(out.restart)
+            }
+            Message::SoundRestarted(result) => {
+                use panels::sound::Fix;
+                match result {
+                    Ok(()) => {
+                        info!("sound: services restarted");
+                        if self.sound_panel.fix == Fix::Running {
+                            return blocking(
+                                || std::thread::sleep(RESTART_WAIT),
+                                |()| Message::SoundRestartWaited,
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        warn!("sound: restart failed: {e}");
+                        if self.sound_panel.fix == Fix::Running {
+                            self.sound_panel.fix = Fix::Failed(e);
+                        }
+                    }
+                }
+                Task::none()
+            }
+            Message::SoundRestartWaited => {
+                use panels::sound::Fix;
+                if self.sound_panel.fix == Fix::Running {
+                    self.sound_panel.fix = if self.sound.problem().is_some() {
+                        Fix::Done
+                    } else {
+                        Fix::Idle
+                    };
                 }
                 Task::none()
             }
@@ -430,6 +492,9 @@ impl Bar {
                 for r in out.requests {
                     self.sound_request(r);
                 }
+                if out.restart {
+                    return self.restart_sound(true);
+                }
                 out.close
             }
             Kind::Wifi => {
@@ -460,6 +525,15 @@ impl Bar {
         if let Some(r) = self.sound.command(c, self.sound_config.step) {
             self.sound_request(r);
         }
+    }
+
+    /// Runs the sound restart command when `restart`, off the UI loop.
+    fn restart_sound(&mut self, restart: bool) -> Task<Message> {
+        if !restart {
+            return Task::none();
+        }
+        info!("sound: restarting the services");
+        blocking(sound::restart, Message::SoundRestarted)
     }
 
     fn sound_request(&mut self, r: sound::Request) {
@@ -505,6 +579,7 @@ impl Bar {
         // A panel starts fresh each time it is shown.
         self.sound_panel = panels::sound::Panel {
             level: self.sound_panel.level,
+            fix: self.sound_panel.fix.clone(),
             ..panels::sound::Panel::default()
         };
         self.wifi_panel = panels::wifi::Panel::default();

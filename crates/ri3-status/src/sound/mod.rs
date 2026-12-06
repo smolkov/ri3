@@ -53,6 +53,18 @@ impl State {
         self.inputs.iter().find(|d| d.name == self.default_input)
     }
 
+    /// What is wrong when there is no sound to control: no server, or a
+    /// server without an output device.
+    pub fn problem(&self) -> Option<&'static str> {
+        if !self.connected {
+            Some("Sound service not running")
+        } else if self.outputs.is_empty() {
+            Some("No output device")
+        } else {
+            None
+        }
+    }
+
     /// Applies a request at once, so the panel follows a slider before the
     /// server answers.
     pub fn apply(&mut self, request: &Request) {
@@ -140,6 +152,36 @@ pub enum Request {
     DefaultInput(String),
     /// Runs the input level meter, or stops it.
     Meter(bool),
+}
+
+/// The command that restarts the sound services, for the panel's
+/// *Restart sound*: what fixes a sound card PipeWire could not open.
+pub const RESTART: &[&str] = &[
+    "systemctl",
+    "--user",
+    "restart",
+    "wireplumber",
+    "pipewire",
+    "pipewire-pulse",
+];
+
+/// Runs [`RESTART`] and waits for it. Blocks: call it off the UI loop.
+pub fn restart() -> Result<(), String> {
+    let out = std::process::Command::new(RESTART[0])
+        .args(&RESTART[1..])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("{}: {e}", RESTART[0]))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    // systemctl says "Failed to restart x.service: why"; the why is enough.
+    Err(err
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.rsplit_once(": ").map_or(l, |(_, why)| why).trim())
+        .map_or_else(|| out.status.to_string(), str::to_owned))
 }
 
 /// The highest volume the controls set.
@@ -270,5 +312,17 @@ mod tests {
         assert_eq!(s.output().unwrap().volume, 30);
         assert!(s.apps[0].muted);
         assert_eq!(s.input(), None);
+    }
+
+    #[test]
+    fn problems() {
+        assert_eq!(
+            State::default().problem(),
+            Some("Sound service not running")
+        );
+        let mut s = state();
+        assert_eq!(s.problem(), None);
+        s.outputs.clear();
+        assert_eq!(s.problem(), Some("No output device"));
     }
 }

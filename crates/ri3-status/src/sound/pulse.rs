@@ -21,7 +21,7 @@ use pa::proplist::properties;
 use pa::sample::{Format, Spec};
 use pa::stream::{FlagSet as StreamFlags, PeekResult, Stream};
 use pa::volume::{ChannelVolumes, Volume};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::{App, Device, Request, State, Update};
 
@@ -42,19 +42,37 @@ pub enum Msg {
 /// Runs the backend: connects, follows the server, and connects again
 /// when the server goes away.
 pub fn run(me: &Sender<Msg>, inbox: &Receiver<Msg>, out: &UnboundedSender<Update>) {
+    // Whether the panel wants the level meter, kept across connections.
+    let mut meter_on = false;
+    let mut warned = false;
     loop {
-        let Some(mut worker) = Worker::connect(me, out) else {
-            warn!("sound: cannot start the PulseAudio client");
-            return;
+        let Some(mut worker) = Worker::connect(me, out, meter_on) else {
+            // No server to connect to yet: try again, as after a restart.
+            if !warned {
+                warn!("sound: cannot connect to the sound server; trying again every 2 s");
+                warned = true;
+            }
+            if out.is_closed() {
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+            continue;
         };
+        warned = false;
         if !worker.serve(inbox) {
             return;
         }
+        meter_on = worker.meter_on;
         drop(worker);
         let _ = out.unbounded_send(Update::State(State::default()));
         std::thread::sleep(Duration::from_secs(2));
-        // Requests made while there was no server are void.
-        while inbox.try_recv().is_ok() {}
+        // Requests made while there was no server are void, but the
+        // meter is still wanted or not.
+        while let Ok(msg) = inbox.try_recv() {
+            if let Msg::Request(Request::Meter(on)) = msg {
+                meter_on = on;
+            }
+        }
     }
 }
 
@@ -92,7 +110,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn connect(me: &Sender<Msg>, out: &UnboundedSender<Update>) -> Option<Self> {
+    fn connect(me: &Sender<Msg>, out: &UnboundedSender<Update>, meter_on: bool) -> Option<Self> {
         let mut mainloop = Mainloop::new()?;
         let mut context = Context::new(&mainloop, "ri3-status")?;
         let tx = me.clone();
@@ -101,7 +119,7 @@ impl Worker {
         })));
         // NOFAIL: with no server yet, wait for one.
         if let Err(e) = context.connect(None, ContextFlags::NOFAIL, None) {
-            warn!("sound: {e}");
+            debug!("sound: {e}");
             return None;
         }
         mainloop.lock();
@@ -120,7 +138,7 @@ impl Worker {
             devices: HashMap::new(),
             apps: HashMap::new(),
             meter: None,
-            meter_on: false,
+            meter_on,
             meter_source: String::new(),
         })
     }

@@ -97,7 +97,9 @@ format = "%a %d %b %H:%M"
   Wi-Fi adapter or without NetworkManager. A click opens the
   [Wi-Fi quick panel](wifi.md#quick-panel).
 - **`volume`:** the default output's volume, `VOL 62%`, or `VOL muted`
-  in `text-muted`. Hidden without a sound server. A click opens the
+  in `text-muted`; `VOL –` in `text-muted` without a sound server or
+  output device, so the panel can still be opened to restart the sound.
+  A click opens the
   [sound quick panel](sound.md#quick-panel), a middle click mutes or
   unmutes, scrolling changes the volume by `[sound] step`.
 - **`command`:** runs `command` through `sh -c` every `interval`

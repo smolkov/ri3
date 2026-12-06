@@ -110,8 +110,22 @@ opening the full Sound window.
   - `Escape` closes the popup.
 - **Closing:** `Escape`, clicking outside, or clicking the block again
   closes it. It stays open while a slider is being dragged.
-- **No sound server:** the panel shows "Sound service not running" and
-  *All settings…*.
+- **No sound:** without a sound server the panel shows "Sound service
+  not running", with a server but no output device "No output device";
+  either way with *↻ Restart sound* (also `Enter`), which runs
+  `systemctl --user restart wireplumber pipewire pipewire-pulse`. That
+  fixes a sound card PipeWire could not open when it started. While it
+  runs the panel shows "Restarting sound…" and stays open; when the
+  sound comes back the controls appear. If it has not come back 8
+  seconds after the command ended, the panel shows "Still no sound after
+  a restart" with *Try again*; if the command fails, "Restart failed"
+  and its reason. The sound backend keeps trying to connect every 2
+  seconds, so it finds a server started later. *All settings…* comes
+  with the Sound window.
+- **No default device in the list:** when the default input is not a
+  microphone (such as an output's monitor, which the list leaves out),
+  the input shows "▾ Choose a microphone" to pick one; the same for
+  outputs.
 - **Build:** iced and `iced_layershell`, as a layer-shell popup on the
   overlay layer, sized to its content (320 px wide); see
   [Quick panels](status-bar.md#quick-panels). The sliders are

@@ -48,6 +48,21 @@ pub enum Msg {
     Pick(Which, String),
     /// Scrolling over the panel but not over a slider.
     Scroll(f32),
+    /// *Restart sound*, shown when there is no sound.
+    Restart,
+}
+
+/// Where *Restart sound* is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Fix {
+    #[default]
+    Idle,
+    /// The services restart, or have and the sound is not back yet.
+    Running,
+    /// They restarted, and there is still no sound.
+    Done,
+    /// The restart command failed, with its first error line.
+    Failed(String),
 }
 
 /// The panel's own state; the sound itself is in [`State`].
@@ -60,6 +75,7 @@ pub struct Panel {
     pub dragging: bool,
     /// The input level, 0 to 1.
     pub level: f32,
+    pub fix: Fix,
 }
 
 /// What a key or click asks for.
@@ -67,6 +83,8 @@ pub struct Panel {
 pub struct Outcome {
     pub requests: Vec<Request>,
     pub close: bool,
+    /// Restart the sound services.
+    pub restart: bool,
 }
 
 /// The apps the panel shows.
@@ -78,13 +96,16 @@ pub fn apps(state: &State) -> &[App] {
 pub fn controls(state: &State) -> Vec<Control> {
     let mut out = Vec::new();
     if state.output().is_some() {
-        out.extend([
-            Control::Volume(Target::Output),
-            Control::Pick(Which::Output),
-        ]);
+        out.push(Control::Volume(Target::Output));
+    }
+    if !state.outputs.is_empty() {
+        out.push(Control::Pick(Which::Output));
     }
     if state.input().is_some() {
-        out.extend([Control::Volume(Target::Input), Control::Pick(Which::Input)]);
+        out.push(Control::Volume(Target::Input));
+    }
+    if !state.inputs.is_empty() {
+        out.push(Control::Pick(Which::Input));
     }
     out.extend(
         apps(state)
@@ -146,10 +167,13 @@ fn pick(which: Which, name: String) -> Request {
 /// The device before or after the default one, for the arrow keys.
 fn next_device(state: &State, which: Which, forward: bool) -> Option<Request> {
     let (list, current) = devices(state, which);
+    let Some(i) = list.iter().position(|d| d.name == current) else {
+        // The default is none of the list: the arrows choose the first.
+        return list.first().map(|d| pick(which, d.name.clone()));
+    };
     if list.len() < 2 {
         return None;
     }
-    let i = list.iter().position(|d| d.name == current).unwrap_or(0);
     let n = list.len();
     let j = if forward {
         (i + 1) % n
@@ -160,13 +184,26 @@ fn next_device(state: &State, which: Which, forward: bool) -> Option<Request> {
 }
 
 impl Panel {
-    /// Stays open while a slider is dragged.
+    /// Stays open while a slider is dragged or the sound restarts.
     pub fn busy(&self) -> bool {
-        self.dragging
+        self.dragging || self.fix == Fix::Running
     }
 
-    pub fn update(&mut self, msg: Msg, state: &State, volume_step: u8) -> Vec<Request> {
+    /// Starts *Restart sound*, unless it runs already.
+    fn restart(&mut self) -> Outcome {
+        if self.fix == Fix::Running {
+            return Outcome::default();
+        }
+        self.fix = Fix::Running;
+        Outcome {
+            restart: true,
+            ..Outcome::default()
+        }
+    }
+
+    pub fn update(&mut self, msg: Msg, state: &State, volume_step: u8) -> Outcome {
         let request = match msg {
+            Msg::Restart => return self.restart(),
             Msg::Gesture(_, Gesture::GestureStart) => {
                 self.dragging = true;
                 None
@@ -193,10 +230,22 @@ impl Panel {
             Msg::Scroll(y) if y != 0.0 => step(state, Target::Output, volume_step, y > 0.0),
             Msg::Scroll(_) => None,
         };
-        request.into_iter().collect()
+        Outcome {
+            requests: request.into_iter().collect(),
+            ..Outcome::default()
+        }
     }
 
     pub fn key(&mut self, key: &Key, state: &State, volume_step: u8) -> Outcome {
+        if state.problem().is_some() {
+            return match key {
+                Key::Enter => self.restart(),
+                _ => Outcome {
+                    close: *key == Key::Escape,
+                    ..Outcome::default()
+                },
+            };
+        }
         let controls = controls(state);
         if controls.is_empty() {
             return Outcome {
@@ -245,7 +294,7 @@ impl Panel {
         };
         Outcome {
             requests: request.into_iter().collect(),
-            close: false,
+            ..Outcome::default()
         }
     }
 
@@ -288,11 +337,36 @@ impl Panel {
             items.push(e);
             rows += 1;
         };
-        if !state.connected {
+        if let Some(problem) = state.problem() {
             push_row(
                 &mut items,
-                panel_row(m, label(m, "Sound service not running", theme.text_muted)),
+                panel_row(m, label(m, problem, theme.text_muted)),
             );
+            let (notes, button) = match &self.fix {
+                Fix::Idle => (vec![], Some("Restart sound")),
+                Fix::Running => (vec![("Restarting sound…", theme.text)], None),
+                Fix::Done => (
+                    vec![("Still no sound after a restart", theme.warning)],
+                    Some("Try again"),
+                ),
+                Fix::Failed(e) => (
+                    vec![
+                        ("Restart failed", theme.urgent),
+                        (e.as_str(), theme.text_muted),
+                    ],
+                    Some("Try again"),
+                ),
+            };
+            for (note, c) in notes {
+                push_row(&mut items, panel_row(m, label(m, note.to_owned(), c)));
+            }
+            if let Some(b) = button {
+                let l = label(m, format!("↻ {b}"), theme.accent);
+                push_row(
+                    &mut items,
+                    selected_row(m, theme, true, flat(theme, l, Msg::Restart)),
+                );
+            }
             return (items, rows, seps);
         }
         let controls = controls(state);
@@ -309,36 +383,48 @@ impl Panel {
             }
             push_row(&mut items, panel_row(m, label(m, title, theme.text_muted)));
             let (list, current) = devices(state, which);
-            let Some(device) = list.iter().find(|d| d.name == current) else {
+            let device = list.iter().find(|d| d.name == current);
+            if list.is_empty() {
                 push_row(
                     &mut items,
                     panel_row(m, label(m, missing, theme.text_muted)),
                 );
                 continue;
-            };
-            let icon = match which {
-                Which::Output => "VOL",
-                Which::Input => "MIC",
-            };
-            push_row(
-                &mut items,
-                slider_row(
-                    m,
-                    theme,
-                    is(Control::Volume(target)),
-                    icon,
-                    target,
-                    device.volume,
-                    device.muted,
-                    step,
-                ),
-            );
-            if which == Which::Input {
-                push_row(&mut items, panel_row(m, meter(m, theme, self.level)));
+            }
+            if let Some(device) = device {
+                let icon = match which {
+                    Which::Output => "VOL",
+                    Which::Input => "MIC",
+                };
+                push_row(
+                    &mut items,
+                    slider_row(
+                        m,
+                        theme,
+                        is(Control::Volume(target)),
+                        icon,
+                        target,
+                        device.volume,
+                        device.muted,
+                        step,
+                    ),
+                );
+                if which == Which::Input {
+                    push_row(&mut items, panel_row(m, meter(m, theme, self.level)));
+                }
             }
             let open = self.picking == Some(which);
             let arrow = if open { "▴" } else { "▾" };
-            let pick_label = label(m, format!("{arrow} {}", device.description), theme.text);
+            // The default may be none of the list, such as an output's
+            // monitor as the input: then the list is offered.
+            let name = device.map_or(
+                match which {
+                    Which::Output => "Choose an output",
+                    Which::Input => "Choose a microphone",
+                },
+                |d| d.description.as_str(),
+            );
+            let pick_label = label(m, format!("{arrow} {name}"), theme.text);
             push_row(
                 &mut items,
                 selected_row(
@@ -611,6 +697,13 @@ mod tests {
         assert_eq!(c[3], Control::Pick(Which::Input));
         assert_eq!(c[4], Control::Volume(Target::App(1)));
         assert!(controls(&State::default()).is_empty());
+        // A default input that is not a microphone (an output's monitor):
+        // only the pick, to choose one.
+        let mut s = state();
+        s.default_input = "speakers.monitor".into();
+        let c = controls(&s);
+        assert!(!c.contains(&Control::Volume(Target::Input)));
+        assert!(c.contains(&Control::Pick(Which::Input)));
     }
 
     #[test]
@@ -653,19 +746,38 @@ mod tests {
                 Msg::Gesture(Target::Input, Gesture::Gesturing(Normal::from(0.5))),
                 &s,
                 5
-            ),
+            )
+            .requests,
             [Request::InputVolume("mic".into(), 50)]
         );
         p.update(Msg::Gesture(Target::Input, Gesture::GestureEnd), &s, 5);
         assert!(!p.busy());
         assert_eq!(
-            p.update(Msg::Scroll(-1.0), &s, 5),
+            p.update(Msg::Scroll(-1.0), &s, 5).requests,
             [Request::OutputVolume("speakers".into(), 55)]
         );
         assert_eq!(
-            p.update(Msg::Pick(Which::Output, "hdmi".into()), &s, 5),
+            p.update(Msg::Pick(Which::Output, "hdmi".into()), &s, 5)
+                .requests,
             [Request::DefaultOutput("hdmi".into())]
         );
+    }
+
+    #[test]
+    fn restart_when_there_is_no_sound() {
+        let mut s = state();
+        s.outputs.clear();
+        let mut p = Panel::default();
+        // The button or Enter starts it once; it keeps the panel open.
+        assert!(p.update(Msg::Restart, &s, 5).restart);
+        assert!(p.busy());
+        assert!(!p.key(&Key::Enter, &s, 5).restart);
+        p.fix = Fix::Done;
+        assert!(p.key(&Key::Enter, &s, 5).restart);
+        assert!(p.key(&Key::Escape, &s, 5).close);
+        // With sound, Enter is for the controls.
+        let mut p = Panel::default();
+        assert!(!p.key(&Key::Enter, &state(), 5).restart);
     }
 
     #[test]
