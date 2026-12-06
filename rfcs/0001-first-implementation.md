@@ -210,11 +210,14 @@ what this RFC adds or decides.
      outputs can be plugged in and out; VT switching works.
    - Tests: manual checklist on real hardware.
 10. **Startup and reload**
-    - Status: todo
-    - Files: `ri3-wm/src/startup.rs`
+    - Status: done
+    - Files: `ri3-wm/src/startup.rs`, `ri3-core/src/startup.rs`
     - Result: `[[startup]]` programs start, with `workspace` placement;
       `reload` applies a changed config or keeps the old one.
-    - Tests: config reload tests in `ri3-core`; manual check.
+      A program's first window is matched by process: the window's
+      client or one of its ancestors in `/proc` is the started program.
+    - Tests: config reload tests in `ri3-core`; placement tests; manual
+      check with `foot`.
 
 ## Open questions
 

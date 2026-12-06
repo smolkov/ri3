@@ -653,3 +653,20 @@ fn panels_shrink_tiling_but_not_fullscreen() {
     assert_eq!(t.output_usable(out), Rect::new(0, 0, 1280, 720));
     check(&t);
 }
+
+#[test]
+fn window_opens_on_another_workspace_without_taking_focus() {
+    let mut t = tree();
+    open(&mut t, 1);
+    t.add_window_on(WindowId(2), info("b"), 3).unwrap();
+    assert_eq!((ws_num(&t), focused_window(&t)), (1, Some(1)));
+    t.add_window_on(WindowId(3), info("c"), 3).unwrap();
+    t.switch_workspace(WorkspaceTarget::Number(3));
+    assert_eq!(ws_shape(&t), "H[2 3]");
+    assert_eq!(focused_window(&t), Some(3), "the newest is focused there");
+    // On the focused workspace it is a normal new window.
+    t.add_window_on(WindowId(4), info("d"), 3).unwrap();
+    assert_eq!(focused_window(&t), Some(4));
+    assert!(t.add_window_on(WindowId(5), info("e"), 11).is_err());
+    check(&t);
+}

@@ -223,3 +223,26 @@ fn missing_file_gives_defaults() {
     let c = Config::load(Path::new("/nonexistent/ri3/config")).unwrap();
     assert_eq!(c, Config::default());
 }
+
+#[test]
+fn reload_reads_the_changed_file_or_reports_the_error() {
+    let path = std::env::temp_dir().join(format!("ri3-reload-{}.toml", std::process::id()));
+    std::fs::write(&path, "[keys.bindings]\n\"Mod+x\" = \"kill\"\n").unwrap();
+    let first = Config::load(&path).unwrap();
+    assert!(find(&first, "default", "Super+x").is_some());
+
+    std::fs::write(&path, "[keys.bindings]\n\"Mod+y\" = \"exit\"\n").unwrap();
+    let second = Config::load(&path).unwrap();
+    assert!(find(&second, "default", "Super+x").is_none());
+    assert!(find(&second, "default", "Super+y").is_some());
+
+    // A broken file is an error with its line; the caller keeps `second`.
+    std::fs::write(
+        &path,
+        "[keys.bindings]\n\"Mod+y\" = \"exit\"\n\"Mod+z\" = \"fly\"\n",
+    )
+    .unwrap();
+    let e = Config::load(&path).unwrap_err();
+    assert_eq!(e.line, Some(3));
+    std::fs::remove_file(&path).unwrap();
+}

@@ -231,6 +231,42 @@ impl Tree {
         id
     }
 
+    /// A new window opens on workspace `num` (created on the focused output
+    /// if needed). On the focused workspace this is [`Tree::add_window`];
+    /// elsewhere the window becomes that workspace's focus, while the
+    /// user's focus stays where it is.
+    pub fn add_window_on(
+        &mut self,
+        window: WindowId,
+        info: WindowInfo,
+        num: u8,
+    ) -> Result<NodeId, TreeError> {
+        if !(1..=WORKSPACES).contains(&num) {
+            return Err(TreeError::InvalidWorkspace(num.to_string()));
+        }
+        if let Some(existing) = self.window_node(window) {
+            return Ok(existing);
+        }
+        if num == self.workspace_num(self.focused_workspace()) {
+            return Ok(self.add_window(window, info));
+        }
+        let ws = match self.find_workspace(num) {
+            Some(ws) => ws,
+            None => self.create_workspace(num, self.focused_output()),
+        };
+        let id = self.alloc(
+            NodeKind::Window {
+                id: window,
+                info,
+                floating: None,
+            },
+            Layout::SplitH,
+        );
+        self.insert_tiled(id, ws);
+        self.bump(id, true);
+        Ok(id)
+    }
+
     /// Puts a detached node into `ws`'s tiling, after the workspace's most
     /// recently focused tiled window, or at the end.
     fn insert_tiled(&mut self, id: NodeId, ws: NodeId) {

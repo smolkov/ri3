@@ -91,6 +91,7 @@ pub struct Ri3 {
     /// Release bindings waiting for their key to go up.
     pub pending_release: HashMap<Keycode, Vec<Command>>,
     pub ipc: crate::ipc::IpcServer,
+    pub placements: ri3_core::startup::Placements,
 }
 
 impl Ri3 {
@@ -151,6 +152,7 @@ impl Ri3 {
             suppressed_keys: HashSet::new(),
             pending_release: HashMap::new(),
             ipc: crate::ipc::IpcServer::default(),
+            placements: ri3_core::startup::Placements::default(),
         })
     }
 
@@ -160,10 +162,21 @@ impl Ri3 {
         let id = WindowId(self.next_window);
         self.next_window += 1;
         let info = toplevel_info(&toplevel);
+        let workspace = self.startup_workspace(toplevel.wl_surface());
         let window = Window::new_wayland_window(toplevel);
         window.user_data().insert_if_missing(|| id);
         self.windows.insert(id, window);
-        self.tree.add_window(id, info);
+        match workspace {
+            Some(num) => {
+                info!("startup window goes to workspace {num}");
+                if let Err(e) = self.tree.add_window_on(id, info, num) {
+                    warn!("{e}");
+                }
+            }
+            None => {
+                self.tree.add_window(id, info);
+            }
+        }
         self.relayout();
     }
 
@@ -313,7 +326,9 @@ impl Ri3 {
                     t.send_close();
                 }
             }
-            Effect::Spawn(cmd) => self.spawn(&cmd),
+            Effect::Spawn(cmd) => {
+                self.spawn(&cmd);
+            }
             Effect::Exit => {
                 info!("exit");
                 self.loop_signal.stop();
@@ -337,7 +352,8 @@ impl Ri3 {
     }
 
     /// Starts a program through `sh -c`, with this session's environment.
-    pub fn spawn(&self, cmd: &str) {
+    /// Returns its process id.
+    pub fn spawn(&self, cmd: &str) -> Option<u32> {
         info!("exec {cmd}");
         let mut p = Process::new("sh");
         p.arg("-c")
@@ -351,9 +367,14 @@ impl Ri3 {
         match p.spawn() {
             // A thread reaps the child, so it does not stay a zombie.
             Ok(mut child) => {
+                let pid = child.id();
                 std::thread::spawn(move || child.wait());
+                Some(pid)
             }
-            Err(e) => warn!("exec `{cmd}`: {e}"),
+            Err(e) => {
+                warn!("exec `{cmd}`: {e}");
+                None
+            }
         }
     }
 

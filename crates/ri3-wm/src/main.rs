@@ -7,6 +7,7 @@ mod input;
 mod ipc;
 mod layers;
 mod render;
+mod startup;
 mod state;
 mod winit;
 
@@ -139,6 +140,7 @@ fn run() -> Result<(), String> {
         "listening on WAYLAND_DISPLAY={}",
         socket_name.to_string_lossy()
     );
+    state.run_startup();
 
     event_loop
         .run(None, &mut state, |state| {
