@@ -214,10 +214,12 @@ format = "%a %d %b %H:%M"
    - Tests: model unit tests; text cutting unit tests; a screenshot of
      the bar in `ri3 --nested`.
 4. **Blocks**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/blocks/`
-   - Result: clock, battery and command blocks.
-   - Tests: block unit tests.
+   - Result: clock, battery and command blocks, each on its own thread;
+     `on-click`; a changed block list restarts them.
+   - Tests: block unit tests (update times, sysfs reading, levels, exit
+     status); screenshots in `ri3 --nested`.
 5. **Bar lifecycle in ri3**
    - Status: todo
    - Files: `ri3-wm/src/bar.rs`

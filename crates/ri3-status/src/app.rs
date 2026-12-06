@@ -18,6 +18,7 @@ use ri3_core::theme::Theme;
 use serde_json::Value;
 use tracing::{info, warn};
 
+use crate::blocks::{self, Level};
 use crate::ipc::{Client, Incoming};
 use crate::model::{Model, Refresh, click_command, scroll_command};
 
@@ -27,6 +28,8 @@ pub enum Message {
     Ipc(Incoming),
     Workspace(u8),
     Scroll(f32),
+    Block(blocks::Update),
+    BlockClick(usize),
 }
 
 pub struct Bar {
@@ -36,6 +39,8 @@ pub struct Bar {
     /// The font from `[bar] font`, or `sans` when it is not installed.
     font: iced::Font,
     model: Model,
+    /// What each block in `[bar] blocks` shows; `None` hides it.
+    blocks: Vec<Option<blocks::Output>>,
     /// The surface on each output, by output name.
     surfaces: BTreeMap<String, IcedId>,
 }
@@ -64,7 +69,12 @@ pub fn run() -> Result<(), String> {
         background_color: ri3_ui::color(bar.theme.background),
         text_color: ri3_ui::color(bar.theme.text),
     })
-    .subscription(|_: &Bar| Subscription::run(crate::ipc::events).map(Message::Ipc))
+    .subscription(|bar: &Bar| {
+        Subscription::batch([
+            Subscription::run(crate::ipc::events).map(Message::Ipc),
+            Subscription::run_with(bar.config.blocks.clone(), blocks::stream).map(Message::Block),
+        ])
+    })
     .settings(Settings {
         layer_settings: LayerShellSettings {
             start_mode: StartMode::Background,
@@ -123,6 +133,7 @@ impl Bar {
             config,
             theme: Theme::default(),
             model: Model::default(),
+            blocks: Vec::new(),
             surfaces: BTreeMap::new(),
         };
         bar.refresh(Refresh {
@@ -168,6 +179,22 @@ impl Bar {
                 self.run(&click_command(num));
                 Task::none()
             }
+            Message::Block((i, output)) => {
+                tracing::debug!("block {i}: {output:?}");
+                if self.blocks.len() != self.config.blocks.len() {
+                    self.blocks = vec![None; self.config.blocks.len()];
+                }
+                if let Some(slot) = self.blocks.get_mut(i) {
+                    *slot = output;
+                }
+                Task::none()
+            }
+            Message::BlockClick(i) => {
+                if let Some(block) = self.config.blocks.get(i) {
+                    blocks::click(block);
+                }
+                Task::none()
+            }
             Message::Scroll(y) => {
                 if let Some(command) = scroll_command(y) {
                     self.run(command);
@@ -208,6 +235,9 @@ impl Bar {
             }
         };
         self.font = font(&config);
+        if config.blocks != self.config.blocks {
+            self.blocks = vec![None; config.blocks.len()];
+        }
         let old = std::mem::replace(&mut self.config, config);
         if old.position == self.config.position && old.height == self.config.height {
             return Task::none();
@@ -326,6 +356,21 @@ impl Bar {
             })
             .width(Length::Fill),
         );
+        // Blocks: `text`, or `warning` / `urgent` by level.
+        for (i, output) in self.blocks.iter().enumerate() {
+            let Some(output) = output else {
+                continue;
+            };
+            let c = match output.level {
+                Level::Normal => t.text,
+                Level::Warning => t.warning,
+                Level::Critical => t.urgent,
+            };
+            let label = self.label(output.text.clone()).color(ri3_ui::color(c));
+            bar = bar.push(
+                mouse_area(container(label).padding([0, 4])).on_press(Message::BlockClick(i)),
+            );
+        }
         container(bar)
             .width(Length::Fill)
             .height(Length::Fill)

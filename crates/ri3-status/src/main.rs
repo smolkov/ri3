@@ -2,6 +2,7 @@
 //! output, fed by ri3's IPC. See `spec/status-bar.md`.
 
 mod app;
+mod blocks;
 mod ipc;
 mod model;
 
