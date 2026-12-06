@@ -18,13 +18,15 @@ struct Ri3 {
 }
 
 impl Ri3 {
-    fn start() -> Self {
-        let runtime = std::env::temp_dir().join(format!("ri3-smoke-{}", std::process::id()));
+    /// Starts ri3 with `config` in a runtime directory of its own.
+    fn start(name: &str, config: &str) -> Self {
+        let runtime = std::env::temp_dir().join(format!("ri3-smoke-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&runtime);
         std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join("config"), config).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_ri3"))
             .args(["--headless", "--config"])
-            .arg(runtime.join("no-config"))
+            .arg(runtime.join("config"))
             .env("XDG_RUNTIME_DIR", &runtime)
             .env_remove("RI3_SOCK")
             .env_remove("WAYLAND_DISPLAY")
@@ -57,6 +59,16 @@ impl Ri3 {
             .unwrap()
     }
 
+    fn config(&self, config: &str) {
+        std::fs::write(self.runtime.join("config"), config).unwrap();
+        assert_eq!(self.json(&["reload"]), json!({"ok": true}));
+    }
+
+    /// The usable area of the first output.
+    fn usable(&self) -> Value {
+        self.json(&["-t", "get_outputs"])[0]["usable"].clone()
+    }
+
     fn json(&self, args: &[&str]) -> Value {
         let out = self.msg(args);
         assert!(out.status.success(), "{args:?}: {out:?}");
@@ -85,7 +97,7 @@ fn window(tree: &Value, app_id: &str) -> Option<Value> {
 
 #[test]
 fn headless_session() {
-    let mut ri3 = Ri3::start();
+    let mut ri3 = Ri3::start("session", "[bar]\nenabled = false\n");
 
     let outputs = ri3.json(&["-t", "get_outputs"]);
     assert_eq!(outputs[0]["name"], "headless");
@@ -148,4 +160,50 @@ fn headless_session() {
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
     let status = ri3.child.wait().unwrap();
     assert!(status.success());
+}
+
+fn area(y: i32, height: i32) -> Value {
+    json!({"x": 0, "y": y, "width": 1920, "height": height})
+}
+
+#[test]
+fn bar_starts_follows_reload_and_stops() {
+    // `cargo test --workspace` builds ri3-status next to ri3.
+    let bar = std::path::Path::new(env!("CARGO_BIN_EXE_ri3")).with_file_name("ri3-status");
+    if !bar.is_file() {
+        eprintln!("skipped: {} is not built", bar.display());
+        return;
+    }
+    // The default `[bar]`: ri3 finds ri3-status beside itself.
+    let ri3 = Ri3::start("bar", "");
+    ri3.wait_for(|| ri3.usable() == area(26, 1054));
+    let config = ri3.json(&["-t", "get_bar_config"]);
+    assert_eq!(config["command"], "ri3-status");
+
+    // The running bar applies a new position and height.
+    ri3.config("[bar]\nposition = \"bottom\"\nheight = 40\n");
+    ri3.wait_for(|| ri3.usable() == area(0, 1040));
+
+    // Turned off, the bar stops and its space is free again.
+    ri3.config("[bar]\nenabled = false\n");
+    ri3.wait_for(|| ri3.usable() == area(0, 1080));
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
+#[test]
+fn a_bar_that_exits_is_started_again() {
+    let runtime = std::env::temp_dir().join(format!("ri3-smoke-runs-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&runtime);
+    let log = runtime.join("starts");
+    let _ = std::fs::remove_file(&log);
+    let config = format!(
+        "[bar]\ncommand = \"echo started >> '{}'; exit 1\"\n",
+        log.display()
+    );
+    let ri3 = Ri3::start("restart", &config);
+    // Starts at once, then again after 1 s and 2 s.
+    let starts = || std::fs::read_to_string(&log).map_or(0, |s| s.lines().count());
+    ri3.wait_for(|| starts() >= 3);
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+    let _ = std::fs::remove_dir_all(&runtime);
 }

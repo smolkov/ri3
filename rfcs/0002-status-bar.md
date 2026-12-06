@@ -54,110 +54,34 @@ Out, for later RFCs:
 
 ## Guide-level explanation
 
-With no `[bar]` section, a bar is shown at the top of every output:
-
-```
- 1  2  3   resize   foot — ~/ws/ri3          BAT 87%   Sat 06 Dec 14:05
-```
-
-```toml
-[bar]
-enabled  = true             # false: no built-in bar (use waybar)
-position = "top"            # or "bottom"
-height   = 26               # pixels
-font     = "Inter 10"       # family and size in points
-
-[[bar.blocks]]
-type   = "command"
-command = "curl -s 'wttr.in/?format=%t'"
-interval = 600              # seconds
-on-click = "xdg-open https://wttr.in"
-
-[[bar.blocks]]
-type = "battery"
-
-[[bar.blocks]]
-type   = "clock"
-format = "%a %d %b %H:%M"
-```
-
-- Click a workspace to switch to it; scroll over the workspaces to go
-  to the next or previous one.
-- Blocks are shown right-aligned, in the order listed.
-- `ri3msg reload` applies a changed `[bar]` at once; `enabled = false`
-  closes the bars.
+Moved into the user documentation: [Status bar](../readme.md#status-bar).
 
 ## Reference-level explanation
 
-- **Layout of a bar**, left to right: workspaces, mode, title (fills the
-  rest, cut with "…"), blocks. Each bar shows the workspaces of its own
-  output only, in number order.
-- **Colours** (`spec/theme.md`): bar `background`; workspace buttons
-  `surface` with `text`, focused one `accent` with `background` text;
-  the mode in `warning`; blocks in `text`, warning state `warning`,
-  critical state `urgent`.
-- **Surface:** a layer-shell surface on the `top` layer, anchored to
-  the top or bottom edge and both sides, exclusive zone = `height`.
-  Keyboard interactivity `none`. Fullscreen windows hide it (RFC 0001).
-- **Config `[bar]`:**
-  - `enabled` (bool, default `true`), `position` (`top` | `bottom`,
-    default `top`), `height` (16–64, default 26).
-  - `font` (string, default `sans 10`): a font family and a size in
-    points, separated by the last space, as in `[theme] font`
-    ([theme](../spec/theme.md)). `sans`, `serif` and `monospace` are
-    the system's default fonts of that kind; any other family, such as
-    `JetBrains Mono`, is looked up by name among the installed fonts.
-    A family that is not installed falls back to `sans` with a warning
-    in the log. The size must be 6–32;
-    otherwise it is an error with its line. One font is used for
-    everything in the bar. Text is centred vertically; if the font's
-    line height is taller than `height`, loading warns and the text is
-    clipped. When `[theme] font` is built, it becomes the default.
-  - `command` (string, default `ri3-status`): the bar program. It is
-    looked up next to the `ri3` binary first, then in `PATH`.
-  - `blocks` (array). Default: `battery`, then `clock`.
-  - Unknown keys and block types are errors with their line.
-- **Blocks:**
-  - `clock`: `format` is strftime (default `%a %d %b %H:%M`), local
-    time; updated at each minute start, or each second if `format`
-    has seconds.
-  - `battery`: reads `/sys/class/power_supply/BAT*/` (`capacity`,
-    `status`), every 30 s; several batteries are averaged. Text
-    `BAT 87%`, with `+` while charging. Warning at ≤ 20 %, critical at
-    ≤ 10 %, both only while discharging. Hidden when there is no
-    battery.
-  - `command`: `command` (required) runs through `sh -c` every
-    `interval` seconds (default 5, minimum 1); the first line of stdout
-    is the text, empty hides the block. Exit status 33 means warning,
-    34 critical, other non-zero shows `error` in critical and logs
-    stderr. A run still going when the next is due is not started
-    again. `on-click` (optional) runs through `sh -c` on left click.
-- **IPC** (formats documented in `ri3-core/src/ipc/mod.rs`):
-  - `get_bar_config` replies with `[bar]` as JSON.
-  - `output` event (`added`, `removed`) when an output is plugged in
-    or out, with its name and rect.
-  - `bar` event after a `reload` that changed `[bar]`.
-  - `workspace` events also have `init` (a workspace now exists),
-    `empty` (it is gone) and `move` (to another output), so the bar
-    sees workspaces that appear without a focus change, such as after
-    `move container to workspace 4`.
-  - The bar subscribes to `window`, `workspace`, `mode`, `output` and
-    `bar`. On any workspace or window event it reads `get_workspaces`
-    again, so it never keeps its own copy of the tree.
-- **Outputs:** the bar matches its surfaces to `ri3` outputs by the
-  `wl_output` name, which is the name in IPC. One iced window per
-  output.
-- **Lifecycle** in `ri3`:
-  - Started after the backend has outputs, before `[[startup]]`, with
-    the same environment as startup programs.
-  - If it exits, it is started again after 1, 2, 4 … up to 60 s; after
-    5 exits in a minute `ri3` gives up and logs it.
-  - On `reload`: `enabled` turned off stops it (SIGTERM); turned on
-    starts it; a changed `command` restarts it. Other changes are sent
-    as the `bar` event and applied by the running bar.
-  - On `exit` the bar is stopped with the session.
-- **Lost IPC:** if the socket closes, the bar exits with status 1, so
-  `ri3` restarts it (or it ends with the session).
+The behaviour built by this RFC is in the spec:
+
+- [Layout](../spec/status-bar.md#layout): parts, clicks, colours, the
+  layer-shell surface.
+- [Config](../spec/status-bar.md#config): `[bar]`, `font`, `command`.
+- [Blocks](../spec/status-bar.md#blocks): `clock`, `battery`, `command`.
+- [Running the bar](../spec/status-bar.md#running-the-bar): start,
+  restart, reload, exit.
+- [IPC](../spec/architecture.md#ipc): `get_bar_config`, the `output`
+  and `bar` events, and workspace `init`, `empty` and `move`. The bar
+  would miss a workspace that appears without a focus change (such as
+  after `move container to workspace 4`) without them.
+
+Decisions this RFC made:
+
+- The bar draws in software (`tiny-skia`), not with wgpu: it is small,
+  needs no GPU, and so also runs under headless `ri3` in the smoke test.
+- `ri3` offers `wp_viewporter`, which `iced_layershell` requires.
+- Text is cut with "…" by measuring it with iced's own font system
+  (`ri3-ui/src/text.rs`); iced has no ellipsis of its own.
+- The bar runs in its own process group, so stopping it reaches the bar
+  and not only the `sh -c` that started it.
+- The restart rule is `ri3_core::restart::Restarts`, a pure type with
+  unit tests, ready for `[[startup]] restart = true`.
 
 ## Dependencies
 
@@ -221,11 +145,18 @@ format = "%a %d %b %H:%M"
    - Tests: block unit tests (update times, sysfs reading, levels, exit
      status); screenshots in `ri3 --nested`.
 5. **Bar lifecycle in ri3**
-   - Status: todo
-   - Files: `ri3-wm/src/bar.rs`
+   - Status: done
+   - Files: `ri3-wm/src/bar.rs`, `ri3-core/src/restart.rs`, `spec/`,
+     `readme.md`
    - Result: `ri3` starts, restarts and stops the bar; `reload` applies
-     `[bar]`. The guide moves into `readme.md`.
-   - Tests: smoke test; manual checklist.
+     `[bar]`. The behaviour moved into `spec/status-bar.md`, the guide
+     into `readme.md`.
+   - Tests: restart unit tests; smoke tests: the default bar takes 26
+     pixels at the top, moves to the bottom at 40 on reload, and frees
+     its space when turned off; a bar command that exits is started
+     again. Manual: `pkill ri3-status` restarts it; `exit` leaves no
+     bar running. The manual checklist on two real outputs is not run
+     yet.
 
 ## Open questions
 
@@ -233,6 +164,6 @@ Answered when the RFC was accepted:
 
 - Workspace names stay out of this RFC.
 - Defaults: `height` 26, `font` `sans 10`, blocks battery then clock.
-- The restart logic lives in its own module of `ri3-wm`, so
-  `[[startup]]` `restart = true` can use it later; this RFC uses it
+- The restart logic lives in its own module (`ri3-core/src/restart.rs`),
+  so `[[startup]]` `restart = true` can use it later; this RFC uses it
   only for the bar.

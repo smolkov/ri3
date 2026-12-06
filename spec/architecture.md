@@ -95,7 +95,11 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
 - A Unix socket at `$XDG_RUNTIME_DIR/ri3/ipc.sock`; its path is also in
   `RI3_SOCK`.
 - Clients send commands and get the result.
-- Clients can read the tree, workspaces and outputs as JSON, and can
-  subscribe to events: window opened, closed or focused; workspace
-  changed; mode changed; config reloaded.
+- Clients can read the tree, workspaces, outputs and the bar config
+  (`get_bar_config`) as JSON, and can subscribe to events: window
+  opened, closed, focused or retitled; workspace created (`init`),
+  gone (`empty`), moved to another output (`move`) or focused; mode
+  changed; config reloaded; output plugged in or out (`output`); `[bar]`
+  changed on reload (`bar`). The message formats are documented in
+  `ri3-core/src/ipc/mod.rs`.
 - A `ri3msg` command-line tool sends commands and prints replies.

@@ -1,6 +1,7 @@
 //! The `ri3` compositor.
 
 mod backend;
+mod bar;
 mod handlers;
 mod headless;
 mod input;
@@ -138,6 +139,7 @@ fn run(args: Args) -> Result<(), String> {
         config_path,
     )?;
     ipc::init(&mut state, &handle)?;
+    bar::init(&mut state, &handle)?;
     if args.headless {
         headless::init(&mut state, &handle)?;
     } else if args.nested {
@@ -149,6 +151,7 @@ fn run(args: Args) -> Result<(), String> {
         "listening on WAYLAND_DISPLAY={}",
         socket_name.to_string_lossy()
     );
+    state.start_bar();
     state.run_startup();
 
     event_loop

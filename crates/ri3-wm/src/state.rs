@@ -99,6 +99,7 @@ pub struct Ri3 {
     pub pending_release: HashMap<Keycode, Vec<Command>>,
     pub ipc: crate::ipc::IpcServer,
     pub placements: ri3_core::startup::Placements,
+    pub bar: crate::bar::BarProcess,
 }
 
 impl Ri3 {
@@ -163,6 +164,7 @@ impl Ri3 {
             pending_release: HashMap::new(),
             ipc: crate::ipc::IpcServer::default(),
             placements: ri3_core::startup::Placements::default(),
+            bar: crate::bar::BarProcess::default(),
         })
     }
 
@@ -359,6 +361,7 @@ impl Ri3 {
             }
             Effect::Exit => {
                 info!("exit");
+                self.stop_bar();
                 self.loop_signal.stop();
             }
             Effect::Reload => {
@@ -369,6 +372,7 @@ impl Ri3 {
                 self.emit(&[Event::Reload]);
                 if self.config.bar != old_bar {
                     self.emit(&[Event::Bar]);
+                    self.bar_config_changed(&old_bar);
                 }
             }
             Effect::Mode(m) => {
@@ -385,8 +389,9 @@ impl Ri3 {
 
     /// Starts a program through `sh -c`, with this session's environment.
     /// Returns its process id.
-    pub fn spawn(&self, cmd: &str) -> Option<u32> {
-        info!("exec {cmd}");
+    /// `sh -c cmd` with the session's environment: `WAYLAND_DISPLAY`,
+    /// `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` and `RI3_SOCK`.
+    pub fn process(&self, cmd: &str) -> Process {
         let mut p = Process::new("sh");
         p.arg("-c")
             .arg(cmd)
@@ -396,7 +401,12 @@ impl Ri3 {
         if let Some(sock) = &self.ipc.path {
             p.env(SOCKET_ENV, sock);
         }
-        match p.spawn() {
+        p
+    }
+
+    pub fn spawn(&self, cmd: &str) -> Option<u32> {
+        info!("exec {cmd}");
+        match self.process(cmd).spawn() {
             // A thread reaps the child, so it does not stay a zombie.
             Ok(mut child) => {
                 let pid = child.id();

@@ -4,11 +4,116 @@ Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
 - One bar per output, at the top or bottom, set in the config.
-- Shows workspaces (clickable), the focused window's title, and blocks.
+- Shows workspaces (clickable), the binding mode, the focused window's
+  title, and blocks.
 - A block is a piece of text with an optional icon: clock, battery,
   volume, network, Bluetooth, or the output of a command run on an interval.
 - The bar can be turned off to use an external bar.
-- Built with iced and `iced_layershell`. See [UI toolkit](architecture.md#ui-toolkit).
+- Built with iced and `iced_layershell`, as the program `ri3-status`.
+  See [UI toolkit](architecture.md#ui-toolkit). It draws in software
+  (iced's `tiny-skia` renderer) and needs no GPU.
+
+Built so far ([RFC 0002](../rfcs/0002-status-bar.md)): workspaces,
+mode, title, and the `clock`, `battery` and `command` blocks. Volume,
+network and Bluetooth blocks, workspace names, urgent workspaces and the
+tray come later.
+
+## Layout
+
+- Left to right: workspaces, mode, title, blocks. The title fills the
+  space left and is cut with "…" when it does not fit. Blocks are
+  right-aligned, in the order of `[[bar.blocks]]`.
+- Each bar shows the workspaces of its own output, in number order.
+- Clicking a workspace switches to it. Scrolling over the workspaces
+  goes to the previous (up) or next (down) one.
+- The mode is shown only when it is not `default`.
+- Colours ([theme](theme.md)): bar `background`; workspaces `surface`
+  with `text`, the focused one `accent` with `background` text; the mode
+  `warning` with `background` text; blocks `text`, a block's warning
+  state `warning`, critical state `urgent`.
+- The bar is a layer-shell surface on the `top` layer, anchored to the
+  top or bottom edge and both sides. Its exclusive zone is its height,
+  so tiled windows do not go under it. It never takes the keyboard.
+  Fullscreen windows cover it.
+
+## Config
+
+```toml
+[bar]
+enabled  = true             # false: no built-in bar (use waybar)
+position = "top"            # or "bottom"
+height   = 26               # pixels, 16 to 64
+font     = "sans 10"        # family and size in points
+command  = "ri3-status"     # the bar program
+
+[[bar.blocks]]
+type     = "command"
+command  = "curl -s 'wttr.in/?format=%t'"
+interval = 600              # seconds, at least 1; default 5
+on-click = "xdg-open https://wttr.in"
+
+[[bar.blocks]]
+type = "battery"
+
+[[bar.blocks]]
+type   = "clock"
+format = "%a %d %b %H:%M"
+```
+
+- Without `[[bar.blocks]]` the blocks are `battery`, then `clock`.
+  `blocks = []` shows none.
+- **`font`** is a family and a size in points, split at the last
+  space, as in `[theme] font` ([theme](theme.md)). `sans`, `serif` and
+  `monospace` are the system's default fonts of that kind; any other
+  family, such as `JetBrains Mono`, is looked up by name among the
+  installed fonts. A family that is not installed falls back to `sans`
+  with a warning in the bar's log. The size must be 6–32. One font is
+  used for everything in the bar, centred vertically; a font taller than
+  `height` gives a warning when the config loads, and its text is cut.
+- **`command`** is run through `sh -c`. A program named without a `/`
+  is looked up next to the `ri3` binary first, then in `PATH`.
+- Unknown keys, unknown block types and keys a block type does not have
+  are errors with their line.
+- `reload` applies a changed `[bar]` at once.
+
+## Blocks
+
+- **`clock`:** local time in a strftime `format` (default
+  `%a %d %b %H:%M`). It updates when each minute starts, or each second
+  if the format shows seconds. A bad format shows `bad clock format`
+  as critical.
+- **`battery`:** reads the power supplies of type `Battery` in
+  `/sys/class/power_supply` every 30 seconds; several batteries are
+  averaged. Shows `BAT 87%`, with `+` while charging. Warning at 20 %
+  or less and critical at 10 % or less, only while discharging. Hidden
+  when there is no battery.
+- **`command`:** runs `command` through `sh -c` every `interval`
+  seconds and shows the first line it prints; nothing printed hides the
+  block. Exit status 33 shows it as a warning, 34 as critical; any other
+  failure shows `error` as critical and logs the command's stderr. The
+  next run starts `interval` seconds after the last one ended, so runs
+  never overlap. `on-click` runs through `sh -c` on a left click.
+- Each block runs on its own, so a slow command never holds up the
+  clock or the bar.
+
+## Running the bar
+
+- `ri3` starts the bar once it has outputs, before the
+  [startup programs](configuration.md#startup), with the same
+  environment. The bar makes one surface per output, by output name,
+  and follows outputs being plugged in and out.
+- When the bar exits, `ri3` starts it again after 1, 2, 4 … up to 60
+  seconds; a run that lasted a minute starts the waiting over. After 5
+  exits in a minute `ri3` gives up and logs it.
+- On `reload`: `enabled = false` stops the bar (SIGTERM to its process
+  group); turning it on starts it; a changed `command` restarts it. Any
+  other change is applied by the running bar, which gets the `bar`
+  event and reads `get_bar_config` again.
+- On `exit` `ri3` stops the bar. A bar that loses its IPC connection
+  exits with status 1.
+- The bar reads everything it shows over [IPC](architecture.md#ipc)
+  and keeps no copy of the tree: on workspace and window events it asks
+  for the workspaces and the tree again.
 
 ## Quick panels
 
