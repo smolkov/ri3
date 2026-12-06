@@ -19,6 +19,7 @@ use smithay::utils::{Physical, Point, Scale};
 use smithay::wayland::shell::wlr_layer::Layer;
 use tracing::warn;
 
+pub mod cursor;
 pub mod text;
 
 use crate::layers::{ABOVE_WINDOWS, BELOW_WINDOWS};

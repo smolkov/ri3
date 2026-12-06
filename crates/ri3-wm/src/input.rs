@@ -4,7 +4,7 @@ use ri3_core::command::Command;
 use ri3_core::keys::{Key, Modifiers};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 };
 use smithay::desktop::WindowSurfaceType;
 use smithay::input::keyboard::{FilterResult, KeysymHandle, ModifiersState, xkb};
@@ -21,7 +21,12 @@ enum KeyAction {
     Run(Vec<Command>),
     /// Swallow the key: the release of a key whose press ran a binding.
     Swallow,
+    /// Ctrl+Alt+F1…F12: switch to another virtual terminal.
+    SwitchVt(i32),
 }
+
+/// Keysyms `XF86Switch_VT_1` to `XF86Switch_VT_12`.
+const SWITCH_VT: std::ops::RangeInclusive<u32> = 0x1008_FE01..=0x1008_FE0C;
 
 impl Ri3 {
     pub fn handle_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -33,6 +38,11 @@ impl Ri3 {
                 };
                 let geo = self.space.output_geometry(&output).unwrap_or_default();
                 let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                self.pointer_motion(pos, event.time_msec());
+            }
+            InputEvent::PointerMotion { event } => {
+                let pointer = self.seat.get_pointer().expect("seat has a pointer");
+                let pos = self.clamp_to_outputs(pointer.current_location() + event.delta());
                 self.pointer_motion(pos, event.time_msec());
             }
             InputEvent::PointerButton { event } => self.on_button::<I>(&event),
@@ -56,6 +66,7 @@ impl Ri3 {
                     warn!("{e}");
                 }
             }
+            Some(KeyAction::SwitchVt(vt)) => self.backend.change_vt(vt),
             Some(KeyAction::Swallow) | None => {}
         }
     }
@@ -77,6 +88,14 @@ impl Ri3 {
                 return FilterResult::Intercept(KeyAction::Swallow);
             }
             return FilterResult::Forward;
+        }
+
+        if let Some(&sym) = handle.modified_syms().first()
+            && SWITCH_VT.contains(&sym.raw())
+        {
+            self.suppressed_keys.insert(code);
+            let vt = sym.raw() - SWITCH_VT.start() + 1;
+            return FilterResult::Intercept(KeyAction::SwitchVt(i32::try_from(vt).unwrap_or(1)));
         }
 
         let pressed = modifiers(mods);
@@ -123,6 +142,26 @@ impl Ri3 {
             },
         );
         pointer.frame(self);
+        // From a TTY, ri3 draws the cursor itself.
+        self.backend.request_redraw();
+    }
+
+    /// The nearest point to `pos` that is on an output.
+    fn clamp_to_outputs(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let mut best: Option<(f64, Point<f64, Logical>)> = None;
+        for output in self.space.outputs() {
+            let Some(geo) = self.space.output_geometry(output) else {
+                continue;
+            };
+            let geo = geo.to_f64();
+            let x = pos.x.clamp(geo.loc.x, geo.loc.x + geo.size.w - 1.0);
+            let y = pos.y.clamp(geo.loc.y, geo.loc.y + geo.size.h - 1.0);
+            let d = (x - pos.x).powi(2) + (y - pos.y).powi(2);
+            if best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, (x, y).into()));
+            }
+        }
+        best.map_or(pos, |(_, p)| p)
     }
 
     /// The surface under the pointer: layers above windows, windows,

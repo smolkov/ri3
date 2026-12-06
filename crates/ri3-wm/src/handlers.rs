@@ -184,7 +184,10 @@ impl SeatHandler for Ri3 {
         set_data_device_focus(dh, seat, client);
     }
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor.status = image;
+        self.backend.request_redraw();
+    }
 }
 
 impl SelectionHandler for Ri3 {

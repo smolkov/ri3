@@ -204,11 +204,17 @@ what this RFC adds or decides.
    - Tests: layout of title bars in unit tests; text drawing in a unit
      test; manual check of the drawn bars.
 9. **TTY backend**
-   - Status: todo
-   - Files: `ri3-wm/src/backend/`
+   - Status: done
+   - Files: `ri3-wm/src/backend/`, `ri3-wm/src/render/cursor.rs`
    - Result: `ri3` runs from a TTY with DRM/KMS, libinput and libseat;
-     outputs can be plugged in and out; VT switching works.
-   - Tests: manual checklist on real hardware.
+     outputs can be plugged in and out; VT switching works
+     (`Ctrl+Alt+F1`…`F12`). Only the primary GPU drives screens; they
+     are named like `eDP-1` and placed left to right in name order.
+     ri3 draws the pointer: the client's cursor surface or a built-in
+     arrow.
+   - Tests: arrow bitmap in a unit test; a start inside another session
+     fails with a hint to use `--nested`; manual checklist on real
+     hardware (not run yet).
 10. **Startup and reload**
     - Status: done
     - Files: `ri3-wm/src/startup.rs`, `ri3-core/src/startup.rs`

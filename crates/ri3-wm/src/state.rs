@@ -13,7 +13,7 @@ use ri3_core::geometry::Rect;
 use ri3_core::ipc::{Event, SOCKET_ENV};
 use ri3_core::keys::Key;
 use ri3_core::tree::{Tree, WindowId, WindowInfo};
-use smithay::desktop::{PopupManager, Space, Window};
+use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
 use smithay::input::keyboard::{Keycode, XkbConfig, xkb};
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
@@ -34,6 +34,7 @@ use tracing::{info, warn};
 
 use crate::backend::Backend;
 use crate::render::Decorations;
+use crate::render::cursor::Cursor;
 use crate::render::text::TitleText;
 
 /// Per-client data Smithay needs.
@@ -86,6 +87,7 @@ pub struct Ri3 {
     pub outputs: HashMap<String, Output>,
     pub decorations: Decorations,
     pub titles: TitleText,
+    pub cursor: Cursor,
     /// Keys whose press ran a binding: their release is not sent to clients.
     pub suppressed_keys: HashSet<Keycode>,
     /// Release bindings waiting for their key to go up.
@@ -149,6 +151,7 @@ impl Ri3 {
             outputs: HashMap::new(),
             decorations: Decorations::default(),
             titles: TitleText::default(),
+            cursor: Cursor::default(),
             suppressed_keys: HashSet::new(),
             pending_release: HashMap::new(),
             ipc: crate::ipc::IpcServer::default(),
@@ -216,6 +219,24 @@ impl Ri3 {
         self.outputs.insert(name.clone(), output);
         self.tree.add_output(&name, rect);
         // Panels on it set the area for windows; this also lays out.
+        self.arrange_layers();
+    }
+
+    /// Forgets an unplugged output. Its workspaces move to another one;
+    /// its panels are asked to close.
+    pub fn remove_output(&mut self, output: &Output) {
+        let name = output.name();
+        {
+            let map = layer_map_for_output(output);
+            for layer in map.layers() {
+                layer.layer_surface().send_close();
+            }
+        }
+        self.space.unmap_output(output);
+        self.outputs.remove(&name);
+        if let Err(e) = self.tree.remove_output(&name) {
+            warn!("{e}");
+        }
         self.arrange_layers();
     }
 

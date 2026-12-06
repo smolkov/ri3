@@ -1,0 +1,603 @@
+//! The TTY backend: `ri3` takes over the screens with DRM/KMS, reads
+//! input with libinput, and gets access to both through libseat.
+//!
+//! Only the primary GPU is used. Its connectors are scanned when it
+//! changes, so screens can be plugged in and out; they are placed left to
+//! right, each at its preferred mode. Each screen draws when something
+//! asked for a redraw, at most once per vblank.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::Duration;
+
+use ri3_core::geometry::Rect;
+use ri3_core::theme::Theme;
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+use smithay::backend::drm::compositor::FrameFlags;
+use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
+use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
+use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
+use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::multigpu::gbm::GbmGlesBackend;
+use smithay::backend::renderer::multigpu::{GpuManager, MultiRenderer};
+use smithay::backend::session::libseat::LibSeatSession;
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{UdevBackend, UdevEvent, all_gpus, primary_gpu};
+use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
+use smithay::reexports::drm::control::{Device as _, ModeTypeFlags, connector, crtc};
+use smithay::reexports::input::Libinput;
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_server::backend::GlobalId;
+use smithay::utils::{DeviceFd, Transform};
+use tracing::{debug, error, info, warn};
+
+use super::Backend;
+use crate::render::{OutputElement, color};
+use crate::state::Ri3;
+
+type Gbm = GbmGlesBackend<GlesRenderer, DrmDeviceFd>;
+type TtyRenderer<'a> = MultiRenderer<'a, 'a, Gbm, Gbm>;
+type Manager = DrmOutputManager<
+    GbmAllocator<DrmDeviceFd>,
+    GbmFramebufferExporter<DrmDeviceFd>,
+    (),
+    DrmDeviceFd,
+>;
+type Surface =
+    DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+
+/// Formats tried for the screens' buffers, in order.
+const COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
+
+pub struct TtyData {
+    handle: LoopHandle<'static, Ri3>,
+    session: LibSeatSession,
+    libinput: Libinput,
+    gpus: GpuManager<Gbm>,
+    /// The render node of the GPU that drives the screens.
+    primary: DrmNode,
+    gpu: Option<Gpu>,
+    /// False while another VT has the screens.
+    active: bool,
+    render_scheduled: std::cell::Cell<bool>,
+}
+
+struct Gpu {
+    dev_id: DevId,
+    render_node: DrmNode,
+    manager: Manager,
+    token: RegistrationToken,
+    screens: HashMap<crtc::Handle, Screen>,
+}
+
+/// A device number (`dev_t`), as udev gives it.
+type DevId = smithay::reexports::rustix::fs::Dev;
+
+/// One connected screen.
+struct Screen {
+    name: String,
+    connector: connector::Handle,
+    output: Output,
+    global: GlobalId,
+    surface: Surface,
+    /// A frame is on its way to the screen; the next one waits for it.
+    pending: bool,
+    /// Something changed while a frame was pending.
+    redraw: bool,
+}
+
+impl TtyData {
+    pub fn schedule_render(&self) {
+        if !self.render_scheduled.replace(true) {
+            self.handle.insert_idle(|state| {
+                with_tty(state, |t, state| {
+                    t.render_scheduled.set(false);
+                    t.render_all(state);
+                });
+            });
+        }
+    }
+
+    pub fn change_vt(&mut self, vt: i32) -> Result<(), String> {
+        self.session.change_vt(vt).map_err(|e| e.to_string())
+    }
+}
+
+/// Runs `f` with the TTY data taken out of the state, then puts it back.
+fn with_tty(state: &mut Ri3, f: impl FnOnce(&mut TtyData, &mut Ri3)) {
+    let Backend::Tty(mut t) = std::mem::take(&mut state.backend) else {
+        return;
+    };
+    f(&mut t, state);
+    state.backend = Backend::Tty(t);
+}
+
+pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), String> {
+    let (session, notifier) =
+        LibSeatSession::new().map_err(|e| format!("session (is seatd or logind running?): {e}"))?;
+    let seat = session.seat();
+    info!("session on seat {seat}");
+
+    let primary = primary_gpu(&seat)
+        .ok()
+        .flatten()
+        .or_else(|| all_gpus(&seat).ok()?.into_iter().next())
+        .and_then(|path| DrmNode::from_path(path).ok())
+        .and_then(|node| {
+            node.node_with_type(NodeType::Render)
+                .and_then(Result::ok)
+                .or(Some(node))
+        })
+        .ok_or("no GPU found")?;
+    info!("primary GPU {primary}");
+
+    let gpus = GpuManager::new(Gbm::default()).map_err(|e| format!("GPU manager: {e}"))?;
+
+    let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
+    libinput
+        .udev_assign_seat(&seat)
+        .map_err(|()| format!("libinput: cannot use seat {seat}"))?;
+    handle
+        .insert_source(
+            LibinputInputBackend::new(libinput.clone()),
+            |event, (), state| {
+                state.handle_input(event);
+            },
+        )
+        .map_err(|e| format!("libinput source: {e}"))?;
+
+    state.backend = Backend::Tty(Box::new(TtyData {
+        handle: handle.clone(),
+        session,
+        libinput,
+        gpus,
+        primary,
+        gpu: None,
+        active: true,
+        render_scheduled: std::cell::Cell::new(false),
+    }));
+
+    handle
+        .insert_source(notifier, |event, (), state| {
+            with_tty(state, |t, state| match event {
+                SessionEvent::PauseSession => t.pause(),
+                SessionEvent::ActivateSession => t.resume(state),
+            });
+        })
+        .map_err(|e| format!("session source: {e}"))?;
+
+    let udev = UdevBackend::new(&seat).map_err(|e| format!("udev: {e}"))?;
+    let devices: Vec<_> = udev
+        .device_list()
+        .map(|(id, path)| (id, path.to_owned()))
+        .collect();
+    with_tty(state, |t, state| {
+        for (id, path) in &devices {
+            t.device_added(state, *id, path);
+        }
+    });
+    handle
+        .insert_source(udev, |event, (), state| {
+            with_tty(state, |t, state| match event {
+                UdevEvent::Added { device_id, path } => t.device_added(state, device_id, &path),
+                UdevEvent::Changed { device_id } => {
+                    if t.gpu.as_ref().is_some_and(|g| g.dev_id == device_id) {
+                        t.scan(state);
+                    }
+                }
+                UdevEvent::Removed { device_id } => {
+                    if t.gpu.as_ref().is_some_and(|g| g.dev_id == device_id) {
+                        t.device_removed(state);
+                    }
+                }
+            });
+        })
+        .map_err(|e| format!("udev source: {e}"))?;
+
+    let has_gpu = matches!(&state.backend, Backend::Tty(t) if t.gpu.is_some());
+    if !has_gpu {
+        return Err(format!(
+            "cannot open the primary GPU {primary}; start ri3 from a TTY \
+             (inside another session use `ri3 --nested`)"
+        ));
+    }
+    Ok(())
+}
+
+impl TtyData {
+    fn device_added(&mut self, state: &mut Ri3, dev_id: DevId, path: &Path) {
+        let Ok(node) = DrmNode::from_dev_id(dev_id) else {
+            return;
+        };
+        let render_node = node
+            .node_with_type(NodeType::Render)
+            .and_then(Result::ok)
+            .unwrap_or(node);
+        if render_node != self.primary || self.gpu.is_some() {
+            info!("GPU {node} is not used: only the primary GPU drives screens");
+            return;
+        }
+        match self.open_gpu(dev_id, render_node, path) {
+            Ok(gpu) => {
+                self.gpu = Some(gpu);
+                self.scan(state);
+            }
+            Err(e) => error!("GPU {}: {e}", path.display()),
+        }
+    }
+
+    fn open_gpu(
+        &mut self,
+        dev_id: DevId,
+        render_node: DrmNode,
+        path: &Path,
+    ) -> Result<Gpu, String> {
+        let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK;
+        let fd = self
+            .session
+            .open(path, flags)
+            .map_err(|e| format!("open: {e}"))?;
+        let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+        let (device, notifier) =
+            DrmDevice::new(fd.clone(), true).map_err(|e| format!("DRM: {e}"))?;
+        let gbm = GbmDevice::new(fd).map_err(|e| format!("GBM: {e}"))?;
+        self.gpus
+            .as_mut()
+            .add_node(render_node, gbm.clone())
+            .map_err(|e| format!("EGL: {e}"))?;
+        let formats = {
+            let mut renderer = self
+                .gpus
+                .single_renderer(&render_node)
+                .map_err(|e| format!("renderer: {e}"))?;
+            renderer
+                .as_mut()
+                .egl_context()
+                .dmabuf_render_formats()
+                .clone()
+        };
+        let allocator = GbmAllocator::new(
+            gbm.clone(),
+            GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+        );
+        let exporter = GbmFramebufferExporter::new(gbm.clone(), Some(render_node));
+        let manager = Manager::new(
+            device,
+            allocator,
+            exporter,
+            Some(gbm),
+            COLOR_FORMATS,
+            formats,
+        );
+        let token = self
+            .handle
+            .insert_source(notifier, |event, _, state| match event {
+                DrmEvent::VBlank(crtc) => with_tty(state, |t, state| t.vblank(state, crtc)),
+                DrmEvent::Error(e) => error!("DRM: {e}"),
+            })
+            .map_err(|e| format!("DRM source: {e}"))?;
+        Ok(Gpu {
+            dev_id,
+            render_node,
+            manager,
+            token,
+            screens: HashMap::new(),
+        })
+    }
+
+    fn device_removed(&mut self, state: &mut Ri3) {
+        let Some(gpu) = self.gpu.take() else {
+            return;
+        };
+        for screen in gpu.screens.into_values() {
+            remove_screen(state, screen);
+        }
+        self.handle.remove(gpu.token);
+        self.gpus.as_mut().remove_node(&gpu.render_node);
+        warn!("the primary GPU is gone");
+    }
+
+    /// Matches the screens to the connected connectors.
+    fn scan(&mut self, state: &mut Ri3) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let device = gpu.manager.device();
+        let Ok(resources) = device.resource_handles() else {
+            warn!("DRM: cannot read the connectors");
+            return;
+        };
+        let connected: Vec<connector::Info> = resources
+            .connectors()
+            .iter()
+            .filter_map(|&c| device.get_connector(c, true).ok())
+            .filter(|i| i.state() == connector::State::Connected && !i.modes().is_empty())
+            .collect();
+
+        let gone: Vec<crtc::Handle> = gpu
+            .screens
+            .iter()
+            .filter(|(_, s)| !connected.iter().any(|i| i.handle() == s.connector))
+            .map(|(&crtc, _)| crtc)
+            .collect();
+        for crtc in gone {
+            if let Some(screen) = gpu.screens.remove(&crtc) {
+                info!("screen {} unplugged", screen.name);
+                remove_screen(state, screen);
+            }
+        }
+
+        let mut added = Vec::new();
+        for info in &connected {
+            if gpu.screens.values().any(|s| s.connector == info.handle()) {
+                continue;
+            }
+            let used: HashSet<crtc::Handle> = gpu
+                .screens
+                .keys()
+                .chain(added.iter().map(|(c, _, _)| c))
+                .copied()
+                .collect();
+            let crtc = info
+                .encoders()
+                .iter()
+                .filter_map(|&e| device.get_encoder(e).ok())
+                .flat_map(|e| resources.filter_crtcs(e.possible_crtcs()))
+                .find(|c| !used.contains(c));
+            let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
+            let Some(crtc) = crtc else {
+                warn!("screen {name}: no free CRTC");
+                continue;
+            };
+            let mode = info
+                .modes()
+                .iter()
+                .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
+                .unwrap_or(&info.modes()[0]);
+            added.push((crtc, name, (info.clone(), *mode)));
+        }
+
+        for (crtc, name, (info, drm_mode)) in added {
+            let (w, h) = info.size().unwrap_or((0, 0));
+            let output = Output::new(
+                name.clone(),
+                PhysicalProperties {
+                    size: (i32::try_from(w).unwrap_or(0), i32::try_from(h).unwrap_or(0)).into(),
+                    subpixel: Subpixel::Unknown,
+                    make: "Unknown".into(),
+                    model: "Unknown".into(),
+                },
+            );
+            let mode = Mode::from(drm_mode);
+            output.set_preferred(mode);
+            output.change_current_state(Some(mode), Some(Transform::Normal), None, None);
+            let global = output.create_global::<Ri3>(&state.display_handle);
+
+            let mut renderer = match self.gpus.single_renderer(&gpu.render_node) {
+                Ok(r) => r,
+                Err(e) => {
+                    error!("renderer: {e}");
+                    return;
+                }
+            };
+            let elements = DrmOutputRenderElements::<TtyRenderer<'_>, OutputElement<_>>::default();
+            match gpu.manager.initialize_output(
+                crtc,
+                drm_mode,
+                &[info.handle()],
+                &output,
+                None,
+                &mut renderer,
+                &elements,
+            ) {
+                Ok(surface) => {
+                    let (mw, mh) = drm_mode.size();
+                    info!("screen {name}: {mw}x{mh}@{}", drm_mode.vrefresh());
+                    gpu.screens.insert(
+                        crtc,
+                        Screen {
+                            name,
+                            connector: info.handle(),
+                            output,
+                            global,
+                            surface,
+                            pending: false,
+                            redraw: true,
+                        },
+                    );
+                }
+                Err(e) => {
+                    error!("screen {name}: {e}");
+                    state.display_handle.remove_global::<Ri3>(global);
+                }
+            }
+        }
+
+        // Place the screens left to right, in name order.
+        let mut screens: Vec<&Screen> = gpu.screens.values().collect();
+        screens.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut x = 0;
+        for screen in screens {
+            let size = screen
+                .output
+                .current_mode()
+                .map(|m| m.size)
+                .unwrap_or_default();
+            screen
+                .output
+                .change_current_state(None, None, None, Some((x, 0).into()));
+            state.add_output(screen.output.clone(), Rect::new(x, 0, size.w, size.h));
+            x += size.w;
+        }
+        self.render_all(state);
+    }
+
+    fn pause(&mut self) {
+        info!("session paused");
+        self.active = false;
+        self.libinput.suspend();
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.manager.pause();
+        }
+    }
+
+    fn resume(&mut self, state: &mut Ri3) {
+        info!("session active");
+        self.active = true;
+        if self.libinput.resume().is_err() {
+            error!("libinput: cannot resume");
+        }
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Err(e) = gpu.manager.activate(false) {
+                error!("DRM: cannot take the screens back: {e}");
+            }
+            for screen in gpu.screens.values_mut() {
+                screen.pending = false;
+                screen.redraw = true;
+            }
+        }
+        // Screens may have changed while another VT had them.
+        self.scan(state);
+    }
+
+    fn vblank(&mut self, state: &mut Ri3, crtc: crtc::Handle) {
+        let Some(screen) = self.gpu.as_mut().and_then(|g| g.screens.get_mut(&crtc)) else {
+            return;
+        };
+        if let Err(e) = screen.surface.frame_submitted() {
+            warn!("screen {}: {e}", screen.name);
+        }
+        screen.pending = false;
+        if screen.redraw {
+            self.render(state, crtc);
+        }
+    }
+
+    fn render_all(&mut self, state: &mut Ri3) {
+        let crtcs: Vec<crtc::Handle> = self
+            .gpu
+            .as_ref()
+            .map(|g| g.screens.keys().copied().collect())
+            .unwrap_or_default();
+        for crtc in crtcs {
+            self.render(state, crtc);
+        }
+    }
+
+    /// Draws one screen, or marks it for drawing after its pending frame.
+    fn render(&mut self, state: &mut Ri3, crtc: crtc::Handle) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let Some(screen) = gpu.screens.get_mut(&crtc) else {
+            return;
+        };
+        if !self.active || screen.pending {
+            screen.redraw = true;
+            return;
+        }
+        screen.redraw = false;
+        let Some(node) = state.tree.output_by_name(&screen.name) else {
+            return;
+        };
+        let layout = state.tree.layout(node);
+        let mut renderer = match self.gpus.single_renderer(&gpu.render_node) {
+            Ok(r) => r,
+            Err(e) => {
+                error!("renderer: {e}");
+                return;
+            }
+        };
+
+        let mut elements = Vec::new();
+        let pointer = state
+            .seat
+            .get_pointer()
+            .map(|p| p.current_location())
+            .unwrap_or_default();
+        if let Some(geo) = state.space.output_geometry(&screen.output)
+            && geo.to_f64().contains(pointer)
+        {
+            elements.extend(
+                state
+                    .cursor
+                    .elements(&mut renderer, pointer - geo.loc.to_f64()),
+            );
+        }
+        elements.extend(state.output_elements(&mut renderer, &screen.output, &layout));
+
+        let background = color(Theme::default().background);
+        let queued = match screen.surface.render_frame(
+            &mut renderer,
+            &elements,
+            background,
+            FrameFlags::DEFAULT,
+        ) {
+            Ok(result) if result.is_empty => false,
+            Ok(_) => match screen.surface.queue_frame(()) {
+                Ok(()) => true,
+                Err(e) => {
+                    warn!("screen {}: queue frame: {e}", screen.name);
+                    false
+                }
+            },
+            Err(e) => {
+                warn!("screen {}: render: {e}", screen.name);
+                false
+            }
+        };
+        drop(renderer);
+        screen.pending = true;
+        if !queued {
+            // No vblank comes for an empty frame: wait about as long.
+            let refresh = screen
+                .output
+                .current_mode()
+                .map(|m| m.refresh)
+                .filter(|&r| r > 0)
+                .unwrap_or(60_000);
+            let frame =
+                Duration::from_micros(1_000_000_000 / u64::try_from(refresh).unwrap_or(60_000));
+            let inserted =
+                self.handle
+                    .insert_source(Timer::from_duration(frame), move |_, (), state| {
+                        with_tty(state, |t, state| {
+                            let redraw = t
+                                .gpu
+                                .as_mut()
+                                .and_then(|g| g.screens.get_mut(&crtc))
+                                .map(|s| {
+                                    s.pending = false;
+                                    s.redraw
+                                })
+                                .unwrap_or(false);
+                            if redraw {
+                                t.render(state, crtc);
+                            }
+                        });
+                        TimeoutAction::Drop
+                    });
+            if let Err(e) = inserted {
+                warn!("frame timer: {e}");
+                screen.pending = false;
+            }
+        }
+
+        state.send_frames(&screen.output, &layout);
+        state
+            .cursor
+            .send_frame(&screen.output, state.start_time.elapsed());
+        state.space.refresh();
+        state.popups.cleanup();
+        debug!("screen {} drawn (queued {queued})", screen.name);
+    }
+}
+
+fn remove_screen(state: &mut Ri3, screen: Screen) {
+    state.remove_output(&screen.output);
+    state.display_handle.remove_global::<Ri3>(screen.global);
+}

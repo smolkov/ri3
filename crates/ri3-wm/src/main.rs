@@ -49,7 +49,8 @@ fn parse_args() -> Result<Args, String> {
             }
             "--help" | "-h" => {
                 println!(
-                    "usage: ri3 [--nested] [--config PATH]\n\n  \
+                    "usage: ri3 [--nested | --headless] [--config PATH]\n\n  \
+                     Without --nested or --headless, ri3 runs from a TTY.\n\n  \
                      --nested       run in a window of the current session\n  \
                      --headless     run without a screen (for tests)\n  \
                      --config PATH  config file (default $XDG_CONFIG_HOME/ri3/config)"
@@ -84,15 +85,9 @@ fn load_config(path: Option<&PathBuf>) -> Config {
     }
 }
 
-fn run() -> Result<(), String> {
-    let args = parse_args()?;
+fn run(args: Args) -> Result<(), String> {
     if args.nested && args.headless {
         return Err("--nested and --headless exclude each other".into());
-    }
-    if !args.nested && !args.headless {
-        return Err(
-            "running from a TTY is not built yet (RFC 0001 step 9); use `ri3 --nested`".into(),
-        );
     }
     let config_path = args.config.or_else(Config::default_path);
     let config = load_config(config_path.as_ref());
@@ -133,8 +128,10 @@ fn run() -> Result<(), String> {
     ipc::init(&mut state, &handle)?;
     if args.headless {
         headless::init(&mut state, &handle)?;
-    } else {
+    } else if args.nested {
         winit::init(&mut state, &handle)?;
+    } else {
+        backend::tty::init(&mut state, &handle)?;
     }
     info!(
         "listening on WAYLAND_DISPLAY={}",
@@ -154,14 +151,48 @@ fn run() -> Result<(), String> {
         .map_err(|e| format!("event loop: {e}"))
 }
 
-fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("RI3_LOG")
-                .unwrap_or_else(|_| "info,smithay=warn,winit=warn".into()),
-        )
+/// The log file used from a TTY, where stderr is not seen:
+/// `$XDG_STATE_HOME/ri3/ri3.log`. The previous one is kept as `ri3.log.old`.
+fn open_log_file() -> Option<std::fs::File> {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    let dir = state.join("ri3");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("ri3.log");
+    let _ = std::fs::rename(&path, dir.join("ri3.log.old"));
+    std::fs::File::create(path).ok()
+}
+
+fn init_logging(to_file: bool) {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    let filter = tracing_subscriber::EnvFilter::try_from_env("RI3_LOG")
+        .unwrap_or_else(|_| "info,smithay=warn,winit=warn".into());
+    let file = to_file.then(open_log_file).flatten().map(|f| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(std::sync::Arc::new(f))
+    });
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(file)
         .init();
-    match run() {
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("ri3: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    init_logging(!args.nested && !args.headless);
+    match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             error!("{e}");
