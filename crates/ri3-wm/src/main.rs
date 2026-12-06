@@ -148,7 +148,8 @@ fn run(args: Args) -> Result<(), String> {
                 warn!("flush clients: {e}");
             }
         })
-        .map_err(|e| format!("event loop: {e}"))
+        .map_err(|e| format!("event loop: {e}"))?;
+    state.backend.failure().map_or(Ok(()), Err)
 }
 
 /// The log file used from a TTY, where stderr is not seen:

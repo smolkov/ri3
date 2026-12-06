@@ -29,6 +29,14 @@ impl Backend {
         }
     }
 
+    /// Why the backend stopped ri3, if it gave up.
+    pub fn failure(&self) -> Option<String> {
+        match self {
+            Self::Tty(t) => t.failure().map(str::to_owned),
+            _ => None,
+        }
+    }
+
     /// Switches to virtual terminal `vt`; only from a TTY.
     pub fn change_vt(&mut self, vt: i32) {
         if let Self::Tty(t) = self

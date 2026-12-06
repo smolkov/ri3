@@ -50,6 +50,9 @@ type Manager = DrmOutputManager<
 type Surface =
     DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
 
+/// How long to wait for the session to give access to the GPU.
+const GPU_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Formats tried for the screens' buffers, in order.
 const COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
 
@@ -63,6 +66,9 @@ pub struct TtyData {
     gpu: Option<Gpu>,
     /// False while another VT has the screens.
     active: bool,
+    failure: Option<String>,
+    /// GPUs udev listed at startup, opened once the session is active.
+    devices: Vec<(DevId, std::path::PathBuf)>,
     render_scheduled: std::cell::Cell<bool>,
 }
 
@@ -100,6 +106,11 @@ impl TtyData {
                 });
             });
         }
+    }
+
+    /// Why ri3 stopped, if the backend gave up.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     pub fn change_vt(&mut self, vt: i32) -> Result<(), String> {
@@ -141,6 +152,13 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
     libinput
         .udev_assign_seat(&seat)
         .map_err(|()| format!("libinput: cannot use seat {seat}"))?;
+    // Devices can be opened only once the session is active. If it is not
+    // yet, wait for it: libinput opens its devices again on resume.
+    let active = session.is_active();
+    if !active {
+        info!("waiting for the session to become active");
+        libinput.suspend();
+    }
     handle
         .insert_source(
             LibinputInputBackend::new(libinput.clone()),
@@ -157,7 +175,9 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
         gpus,
         primary,
         gpu: None,
-        active: true,
+        active,
+        failure: None,
+        devices: Vec::new(),
         render_scheduled: std::cell::Cell::new(false),
     }));
 
@@ -176,8 +196,9 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
         .map(|(id, path)| (id, path.to_owned()))
         .collect();
     with_tty(state, |t, state| {
-        for (id, path) in &devices {
-            t.device_added(state, *id, path);
+        t.devices = devices;
+        if t.active {
+            t.add_devices(state);
         }
     });
     handle
@@ -198,13 +219,22 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
         })
         .map_err(|e| format!("udev source: {e}"))?;
 
-    let has_gpu = matches!(&state.backend, Backend::Tty(t) if t.gpu.is_some());
-    if !has_gpu {
-        return Err(format!(
-            "cannot open the primary GPU {primary}; start ri3 from a TTY \
-             (inside another session use `ri3 --nested`)"
-        ));
-    }
+    // Give up if the GPU cannot be opened soon, for example when ri3 is
+    // started inside another graphical session.
+    handle
+        .insert_source(Timer::from_duration(GPU_TIMEOUT), move |_, (), state| {
+            with_tty(state, |t, state| {
+                if t.gpu.is_none() {
+                    t.failure = Some(format!(
+                        "cannot open the primary GPU {primary}; start ri3 from a TTY \
+                         (inside another session use `ri3 --nested`)"
+                    ));
+                    state.loop_signal.stop();
+                }
+            });
+            TimeoutAction::Drop
+        })
+        .map_err(|e| format!("GPU timer: {e}"))?;
     Ok(())
 }
 
@@ -445,11 +475,22 @@ impl TtyData {
         }
     }
 
+    fn add_devices(&mut self, state: &mut Ri3) {
+        for (id, path) in std::mem::take(&mut self.devices) {
+            self.device_added(state, id, &path);
+        }
+    }
+
     fn resume(&mut self, state: &mut Ri3) {
         info!("session active");
         self.active = true;
         if self.libinput.resume().is_err() {
             error!("libinput: cannot resume");
+        }
+        if self.gpu.is_none() {
+            // The first activation: open the GPU now.
+            self.add_devices(state);
+            return;
         }
         if let Some(gpu) = self.gpu.as_mut() {
             if let Err(e) = gpu.manager.activate(false) {
