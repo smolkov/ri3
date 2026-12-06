@@ -1,7 +1,7 @@
 # Application runner
 
 - RFC: 0004
-- Status: accepted
+- Status: done
 - Spec: [application runner](../spec/panels.md#application-runner),
   [theme](../spec/theme.md) (runner colours),
   [architecture](../spec/architecture.md#cargo-workspace) (`ri3-run`),
@@ -204,29 +204,35 @@ terminal = "foot"     # put before a Terminal=true program; default "foot"
 ## Implementation plan
 
 1. **Command, config and IPC**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/command.rs`, `ri3-core/src/config/`,
      `ri3-core/src/ipc/`, `ri3-wm/src/runner.rs`
    - Result: `runner` starts and stops `ri3-run`; `Mod+d`;
      `[runner] terminal`; `get_runner_config`.
+     Built with one addition: a `;` inside quotes, read as `sh` reads
+     them, no longer splits a command chain, so the quoted `exec` line
+     stays one command.
    - Tests: core unit tests; a unit test of the toggle.
 2. **Desktop entries and starting**
-   - Status: todo
+   - Status: done
    - Files: `ri3-run/src/apps/`
    - Result: `ri3-run --launch <id>` and `ri3-run --list` (id and
      name, one per line, to check what the runner sees).
    - Tests: unit tests; smoke test of `--launch`.
 3. **Shared list**
-   - Status: todo
+   - Status: done
    - Files: `ri3-ui/src/list.rs`; the panels' `Key` moves into `ri3-ui`
    - Result: query, filtering, order, selection and keys, without a
      window.
    - Tests: unit tests.
 4. **Runner window**
-   - Status: todo
+   - Status: done
    - Files: `ri3-run/src/`
    - Result: the runner as above, with history and `Run "<query>"`.
-     The time to the first frame is measured and noted here. The guide
+     The time to the first frame is measured and noted here: 21 to
+     25 ms from the start of the process to its first view (release
+     build, headless `ri3`, 113 applications), so it stays a new
+     process each time. The guide
      moves into
      `readme.md`, the behaviour into `spec/panels.md`.
    - Tests: unit tests; smoke test of open and close; manual.

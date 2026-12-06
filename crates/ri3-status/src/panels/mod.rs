@@ -290,51 +290,7 @@ pub fn color(c: Rgba) -> iced::Color {
     ri3_ui::color(c)
 }
 
-/// A key a panel reacts to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Key {
-    Escape,
-    Enter,
-    Tab {
-        back: bool,
-    },
-    Up,
-    Down,
-    Left,
-    Right,
-    Backspace,
-    /// Text typed, such as a letter of a password.
-    Text(String),
-}
-
-impl Key {
-    /// The panel key for an iced key press.
-    pub fn from_iced(
-        key: &iced::keyboard::Key,
-        modifiers: iced::keyboard::Modifiers,
-        text: Option<&str>,
-    ) -> Option<Self> {
-        use iced::keyboard::key::Named;
-        Some(match key {
-            iced::keyboard::Key::Named(named) => match named {
-                Named::Escape => Self::Escape,
-                Named::Enter => Self::Enter,
-                Named::Tab => Self::Tab {
-                    back: modifiers.shift(),
-                },
-                Named::ArrowUp => Self::Up,
-                Named::ArrowDown => Self::Down,
-                Named::ArrowLeft => Self::Left,
-                Named::ArrowRight => Self::Right,
-                Named::Backspace => Self::Backspace,
-                Named::Space => Self::Text(" ".into()),
-                _ => return None,
-            },
-            _ if modifiers.control() || modifiers.alt() || modifiers.logo() => return None,
-            _ => Self::Text(text?.to_owned()),
-        })
-    }
-}
+pub use ri3_ui::key::Key;
 
 #[cfg(test)]
 mod tests {
@@ -431,23 +387,5 @@ mod tests {
         // the first after it, its padding and the spacing.
         let edges = block_edges(&[Some(40.0), None, Some(60.0)]);
         assert_eq!(edges, [Some(4.0 + 60.0 + 8.0 + 8.0), None, Some(4.0)]);
-    }
-
-    #[test]
-    fn keys_from_iced() {
-        use iced::keyboard::{Key as K, Modifiers, key::Named};
-        let none = Modifiers::empty();
-        assert_eq!(
-            Key::from_iced(&K::Named(Named::Tab), Modifiers::SHIFT, None),
-            Some(Key::Tab { back: true })
-        );
-        assert_eq!(
-            Key::from_iced(&K::Character("m".into()), none, Some("m")),
-            Some(Key::Text("m".into()))
-        );
-        assert_eq!(
-            Key::from_iced(&K::Character("c".into()), Modifiers::CTRL, Some("c")),
-            None
-        );
     }
 }

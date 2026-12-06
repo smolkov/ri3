@@ -5,16 +5,86 @@ marked **(proposal)**.
 
 ## Application runner
 
-- Opened by the `runner` command, bound to `Mod+d` by default; the
-  same key closes it. Lists installed applications from their
-  `.desktop` files.
-- Typing filters the list by fuzzy match on name and keywords.
-- `Enter` starts the selected application; `Escape` closes the runner.
-- Recently started applications are listed first.
-- A query that matches no application offers to run it as a shell
-  command.
-- Being built in [RFC 0004](../rfcs/0004-application-runner.md), which
-  has the details.
+`ri3-run`, built in [RFC 0004](../rfcs/0004-application-runner.md).
+
+```
+┌────────────────────────────────────────────────┐
+│ fire▏                                          │
+├────────────────────────────────────────────────┤
+│ Firefox                Web Browser             │  ← selected
+│ Firefly                Note taking             │
+└────────────────────────────────────────────────┘
+```
+
+```toml
+[runner]
+terminal = "foot"     # put before a Terminal=true program; default "foot"
+```
+
+**Opening and closing**
+
+- The `runner` command starts `ri3-run`, found next to the `ri3` binary,
+  then in `PATH`; bound to `Mod+d` by default. While it runs, `runner`
+  stops it, so the same key opens and closes it. If it cannot start:
+  ``runner`: cannot start ri3-run: <why>``.
+- A layer surface, namespace `ri3-runner`, on the `overlay` layer of the
+  focused output, with the keyboard. Anchored to the top, centred, a
+  fifth of the output's height from the top; 600 pixels wide, or the
+  output's width less 32 when narrower. As tall as the query and up to
+  10 rows; with none it shows `No match`.
+- Closes on `Escape`, after starting an application, when it loses the
+  keyboard (a click outside), and when `ri3` goes away.
+- Colours as [the theme](theme.md) says for the runner; the bar's font.
+
+**Applications**
+
+- From the `.desktop` files in `$XDG_DATA_HOME/applications` (default
+  `~/.local/share`), then each `$XDG_DATA_DIRS` entry's `applications`
+  (default `/usr/local/share:/usr/share`), with subdirectories, read
+  each time it opens. The desktop id is the path below `applications/`
+  with `/` as `-`; the first directory with an id wins, so a user's
+  file hides the system's.
+- Only `Type=Application` entries with `Name` and `Exec`. Left out:
+  `NoDisplay=true`, `Hidden=true`, `OnlyShowIn` without `ri3` or
+  `NotShowIn` with it, a `TryExec` program that is not found, and a file
+  that cannot be read or parsed (logged).
+- `Name`, `GenericName`, `Comment` and `Keywords` in the language of
+  `LC_ALL`, `LC_MESSAGES` or `LANG`.
+- A row shows `Name`, then `GenericName` (or `Comment`) in
+  `text-muted`, each cut with "…".
+
+**Filtering and keys**
+
+- Empty query: recently started applications, most recent first, then
+  the rest by name.
+- Typing filters: every word of the query must match, fuzzily and
+  smart-case, the name, generic name, a keyword or the program's file
+  name; the name counts double. Recent matches first, then by score.
+- `Backspace` deletes a character, `Ctrl+w` and `Ctrl+Backspace` a
+  word, `Ctrl+u` all. `Up`/`Down`, `Ctrl+p`/`Ctrl+n` and
+  `Shift+Tab`/`Tab` move the selection, wrapping; `Page Up`/`Page Down`
+  by 10. The mouse wheel scrolls; a click on a row starts it.
+- `Enter` starts the selected application. When nothing matches, the
+  only row is `Run "<query>"`, which runs the query as a shell command
+  through `exec`, like `dmenu_run`.
+
+**Starting**
+
+- `Exec` is split and its field codes replaced as the Desktop Entry
+  Specification says; `%i` becomes `--icon <Icon>`, `%c` the name, `%k`
+  the file, and file and URL codes are removed. `Terminal=true` apps run
+  after `[runner] terminal`, a command such as `"alacritty -e"`; an
+  empty one is a config error. `Path` is the working directory.
+- The runner sends one `exec` command to `ri3`, so the application gets
+  the session's environment and outlives the runner.
+- If the program is not found, the runner stays open and shows
+  `<program>: not found` in `urgent` under the query.
+- Started applications go to the top of
+  `$XDG_STATE_HOME/ri3/runner-history` (default `~/.local/state`): one
+  desktop id per line, at most 20.
+- `ri3-run --launch <id>` starts one application without the window,
+  like `gtk-launch`, and counts as a start. `ri3-run --list` prints the
+  ids and names the runner lists.
 
 ## Command panel
 

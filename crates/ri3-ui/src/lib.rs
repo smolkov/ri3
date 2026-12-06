@@ -1,8 +1,12 @@
 //! What ri3's built-in UIs share: the iced theme made from the ri3
-//! palette, colours and fonts. See `spec/theme.md` and
+//! palette, colours, fonts, keys and the filtered list. See `spec/theme.md` and
 //! `spec/architecture.md#ui-toolkit`.
 
+pub mod key;
+pub mod list;
 pub mod text;
+
+pub use key::Key;
 
 use iced::font::Family;
 use ri3_core::theme::{Rgba, Theme};

@@ -3,7 +3,8 @@
 //! See `spec/configuration.md`. This module loads the parts RFC 0001
 //! builds: `[keys]`, `[keyboard]`, `[[startup]]` (`command` and
 //! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`,
-//! the `[bar]` of RFC 0002 and the `[sound]` of RFC 0003.
+//! the `[bar]` of RFC 0002, the `[sound]` of RFC 0003 and the `[runner]`
+//! of RFC 0004.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -31,6 +32,21 @@ pub const SOUND_STEP_RANGE: std::ops::RangeInclusive<u8> = 1..=25;
 impl Default for Sound {
     fn default() -> Self {
         Self { step: 5 }
+    }
+}
+
+/// `[runner]`: settings for the application runner, `ri3-run`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Runner {
+    /// Put before a `Terminal=true` program; run through `sh -c`.
+    pub terminal: String,
+}
+
+impl Default for Runner {
+    fn default() -> Self {
+        Self {
+            terminal: "foot".into(),
+        }
     }
 }
 
@@ -78,6 +94,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Mod+Ctrl+Left", "workspace prev"),
     ("Mod+Ctrl+Shift+Right", "move container to workspace next"),
     ("Mod+Ctrl+Shift+Left", "move container to workspace prev"),
+    ("Mod+d", "runner"),
 ];
 
 /// Top-level sections the spec defines that are not built yet.
@@ -137,6 +154,7 @@ pub struct Config {
     pub tree: TreeOptions,
     pub bar: Bar,
     pub sound: Sound,
+    pub runner: Runner,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -180,6 +198,7 @@ struct RawConfig {
     input: Option<toml::Value>,
     bar: RawBar,
     sound: RawSound,
+    runner: RawRunner,
     theme: Option<toml::Value>,
     agent: Option<toml::Value>,
     startup_options: Option<toml::Value>,
@@ -234,6 +253,12 @@ struct RawStartup {
 #[serde(default, deny_unknown_fields)]
 struct RawSound {
     step: Option<Spanned<i64>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct RawRunner {
+    terminal: Option<Spanned<String>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -437,6 +462,18 @@ impl Config {
                 }
             },
         };
+        let runner = match raw.runner.terminal {
+            None => Runner::default(),
+            Some(t) if t.get_ref().trim().is_empty() => {
+                return Err(at(
+                    t.span(),
+                    "runner terminal must not be empty; use a command such as \"foot\"".into(),
+                ));
+            }
+            Some(t) => Runner {
+                terminal: t.get_ref().trim().to_owned(),
+            },
+        };
         let later = [
             raw.output.is_some(),
             raw.input.is_some(),
@@ -458,6 +495,7 @@ impl Config {
             tree,
             bar,
             sound,
+            runner,
             warnings,
         })
     }

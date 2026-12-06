@@ -433,3 +433,21 @@ fn network_and_volume_blocks() {
         "line 1: a `volume` block has no `command`"
     );
 }
+
+#[test]
+fn runner_terminal_and_mod_d() {
+    let c = Config::default();
+    assert_eq!(c.runner.terminal, "foot");
+    assert!(
+        c.bindings(DEFAULT_MODE)
+            .iter()
+            .any(|b| b.combo.to_string() == "Super+d" && b.text == "runner")
+    );
+    let c = Config::parse("[runner]\nterminal = \"alacritty -e\"\n").unwrap();
+    assert_eq!(c.runner.terminal, "alacritty -e");
+    assert_eq!(
+        err("[runner]\n\nterminal = \"  \"\n"),
+        "line 3: runner terminal must not be empty; use a command such as \"foot\""
+    );
+    assert!(err("[runner]\nfont = \"x\"\n").starts_with("line 2:"));
+}

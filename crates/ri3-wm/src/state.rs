@@ -100,6 +100,7 @@ pub struct Ri3 {
     pub ipc: crate::ipc::IpcServer,
     pub placements: ri3_core::startup::Placements,
     pub bar: crate::bar::BarProcess,
+    pub runner: crate::runner::RunnerProcess,
 }
 
 impl Ri3 {
@@ -165,6 +166,7 @@ impl Ri3 {
             ipc: crate::ipc::IpcServer::default(),
             placements: ri3_core::startup::Placements::default(),
             bar: crate::bar::BarProcess::default(),
+            runner: crate::runner::RunnerProcess::default(),
         })
     }
 
@@ -362,6 +364,7 @@ impl Ri3 {
             Effect::Exit => {
                 info!("exit");
                 self.stop_bar();
+                self.stop_runner();
                 self.loop_signal.stop();
             }
             Effect::Reload => {
@@ -390,6 +393,7 @@ impl Ri3 {
                 let output = self.tree.output_name(self.tree.focused_output()).to_owned();
                 self.emit(&[Event::ui(action, output)]);
             }
+            Effect::Runner => self.toggle_runner()?,
         }
         Ok(())
     }
@@ -400,15 +404,19 @@ impl Ri3 {
     /// `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` and `RI3_SOCK`.
     pub fn process(&self, cmd: &str) -> Process {
         let mut p = Process::new("sh");
-        p.arg("-c")
-            .arg(cmd)
-            .env("WAYLAND_DISPLAY", &self.socket_name)
+        p.arg("-c").arg(cmd);
+        self.session_env(&mut p);
+        p
+    }
+
+    /// Sets the session's environment on `p`.
+    pub fn session_env(&self, p: &mut Process) {
+        p.env("WAYLAND_DISPLAY", &self.socket_name)
             .env("XDG_CURRENT_DESKTOP", "ri3")
             .env("XDG_SESSION_TYPE", "wayland");
         if let Some(sock) = &self.ipc.path {
             p.env(SOCKET_ENV, sock);
         }
-        p
     }
 
     pub fn spawn(&self, cmd: &str) -> Option<u32> {

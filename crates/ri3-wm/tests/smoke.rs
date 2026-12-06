@@ -243,3 +243,77 @@ fn panel_commands_fail_without_ri3_status() {
     assert!(stderr.contains("no ri3-status is running"), "{stderr}");
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
 }
+
+/// `ri3-run`, built beside `ri3` by `cargo test --workspace`.
+fn ri3_run() -> Option<PathBuf> {
+    let run = std::path::Path::new(env!("CARGO_BIN_EXE_ri3")).with_file_name("ri3-run");
+    if run.is_file() {
+        Some(run)
+    } else {
+        eprintln!("skipped: {} is not built", run.display());
+        None
+    }
+}
+
+#[test]
+fn runner_opens_with_the_keyboard_and_closes() {
+    if ri3_run().is_none() {
+        return;
+    }
+    let ri3 = Ri3::start("runner", "[bar]\ncommand = \"sleep 600\"\n");
+    assert_eq!(ri3.json(&["runner"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-runner");
+    // It covers no space of the windows'.
+    assert_eq!(ri3.usable(), area(0, 1080));
+    // The same command again closes it, and the keyboard goes back.
+    assert_eq!(ri3.json(&["runner"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == Value::Null);
+    // And opens it again.
+    assert_eq!(ri3.json(&["runner"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-runner");
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
+#[test]
+fn runner_launch_starts_an_entry_through_ri3() {
+    let Some(run) = ri3_run() else {
+        return;
+    };
+    let ri3 = Ri3::start("launch", "[bar]\ncommand = \"sleep 600\"\n");
+    let data = ri3.runtime.join("data");
+    let apps = data.join("applications/test");
+    std::fs::create_dir_all(&apps).unwrap();
+    let out = ri3.runtime.join("launched");
+    std::fs::write(
+        apps.join("hello.desktop"),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Hello\n\
+             Exec=sh -c \"echo \\\\\"$0\\\\\" > '{}'\" %U %c\n",
+            out.display()
+        ),
+    )
+    .unwrap();
+    let state = ri3.runtime.join("state");
+    let ri3_run = |args: &[&str]| {
+        Command::new(&run)
+            .args(args)
+            .env("RI3_SOCK", &ri3.socket)
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_DATA_DIRS", ri3.runtime.join("none"))
+            .env("XDG_STATE_HOME", &state)
+            .output()
+            .unwrap()
+    };
+    let list = ri3_run(&["--list"]);
+    assert_eq!(String::from_utf8_lossy(&list.stdout), "test-hello\tHello\n");
+    let launched = ri3_run(&["--launch", "test-hello.desktop"]);
+    assert!(launched.status.success(), "{launched:?}");
+    // ri3 ran it: `$0` is the name, from `%c`.
+    ri3.wait_for(|| std::fs::read_to_string(&out).is_ok_and(|s| s == "Hello\n"));
+    let history = std::fs::read_to_string(state.join("ri3/runner-history")).unwrap();
+    assert_eq!(history, "test-hello\n");
+    let missing = ri3_run(&["--launch", "nothing"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("no application"));
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}

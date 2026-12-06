@@ -1,0 +1,19 @@
+[package]
+name = "ri3-run"
+description = "The ri3 application runner."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+iced.workspace = true
+iced_layershell = { version = "0.19", default-features = false }
+ri3-core.workspace = true
+ri3-ui = { path = "../ri3-ui" }
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

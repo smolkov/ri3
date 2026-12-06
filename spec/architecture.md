@@ -83,7 +83,8 @@ and the config all run the same commands, so anything one can do, all can
 do.
 
 - A command has a name, arguments, and a one-line description.
-- Several commands can be joined with `;` and run in order.
+- Several commands can be joined with `;` and run in order. A `;` in
+  quotes, read as `sh` reads them, does not split.
 - A command that fails reports an error and changes nothing.
 
 Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tabbed`,
@@ -96,7 +97,8 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   `RI3_SOCK`.
 - Clients send commands and get the result.
 - Clients can read the tree, workspaces, outputs, the bar config
-  (`get_bar_config`) and the sound config (`get_sound_config`) as JSON.
+  (`get_bar_config`), the sound config (`get_sound_config`) and the
+  runner config (`get_runner_config`) as JSON.
   The tree's root has `layer_focus`: the namespace of the layer surface
   with the keyboard. Clients can subscribe to events: window
   opened, closed, focused or retitled; workspace created (`init`),

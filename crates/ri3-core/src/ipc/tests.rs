@@ -261,3 +261,15 @@ fn sound_config_ui_event_and_layer_focus() {
         Some("{\"event\":\"ui\",\"action\":\"volume mute toggle\",\"output\":\"DP-1\"}\n")
     );
 }
+
+#[test]
+fn runner_config_has_the_terminal_and_the_bar_font() {
+    let (mut c, mut s) = (Connection::default(), state());
+    let reply = ask(&mut c, &mut s, r#"{"type":"get_runner_config"}"#);
+    assert_eq!(
+        reply,
+        json!({"terminal": "foot", "font": {"family": "sans", "size": 10.0}})
+    );
+    let back: RunnerConfig = serde_json::from_value(reply).unwrap();
+    assert_eq!(back, RunnerConfig::default());
+}

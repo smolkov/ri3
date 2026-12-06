@@ -36,6 +36,8 @@ pub enum Command {
     Mode(String),
     /// A quick panel or sound command, carried out by `ri3-status`.
     Ui(UiAction),
+    /// Opens or closes the application runner, `ri3-run`.
+    Runner,
 }
 
 /// What `ri3-status` does for a [`Command::Ui`]: open a quick panel, or
@@ -90,6 +92,8 @@ pub enum Effect {
     Mode(String),
     /// Pass the action on to `ri3-status` as a `ui` event.
     Ui(UiAction),
+    /// Start `ri3-run`, or stop it while it runs.
+    Runner,
 }
 
 /// A command that could not be parsed or run.
@@ -209,17 +213,38 @@ pub const COMMANDS: &[CommandInfo] = &[
         args: "",
         description: "Mute or unmute the default microphone.",
     },
+    CommandInfo {
+        name: "runner",
+        args: "",
+        description: "Opens or closes the application runner.",
+    },
 ];
 
-/// Splits a command line at `;` outside double quotes.
+/// Splits a command line at `;` outside quotes. Quotes and backslashes
+/// are read as `sh` reads them, so an `exec` line quoted for `sh`, such
+/// as the runner sends, stays one command.
 fn split_chain(text: &str) -> Vec<&str> {
+    #[derive(PartialEq)]
+    enum Quote {
+        None,
+        Single,
+        Double,
+    }
     let mut parts = Vec::new();
     let mut start = 0;
-    let mut quoted = false;
+    let mut quote = Quote::None;
+    let mut escaped = false;
     for (i, c) in text.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            ';' if !quoted => {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match (&quote, c) {
+            (Quote::Single, '\'') | (Quote::Double, '"') => quote = Quote::None,
+            (Quote::None | Quote::Double, '\\') => escaped = true,
+            (Quote::None, '\'') => quote = Quote::Single,
+            (Quote::None, '"') => quote = Quote::Double,
+            (Quote::None, ';') => {
                 parts.push(&text[start..i]);
                 start = i + 1;
             }
@@ -376,6 +401,7 @@ impl Command {
             ["volume", ..] => Err("needs up, down or mute toggle".into()),
             ["mic", "mute", "toggle", rest @ ..] => end(rest, Self::Ui(UiAction::MicMuteToggle)),
             ["mic", ..] => Err("needs mute toggle".into()),
+            ["runner", rest @ ..] => end(rest, Self::Runner),
             [name, ..] => Err(format!("unknown command `{name}`")),
         }
     }
@@ -415,6 +441,7 @@ impl Command {
             Self::Exit => return Ok(vec![Effect::Exit]),
             Self::Mode(m) => return Ok(vec![Effect::Mode(m.clone())]),
             Self::Ui(a) => return Ok(vec![Effect::Ui(*a)]),
+            Self::Runner => return Ok(vec![Effect::Runner]),
         }
         Ok(Vec::new())
     }
@@ -463,6 +490,7 @@ impl fmt::Display for Command {
             Self::Exit => f.write_str("exit"),
             Self::Mode(m) => write!(f, "mode {m}"),
             Self::Ui(a) => f.write_str(a.name()),
+            Self::Runner => f.write_str("runner"),
         }
     }
 }
@@ -540,6 +568,7 @@ mod tests {
             "volume down",
             "volume mute toggle",
             "mic mute toggle",
+            "runner",
         ] {
             let cmds = parse(text).unwrap();
             assert_eq!(cmds.len(), 1, "{text}");
@@ -557,6 +586,7 @@ mod tests {
             "wifi-panel",
             "volume up",
             "mic mute toggle",
+            "runner",
         ] {
             let first = text.split(' ').next().unwrap();
             assert!(COMMANDS.iter().any(|c| c.name.starts_with(first)), "{text}");
@@ -574,6 +604,18 @@ mod tests {
                 Command::Kill,
             ]
         );
+    }
+
+    #[test]
+    fn chains_read_quotes_and_backslashes_like_sh() {
+        let line = r#"exec 'a;b' 'say "hi"; x' 'it'\''s;' \; "q\";" ; kill"#;
+        let cmds = parse(line).unwrap();
+        assert_eq!(cmds.len(), 2, "{cmds:?}");
+        assert_eq!(
+            cmds[0],
+            Command::Exec(r#"'a;b' 'say "hi"; x' 'it'\''s;' \; "q\";""#.into())
+        );
+        assert_eq!(cmds[1], Command::Kill);
     }
 
     #[test]

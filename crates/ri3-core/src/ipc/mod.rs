@@ -13,6 +13,7 @@
 //! {"type":"get_outputs"}                      → [{"name":"DP-1",…}, …]
 //! {"type":"get_bar_config"}                   → `[bar]` as JSON (see `config::Bar`)
 //! {"type":"get_sound_config"}                 → `[sound]` as JSON: {"step":5}
+//! {"type":"get_runner_config"}                → {"terminal":"foot","font":{…}}
 //! {"type":"subscribe","events":["window"]}    → {"ok":true}, then events
 //! ```
 //!
@@ -46,7 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::command::UiAction;
-use crate::config::{Bar, Sound};
+use crate::config::{Bar, Font, Runner, Sound};
 use crate::geometry::Rect;
 use crate::tree::{Layout, NodeId, NodeKind, Tree, WindowId};
 
@@ -80,6 +81,7 @@ pub enum Request {
     GetOutputs,
     GetBarConfig,
     GetSoundConfig,
+    GetRunnerConfig,
     Subscribe { events: Vec<EventKind> },
 }
 
@@ -105,6 +107,23 @@ impl EventKind {
         Self::Bar,
         Self::Ui,
     ];
+}
+
+/// What `get_runner_config` gives `ri3-run`: `[runner]`, and the font it
+/// draws with (the bar's, until `[theme] font` is built).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunnerConfig {
+    pub terminal: String,
+    pub font: Font,
+}
+
+impl Default for RunnerConfig {
+    fn default() -> Self {
+        Self {
+            terminal: Runner::default().terminal,
+            font: Font::default(),
+        }
+    }
 }
 
 /// Something that happened, sent to subscribed clients.
@@ -178,6 +197,10 @@ pub trait Handler {
     fn sound(&self) -> Sound {
         Sound::default()
     }
+    /// The checked `[runner]` section.
+    fn runner(&self) -> Runner {
+        Runner::default()
+    }
     /// The namespace of the layer surface that has the keyboard.
     fn layer_focus(&self) -> Option<String> {
         None
@@ -240,6 +263,11 @@ impl Connection {
             Request::GetOutputs => outputs_json(handler.tree()),
             Request::GetBarConfig => serde_json::to_value(handler.bar()).unwrap_or(Value::Null),
             Request::GetSoundConfig => serde_json::to_value(handler.sound()).unwrap_or(Value::Null),
+            Request::GetRunnerConfig => serde_json::to_value(RunnerConfig {
+                terminal: handler.runner().terminal,
+                font: handler.bar().font,
+            })
+            .unwrap_or(Value::Null),
             Request::Subscribe { events } => {
                 self.subscribed.extend(events);
                 json!({"ok": true})

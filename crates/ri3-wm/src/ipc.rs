@@ -182,6 +182,10 @@ impl Handler for Ri3 {
         self.config.sound
     }
 
+    fn runner(&self) -> ri3_core::config::Runner {
+        self.config.runner.clone()
+    }
+
     fn layer_focus(&self) -> Option<String> {
         self.keyboard_layer_namespace()
     }

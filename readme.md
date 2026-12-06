@@ -4,6 +4,25 @@ A tiling Wayland compositor in Rust, a drop-in replacement for i3. See
 [`spec/`](spec/readme.md) for what it does and [`rfcs/`](rfcs/readme.md)
 for how it is built.
 
+## Application runner
+
+`Mod+d` opens the runner at the top of the focused output: type to
+filter the installed applications, move with the arrow keys, `Enter` to
+start, `Escape` to close. Recently started ones come first; a query
+that matches nothing offers `Run "<query>"` as a shell command.
+
+```toml
+[runner]
+terminal = "foot"        # runs apps marked Terminal=true: `foot htop`
+
+[keys.bindings]
+"Mod+d" = "runner"       # the default; "exec fuzzel" to use fuzzel
+```
+
+`ri3-run --launch org.gnome.Calculator` starts one application from a
+key binding or a script; `ri3-run --list` shows what the runner lists.
+All options: [`spec/panels.md`](spec/panels.md#application-runner).
+
 ## Status bar
 
 `ri3` starts its own bar, `ri3-status`, on every output. With no
