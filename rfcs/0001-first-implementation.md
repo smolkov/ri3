@@ -117,7 +117,7 @@ what this RFC adds or decides.
   - A nested ri3 inside ri3 finds the socket taken and uses
     `ipc-<pid>.sock`; its children get that path in `RI3_SOCK`.
 - **Title bars** in tabbed and stacked layouts show the window title in
-  one font **(proposal: `cosmic-text`)**. All colours come from one
+  one font, drawn with `cosmic-text`. All colours come from one
   `Theme` value with the `ri3-dark` palette, so theme files can be
   added later without changing the drawing code.
 - **Logging:** to stderr, and to `$XDG_STATE_HOME/ri3/ri3.log` when
@@ -130,7 +130,7 @@ what this RFC adds or decides.
   bindings come with it.
 - `serde`, `toml`, `serde_json`: config and IPC.
 - `tracing`, `tracing-subscriber`: logs.
-- `cosmic-text`: title bar text **(proposal)**.
+- `cosmic-text`: title bar text.
 
 ## Testing
 
@@ -197,10 +197,12 @@ what this RFC adds or decides.
    - Tests: smoke test with a test client's window and 30 pixel panel;
      manual check with `foot` (server-side decorations) and `swaybg`.
 8. **Tabbed and stacked title bars**
-   - Status: todo
+   - Status: done
    - Files: `ri3-wm/src/render/`
-   - Result: title bars with window titles in the `ri3-dark` colours.
-   - Tests: layout of title bars in unit tests; manual check.
+   - Result: title bars with window titles in the `ri3-dark` colours,
+     in the system sans-serif font, cut with "…" when too long.
+   - Tests: layout of title bars in unit tests; text drawing in a unit
+     test; manual check of the drawn bars.
 9. **TTY backend**
    - Status: todo
    - Files: `ri3-wm/src/backend/`

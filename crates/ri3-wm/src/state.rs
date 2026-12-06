@@ -34,6 +34,7 @@ use tracing::{info, warn};
 
 use crate::backend::Backend;
 use crate::render::Decorations;
+use crate::render::text::TitleText;
 
 /// Per-client data Smithay needs.
 #[derive(Default)]
@@ -84,6 +85,7 @@ pub struct Ri3 {
     /// Smithay outputs by name.
     pub outputs: HashMap<String, Output>,
     pub decorations: Decorations,
+    pub titles: TitleText,
     /// Keys whose press ran a binding: their release is not sent to clients.
     pub suppressed_keys: HashSet<Keycode>,
     /// Release bindings waiting for their key to go up.
@@ -145,6 +147,7 @@ impl Ri3 {
             next_window: 1,
             outputs: HashMap::new(),
             decorations: Decorations::default(),
+            titles: TitleText::default(),
             suppressed_keys: HashSet::new(),
             pending_release: HashMap::new(),
             ipc: crate::ipc::IpcServer::default(),

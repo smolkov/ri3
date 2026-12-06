@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use ri3_core::geometry::Rect;
 use ri3_core::theme::{Rgba, Theme};
 use ri3_core::tree::{NodeId, OutputLayout, TitleState};
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
@@ -14,8 +15,11 @@ use std::time::Duration;
 use smithay::desktop::{Window, layer_map_for_output};
 use smithay::output::Output;
 use smithay::render_elements;
-use smithay::utils::{Point, Scale};
+use smithay::utils::{Physical, Point, Scale};
 use smithay::wayland::shell::wlr_layer::Layer;
+use tracing::warn;
+
+pub mod text;
 
 use crate::layers::{ABOVE_WINDOWS, BELOW_WINDOWS};
 use crate::state::Ri3;
@@ -24,6 +28,7 @@ render_elements! {
     pub OutputElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
     Solid = SolidColorRenderElement,
+    Memory = MemoryRenderBufferRenderElement<R>,
 }
 
 pub fn color(c: Rgba) -> Color32F {
@@ -103,7 +108,7 @@ impl Ri3 {
     ) -> Vec<OutputElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + 'static,
+        R::TextureId: Clone + Send + 'static,
     {
         let theme = Theme::default();
         let mut elements = Vec::new();
@@ -142,19 +147,31 @@ impl Ri3 {
                 }
             }
         }
+        // Title bars: see the colour table in `spec/theme.md`.
         for bar in &layout.title_bars {
-            let fill = match bar.state {
-                TitleState::Focused => theme.accent,
-                TitleState::Active => theme.surface,
-                TitleState::Inactive => theme.background,
+            let (fg, bg) = match bar.state {
+                TitleState::Focused => (theme.background, theme.accent),
+                TitleState::Active | TitleState::Inactive => (theme.text_muted, theme.surface),
             };
-            if let Some(e) = self
-                .decorations
-                .element((bar.node, 4), local(bar.rect), fill)
-            {
-                elements.push(OutputElement::Solid(e));
+            let rect = local(bar.rect);
+            if rect.width <= 0 || rect.height <= 0 {
+                continue;
+            }
+            let buffer = self.titles.buffer(bar.node, &bar.title, rect, fg, bg);
+            match MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                Point::<f64, Physical>::from((f64::from(rect.x), f64::from(rect.y))),
+                &buffer,
+                None,
+                None,
+                None,
+                Kind::Unspecified,
+            ) {
+                Ok(e) => elements.push(OutputElement::Memory(e)),
+                Err(e) => warn!("title bar: {e:?}"),
             }
         }
+        self.titles.prune();
         elements.extend(layer_elements(renderer, output, &BELOW_WINDOWS));
         self.decorations.prune();
         elements
