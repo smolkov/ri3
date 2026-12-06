@@ -11,6 +11,7 @@ predictable for everyone involved.
 |-----|-------|--------|
 | [0001](0001-first-implementation.md) | First implementation | done |
 | [0002](0002-status-bar.md) | Status bar | done |
+| [0003](0003-quick-panels.md) | Quick panels | draft |
 
 
 
