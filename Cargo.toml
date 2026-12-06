@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ri3-core", "crates/ri3-wm"]
+members = ["crates/ri3-core", "crates/ri3-wm", "crates/ri3-ui", "crates/ri3-status"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,8 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 ri3-core = { path = "crates/ri3-core" }
+# Software rendering only: the UIs are small, and need no GPU.
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "wayland", "crisp", "thread-pool"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"
@@ -21,3 +23,8 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# Dependencies without debug info: a much smaller target/ and faster
+# builds. Backtraces still name ri3's own code.
+[profile.dev.package."*"]
+debug = false

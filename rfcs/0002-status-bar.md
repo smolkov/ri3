@@ -161,8 +161,11 @@ format = "%a %d %b %H:%M"
 
 ## Dependencies
 
-- `iced` 0.14 and `iced_layershell` (0.19 or the version built on
-  iced 0.14): the UI toolkit chosen in the spec.
+- `iced` 0.14 and `iced_layershell` 0.19 (built on iced 0.14): the UI
+  toolkit chosen in the spec. iced uses only its software renderer
+  (`tiny-skia`): a bar is small, and needs no GPU, so it also runs
+  under headless `ri3`. `iced_layershell` needs `wp_viewporter`, which
+  `ri3` now offers.
 - `chrono`: local time and strftime for the clock.
 
 ## Testing
@@ -191,12 +194,16 @@ format = "%a %d %b %H:%M"
      new `workspace` events work; `ri3msg -t get_bar_config`.
    - Tests: config and IPC unit tests.
 2. **UI crate and bar skeleton**
-   - Status: todo
-   - Files: `crates/ri3-ui/`, `crates/ri3-status/`
+   - Status: done
+   - Files: `crates/ri3-ui/`, `crates/ri3-status/`, `ri3-wm/src/state.rs`
+     (viewporter)
    - Result: `ri3-status` shows an empty bar in the theme on each output,
-     reserving its height; check that `iced_layershell` and `iced` 0.14
-     fit together, else stop and revise this RFC.
-   - Tests: manual run in `ri3 --nested`.
+     reserving its height, and follows `[bar]` position and height on
+     reload and outputs plugged in and out. `iced_layershell` 0.19 and
+     `iced` 0.14 fit together.
+   - Tests: `ri3-ui` unit tests; a run under headless `ri3`:
+     `get_outputs` shows the usable area 26 pixels shorter at the top,
+     then 40 at the bottom after `reload`.
 3. **Workspaces, mode and title**
    - Status: todo
    - Files: `ri3-status/src/`

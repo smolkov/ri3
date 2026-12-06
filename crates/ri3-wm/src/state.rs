@@ -30,6 +30,7 @@ use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState, XdgToplevelSurfaceData};
 use smithay::wayland::shm::ShmState;
+use smithay::wayland::viewporter::ViewporterState;
 use tracing::{info, warn};
 
 use crate::backend::Backend;
@@ -68,6 +69,10 @@ pub struct Ri3 {
     /// Not read, but owns the `xdg-decoration` global, so it must live.
     #[allow(dead_code)]
     pub xdg_decoration_state: XdgDecorationState,
+    /// Not read, but owns the `wp_viewporter` global, which iced-based
+    /// UIs such as the bar need.
+    #[allow(dead_code)]
+    pub viewporter_state: ViewporterState,
     /// A layer surface the user clicked that takes the keyboard on demand.
     pub layer_focus: Option<WlSurface>,
     pub popups: PopupManager,
@@ -113,6 +118,7 @@ impl Ri3 {
         let data_device_state = DataDeviceState::new::<Self>(dh);
         let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
+        let viewporter_state = ViewporterState::new::<Self>(dh);
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "seat0");
         let k = &config.keyboard;
@@ -138,6 +144,7 @@ impl Ri3 {
             data_device_state,
             layer_shell_state,
             xdg_decoration_state,
+            viewporter_state,
             layer_focus: None,
             popups: PopupManager::default(),
             seat,

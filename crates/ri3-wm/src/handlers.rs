@@ -32,7 +32,7 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
 };
 use tracing::warn;
 
@@ -217,3 +217,4 @@ delegate_seat!(Ri3);
 delegate_data_device!(Ri3);
 delegate_output!(Ri3);
 delegate_xdg_decoration!(Ri3);
+delegate_viewporter!(Ri3);

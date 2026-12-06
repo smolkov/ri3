@@ -1,0 +1,38 @@
+//! `ri3-status`: the ri3 status bar (RFC 0002). One layer-shell bar per
+//! output, fed by ri3's IPC. See `spec/status-bar.md`.
+
+mod app;
+mod ipc;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("RI3_LOG")
+                .unwrap_or_else(|_| "info,iced=warn,wgpu=warn,layershellev=warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    if let Some(arg) = std::env::args().nth(1) {
+        match arg.as_str() {
+            "--version" | "-v" => {
+                println!("ri3-status {}", env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
+            _ => {
+                println!(
+                    "usage: ri3-status\n\nThe ri3 status bar; ri3 starts it. Its settings are `[bar]` in the ri3 config."
+                );
+                return ExitCode::SUCCESS;
+            }
+        }
+    }
+    match app::run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}

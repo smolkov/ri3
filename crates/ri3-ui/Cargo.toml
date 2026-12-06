@@ -1,0 +1,14 @@
+[package]
+name = "ri3-ui"
+description = "The iced theme and widgets shared by ri3's built-in UIs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+iced.workspace = true
+ri3-core.workspace = true
+
+[lints]
+workspace = true
