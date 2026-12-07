@@ -14,6 +14,8 @@ predictable for everyone involved.
 | [0003](0003-quick-panels.md) | Quick panels | done |
 | [0004](0004-application-runner.md) | Application runner | done |
 | [0005](0005-command-panel.md) | Command panel | done |
+| [0006](0006-lock-screen.md) | Lock screen | draft |
+| [0007](0007-outputs-and-input.md) | Outputs and input devices | draft |
 
 
 
