@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ri3-core", "crates/ri3-wm", "crates/ri3-ui", "crates/ri3-status", "crates/ri3-run", "crates/ri3-lock"]
+members = ["crates/ri3-core", "crates/ri3-wm", "crates/ri3-ui", "crates/ri3-status", "crates/ri3-run", "crates/ri3-lock", "crates/ri3-settings"]
 
 [workspace.package]
 version = "0.1.0"
@@ -26,5 +26,9 @@ all = { level = "warn", priority = -1 }
 
 # Dependencies without debug info: a much smaller target/ and faster
 # builds. Backtraces still name ri3's own code.
+# Optimized too: iced draws in software (tiny-skia), and unoptimized it
+# takes hundreds of milliseconds per frame; the settings window took
+# seconds to appear.
 [profile.dev.package."*"]
 debug = false
+opt-level = 2

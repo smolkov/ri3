@@ -107,6 +107,9 @@ pub struct Ri3 {
     pub placements: ri3_core::startup::Placements,
     pub bar: crate::bar::BarProcess,
     pub runner: crate::runner::RunnerProcess,
+    pub settings: crate::settings::SettingsProcess,
+    /// The next key combination goes to `ri3-settings` as a `keys` event.
+    pub recording_keys: bool,
     pub lock: crate::lock::SessionLock,
     pub idle: crate::idle::Idle,
     pub logind: crate::logind::Logind,
@@ -185,6 +188,8 @@ impl Ri3 {
             placements: ri3_core::startup::Placements::default(),
             bar: crate::bar::BarProcess::default(),
             runner: crate::runner::RunnerProcess::default(),
+            settings: crate::settings::SettingsProcess::default(),
+            recording_keys: false,
             lock,
             idle,
             logind: crate::logind::Logind::default(),
@@ -421,6 +426,8 @@ impl Ri3 {
                 self.emit(&[Event::ui(action, output)]);
             }
             Effect::Runner => self.toggle_runner()?,
+            Effect::Settings(page) => self.open_settings(page)?,
+            Effect::KeyboardLayout(switch) => self.switch_keyboard_layout(switch)?,
             Effect::Lock => self.lock_session()?,
             Effect::Output { output, change } => self.change_output(&output, change)?,
         }

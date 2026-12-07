@@ -15,6 +15,8 @@
 //! {"type":"get_bar_config"}                   → `[bar]` as JSON (see `config::Bar`)
 //! {"type":"get_sound_config"}                 → `[sound]` as JSON: {"step":5}
 //! {"type":"get_runner_config"}                → {"terminal":"foot","font":{…}}
+//! {"type":"get_config"}                       → {"path":"/home/…/ri3/config"} or null
+//! {"type":"record_keys","on":true}            → {"ok":true}, then a `keys` event
 //! {"type":"subscribe","events":["window"]}    → {"ok":true}, then events
 //! ```
 //!
@@ -36,6 +38,9 @@
 //!     `command::UiAction`); `output` is the focused one
 //! {"event":"lock","change":"locked"}
 //!     change: locked, unlocked
+//! {"event":"settings","page":"input"}          `settings` while ri3-settings runs
+//! {"event":"input","name":"Logitech G502"}     a device was used (at most every 200 ms)
+//! {"event":"keys","keys":"Super+Shift+p"}      the recorded keys, or null (Escape)
 //! ```
 //!
 //! The root of `get_tree` also has `layer_focus`: the namespace of the
@@ -79,7 +84,9 @@ pub fn default_socket_path() -> Option<std::path::PathBuf> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Command { command: String },
+    Command {
+        command: String,
+    },
     GetTree,
     GetWorkspaces,
     GetOutputs,
@@ -88,7 +95,15 @@ pub enum Request {
     GetSoundConfig,
     GetRunnerConfig,
     GetBindings,
-    Subscribe { events: Vec<EventKind> },
+    GetConfig,
+    /// `on`: the next key combination is sent as a `keys` event instead
+    /// of running its binding; `off` stops that.
+    RecordKeys {
+        on: bool,
+    },
+    Subscribe {
+        events: Vec<EventKind>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -102,10 +117,13 @@ pub enum EventKind {
     Bar,
     Ui,
     Lock,
+    Settings,
+    Input,
+    Keys,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Window,
         Self::Workspace,
         Self::Mode,
@@ -114,6 +132,9 @@ impl EventKind {
         Self::Bar,
         Self::Ui,
         Self::Lock,
+        Self::Settings,
+        Self::Input,
+        Self::Keys,
     ];
 }
 
@@ -219,6 +240,21 @@ pub enum Event {
     Lock {
         change: &'static str,
     },
+    /// `settings <page>` while `ri3-settings` runs; `page` is null for
+    /// none.
+    Settings {
+        page: Option<&'static str>,
+    },
+    /// An input device was used: a key, a pointer, a touch. Sent at most
+    /// every 200 ms per device, and only while a client subscribes.
+    Input {
+        name: String,
+    },
+    /// The combination recorded after `record_keys`, such as
+    /// `Super+Shift+p`; null when `Escape` cancelled it.
+    Keys {
+        keys: Option<String>,
+    },
 }
 
 impl Event {
@@ -232,6 +268,9 @@ impl Event {
             Self::Bar => EventKind::Bar,
             Self::Ui { .. } => EventKind::Ui,
             Self::Lock { .. } => EventKind::Lock,
+            Self::Settings { .. } => EventKind::Settings,
+            Self::Input { .. } => EventKind::Input,
+            Self::Keys { .. } => EventKind::Keys,
         }
     }
 
@@ -287,15 +326,27 @@ pub trait Handler {
     fn inputs(&self) -> Vec<InputInfo> {
         Vec::new()
     }
+    /// The config file `ri3` reads, if any.
+    fn config_path(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    /// Starts or stops recording a key combination.
+    fn record_keys(&mut self, on: bool) -> Result<(), String> {
+        let _ = on;
+        Err("recording keys is not supported here".into())
+    }
 }
 
 /// One input device for `get_inputs`.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InputInfo {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: crate::config::DeviceKind,
     pub settings: crate::config::InputSettings,
+    /// The `[input]` keys the device supports.
+    #[serde(default)]
+    pub supported: Vec<String>,
 }
 
 /// One client: its unfinished input line and its subscriptions.
@@ -362,6 +413,11 @@ impl Connection {
             })
             .unwrap_or(Value::Null),
             Request::GetBindings => serde_json::to_value(handler.bindings()).unwrap_or(Value::Null),
+            Request::GetConfig => json!({"path": handler.config_path()}),
+            Request::RecordKeys { on } => match handler.record_keys(on) {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            },
             Request::Subscribe { events } => {
                 self.subscribed.extend(events);
                 json!({"ok": true})

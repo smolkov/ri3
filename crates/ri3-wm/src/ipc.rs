@@ -205,6 +205,18 @@ impl Handler for Ri3 {
     fn inputs(&self) -> Vec<ri3_core::ipc::InputInfo> {
         self.input_info()
     }
+
+    fn config_path(&self) -> Option<std::path::PathBuf> {
+        self.config_path.clone()
+    }
+
+    fn record_keys(&mut self, on: bool) -> Result<(), String> {
+        if on && self.lock.is_locked() {
+            return Err("the session is locked".into());
+        }
+        self.recording_keys = on;
+        Ok(())
+    }
 }
 
 impl IpcServer {

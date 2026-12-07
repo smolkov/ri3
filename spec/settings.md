@@ -13,6 +13,13 @@ marked **(proposal)**.
   binding. `settings <page>` opens it on one page, such as
   `settings display` or `settings network`. If the window is already
   open, it is focused and switches to that page.
+- The command registry has `settings` and one entry per built page
+  (`settings display`, `settings keys`, `settings input`,
+  `settings keyboard`, `settings mouse`, `settings touchpad`,
+  `settings power`), each with its own description, so the command
+  panel finds a page by name or by what it sets, such as "resolution",
+  and the Keys page describes a binding to one. A page not built yet
+  is not listed; `settings <page>` on it says it is not built yet.
 - **Appearance page:** the theme, its colours, and the desktop
   background. `settings appearance` opens it.
   - **Theme:**
@@ -134,14 +141,22 @@ marked **(proposal)**.
     first. Changing the resolution keeps the display's position and
     moves the displays to its right or below so nothing overlaps.
   - Also for the selected display: enable or disable it, and pick
-    scale, rotation and adaptive sync.
+    scale, rotation and **(later)** adaptive sync.
   - Marks the primary display: the one the bar, runner and new
     workspaces open on first. Written as `primary = true` in its
     `[output]` table.
-  - "Identify" shows each display's name in large text on that display.
+  - **(later)** "Identify" shows each display's name in large text on
+    that display; the settings window cannot draw on other displays, so
+    it needs a helper surface from `ri3`.
   - Changes that may leave the screen unreadable (mode, scale, rotation,
-    disabling a display) apply at once but ask "Keep these settings?"
-    and revert after 15 seconds without an answer.
+    disabling a display) apply at once with the `output` command but ask
+    "Keep these settings?" and revert after 15 seconds without an
+    answer. Only *Keep* writes them; going back is a `reload`. Closing
+    the window goes back too, and if `ri3-settings` dies with a change
+    not kept, `ri3` reloads.
+  - Position and primary are safe and written at once. A move writes
+    the position of every display that is on, so the layout does not
+    depend on the automatic placement.
   - Writes `[output."<make> <model> <serial>"]` tables, so the settings
     follow the display across ports. See [Displays](configuration.md#displays).
 - **Keys page:**
@@ -158,15 +173,19 @@ marked **(proposal)**.
     another mode, such as `resize`. Modes can be added, renamed and
     removed.
   - **Changing keys:** clicking a row's keys starts recording. The
-    next key combination pressed becomes the new binding. `Escape`
-    cancels and `Backspace` clears it. While recording, `ri3` passes
-    the keys to the settings window instead of running their
-    bindings.
+    next key combination pressed becomes the new binding; modifiers
+    alone wait for a key. `Escape` cancels. While recording, `ri3`
+    passes the keys to the settings window instead of running their
+    bindings: the window sends the `record_keys` request, and `ri3`
+    answers with one `keys` event. Recording stops when the window
+    closes or another page is shown. VT switching keys are taken by
+    `ri3` before recording, so they cannot be bound.
   - **Changing the command:** the command field offers completion from
     the command registry, with the same argument choices as the
     [command panel](panels.md#command-panel). An unknown command is
     marked next to the field and is not saved.
-  - **Adding and removing:** *Add binding* adds an empty row to fill in.
+  - **Adding and removing:** a row above the list records the keys and
+    takes the command of a new binding; *Add binding* writes it.
     Removing a default binding writes it with an empty command, as in
     [Keys](configuration.md#keys), so it stays removed after updates.
   - **Conflicts:** when new keys are already used in the same mode,
@@ -181,11 +200,15 @@ marked **(proposal)**.
   - **Default bindings:** a switch for `default-bindings`. Turning it
     off asks for confirmation and warns if no binding would be left to
     open a terminal, the command panel, or exit.
-  - **Cheat sheet:** *Show all keys* opens a printable overview of
+  - **Cheat sheet (later):** *Show all keys* opens a printable overview of
     every binding, grouped as above.
-- The Keys page writes the `[keys]` section. See
+- The Keys page writes the `[keys]` section, keeping the file's own
+  spelling of a combination and writing new ones with `Mod`. See
   [Keys](configuration.md#keys). A change applies as soon as it is
-  made, with no `reload` needed.
+  made: the window writes the file and sends `reload`. A new mode gets
+  `Escape` → `mode default`, so it can always be left; a mode that
+  another binding switches to cannot be removed until that binding
+  changes, and renaming a mode renames those bindings too.
 - **Input page:** keyboards, mice, touchpads and touch screens on one
   page. `settings input` opens it; `settings keyboard`,
   `settings mouse` and `settings touchpad` open it with that kind
@@ -215,21 +238,23 @@ marked **(proposal)**.
   - **Supported controls only:** a control the selected device does not
     support is hidden, such as tap on a mouse or natural scroll on a
     mouse without a wheel. An *All …* entry shows every control of its
-    kind. **(proposal)** `get_inputs` gains `supported`, the list of
-    keys the device supports, so the window does not have to guess.
-  - **Enabled:** a switch for every device and *All …* entry. Turning
-    off the last enabled keyboard, or the last enabled mouse or touchpad,
-    asks "Keep these settings?" and reverts after 15 seconds without an
-    answer, as on the Display page.
+    kind. `get_inputs` gives `supported`, the list of keys the device
+    supports, so the window does not have to guess.
+  - **Enabled:** a switch for every device and *All …* entry.
+    **(later)** Turning off the last enabled keyboard, or the last
+    enabled mouse or touchpad, asks "Keep these settings?" and reverts
+    after 15 seconds without an answer, as on the Display page.
   - **Keyboard:**
     - **Layouts:** a list of keyboard layouts with their variants,
       added from a searchable list of XKB layouts and ordered by
-      dragging. The first is the default. A preview shows the selected
-      layout's keys.
-    - **Switching layouts:** picks the key combination for
-      `layout next` from common choices (`Alt+Shift`, both `Shift`
-      keys, `Caps Lock`) or records one. A choice that clashes with a
-      binding on the Keys page shows that binding.
+      moving them up. The first is the default. At least one stays.
+      **(later)** A preview shows the selected layout's keys.
+    - **Switching layouts:** picks the key combination that switches
+      to the next layout from common choices (`Alt+Shift`, both `Shift`
+      keys, `Caps Lock`), written as an XKB `grp:` option in
+      `[keyboard] options`. A choice that clashes with a binding on the
+      Keys page shows that binding. Any other combination is a binding
+      to `keyboard-layout next` on the Keys page.
     - **Options:** common XKB options as switches, such as *Caps Lock
       as Escape*, *Caps Lock as Ctrl* and *Compose key*. Other options
       can be typed in.

@@ -39,6 +39,9 @@ impl Ri3 {
                 | InputEvent::PointerAxis { .. }
                 | InputEvent::TouchDown { .. }
         );
+        if user && let Some(name) = device_name(&event) {
+            self.input_used(&name);
+        }
         // Input that only wakes the screens goes nowhere else.
         if user && self.idle_input() {
             return;
@@ -116,6 +119,9 @@ impl Ri3 {
             return FilterResult::Forward;
         }
         let pressed = modifiers(mods);
+        if self.recording_keys {
+            return self.record_key(code, pressed, handle);
+        }
         let digit = match code.raw() {
             // XKB keycodes of the number row: 1 is 10, …, 9 is 18, 0 is 19.
             c @ 10..=18 => Some((c - 9) as u8),
@@ -282,6 +288,82 @@ impl Ri3 {
         pointer.axis(self, frame);
         pointer.frame(self);
     }
+}
+
+impl Ri3 {
+    /// The key pressed while `ri3-settings` records: modifiers alone
+    /// wait for a key; `Escape` cancels; anything else is the
+    /// combination. It never runs a binding.
+    fn record_key(
+        &mut self,
+        code: smithay::input::keyboard::Keycode,
+        pressed: Modifiers,
+        handle: &KeysymHandle<'_>,
+    ) -> FilterResult<KeyAction> {
+        let Some(sym) = handle.raw_latin_sym_or_raw_current_sym() else {
+            return FilterResult::Forward;
+        };
+        let name = xkb::keysym_get_name(sym);
+        if is_modifier_key(&name) {
+            return FilterResult::Forward;
+        }
+        self.recording_keys = false;
+        self.suppressed_keys.insert(code);
+        let keys = if name == "Escape" && pressed.is_empty() {
+            None
+        } else {
+            let key = match code.raw() {
+                c @ 10..=18 => (c - 9).to_string(),
+                19 => "0".to_owned(),
+                _ => name,
+            };
+            Some(if pressed.is_empty() {
+                key
+            } else {
+                format!("{pressed}+{key}")
+            })
+        };
+        self.emit(&[ri3_core::ipc::Event::Keys { keys }]);
+        FilterResult::Intercept(KeyAction::Swallow)
+    }
+}
+
+/// Whether an XKB key name is a modifier key on its own.
+fn is_modifier_key(name: &str) -> bool {
+    [
+        "Shift_L",
+        "Shift_R",
+        "Control_L",
+        "Control_R",
+        "Alt_L",
+        "Alt_R",
+        "Super_L",
+        "Super_R",
+        "Meta_L",
+        "Meta_R",
+        "Hyper_L",
+        "Hyper_R",
+        "ISO_Level3_Shift",
+        "ISO_Level5_Shift",
+        "Caps_Lock",
+        "Num_Lock",
+    ]
+    .contains(&name)
+}
+
+/// The name of the device a user event came from.
+fn device_name<I: InputBackend>(event: &InputEvent<I>) -> Option<String> {
+    use smithay::backend::input::Device;
+    let device = match event {
+        InputEvent::Keyboard { event } => Event::device(event),
+        InputEvent::PointerMotion { event } => Event::device(event),
+        InputEvent::PointerMotionAbsolute { event } => Event::device(event),
+        InputEvent::PointerButton { event } => Event::device(event),
+        InputEvent::PointerAxis { event } => Event::device(event),
+        InputEvent::TouchDown { event } => Event::device(event),
+        _ => return None,
+    };
+    Some(device.name())
 }
 
 fn modifiers(m: &ModifiersState) -> Modifiers {

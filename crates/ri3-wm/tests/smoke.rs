@@ -590,3 +590,26 @@ output = { 5 = "ri3 headless A" }
     // Input devices: none headless, but the request works.
     assert_eq!(ri3.json(&["-t", "get_inputs"]), json!([]));
 }
+
+#[test]
+fn settings_requests_without_the_window() {
+    let ri3 = Ri3::start("settings", "[keyboard]\nlayout = \"us,de\"\n");
+    let path = ri3.json(&["-t", "get_config"]);
+    assert_eq!(
+        path["path"],
+        ri3.runtime.join("config").to_string_lossy().as_ref()
+    );
+    // Recording keys is a request of its own; on and off answer ok.
+    assert_eq!(ri3.json(&["-t", "record_keys", "on"]), json!({"ok": true}));
+    assert_eq!(ri3.json(&["-t", "record_keys", "off"]), json!({"ok": true}));
+    assert_eq!(ri3.json(&["keyboard-layout", "next"]), json!({"ok": true}));
+    assert_eq!(ri3.json(&["keyboard-layout", "0"]), json!({"ok": true}));
+    let out = ri3.msg(&["keyboard-layout", "5"]);
+    assert!(!out.status.success(), "{out:?}");
+    let out = ri3.msg(&["settings", "wifi"]);
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("not built yet"),
+        "{out:?}"
+    );
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}

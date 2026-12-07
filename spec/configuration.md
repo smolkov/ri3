@@ -42,7 +42,7 @@ default-bindings = true    # false starts from no bindings at all
 "Escape" = "mode default"
 
 [keyboard]
-layout       = "us,de"     # XKB layouts, switched by `layout next`
+layout       = "us,de"     # XKB layouts, switched by `keyboard-layout next`
 variant      = ","
 options      = "grp:alt_shift_toggle,caps:escape"
 repeat-delay = 300         # ms before a held key repeats
@@ -67,6 +67,10 @@ numlock      = true        # Num Lock on at start
   the same combination bound twice in one mode rejects the file with
   the line and the reason, like any other config error.
 - **Keyboard:** `layout`, `variant` and `options` are passed to XKB.
+  `keyboard-layout next`, `keyboard-layout prev` and
+  `keyboard-layout <n>` (from 0, in the order of `layout`) switch the
+  layout of every keyboard; an XKB `grp:` option in `options` switches
+  it too.
   Per device under `[input."<device name>"]` is not built yet.
   The [Settings UI](settings.md) writes these same keys.
 
@@ -224,7 +228,10 @@ left-handed = false
 - The [Settings UI](settings.md) Input page writes these same tables.
 - **IPC:** `get_inputs` lists the devices:
   `[{"name": "SynPS/2 Synaptics TouchPad", "type": "touchpad",
-  "settings": {"tap": true, …}}]`, with the settings in effect.
+  "settings": {"tap": true, …}, "supported": ["tap", …]}]`, with the
+  settings in effect and the keys the device supports. The `input`
+  event names a device that was used, at most every 200 ms per device
+  and only while someone subscribes.
 
 ## Startup
 

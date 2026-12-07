@@ -353,7 +353,9 @@ impl Commands {
 /// How a choice is shown: an `Optional` word left out as `(no <word>)`.
 fn choice_label(arg: Arg, choice: &str) -> String {
     match arg {
-        Arg::Optional(word) if choice.is_empty() => format!("(no {word})"),
+        Arg::Optional(word) if choice.is_empty() => {
+            format!("(no {word})")
+        }
         _ => choice.to_owned(),
     }
 }

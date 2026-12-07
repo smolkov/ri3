@@ -10,7 +10,9 @@ marked **(proposal)**.
   [application runner](panels.md#application-runner),
   `Super+Shift+P` → `command-panel`, which
   opens the [command panel](panels.md#command-panel), `Super+Ctrl+L` →
-  `lock`, which locks the session ([lock screen](lock-screen.md)), and
+  `lock`, which locks the session ([lock screen](lock-screen.md)),
+  `Super+comma` → `settings`, which opens the
+  [settings window](settings.md), and
   `Super+Shift+T` →
   `theme-panel`, which opens the [theme panel](panels.md#theme-panel),
   and `Super+Shift+I` → `agent-panel`, which opens the

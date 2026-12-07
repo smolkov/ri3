@@ -88,6 +88,30 @@ accel-speed   = -0.3
 a change until the next `reload`. All of it:
 [`spec/configuration.md`](spec/configuration.md#displays).
 
+`keyboard-layout next`, `prev` or a number switches between the layouts
+of `[keyboard] layout`.
+
+## Settings window
+
+`Mod+comma` or `ri3msg settings` opens `ri3-settings`;
+`ri3msg settings display` (or `keys`, `input`, `keyboard`, `mouse`,
+`touchpad`, `power`) opens it on one page. Each is also in the command
+panel (`Mod+Shift+p`): type "settings" or what you want to change, such
+as "resolution" or "touchpad". It writes the config file,
+keeping its comments, and reloads `ri3`:
+
+- **Display:** drag the displays into place; resolution, refresh rate,
+  scale, rotation, on and off, primary. A change that could leave the
+  screen unreadable goes back after 15 seconds unless kept.
+- **Keys:** what `Mod` is, every binding by group with search, new keys
+  recorded by pressing them, modes, reset to the defaults.
+- **Input:** keyboards, mice and touchpads, all or one device at a time:
+  layouts, repeat, speed, scrolling, tapping.
+- **Power:** when to lock and turn the screens off, the lock program.
+
+`ri3msg -t get_config` prints the path of the config file. All of it:
+[`spec/settings.md`](spec/settings.md).
+
 ## Status bar
 
 `ri3` starts its own bar, `ri3-status`, on every output. With no

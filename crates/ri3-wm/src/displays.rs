@@ -381,6 +381,7 @@ impl Ri3 {
                     transform: placed.map(|p| p.transform).unwrap_or_default(),
                     current_mode: placed.filter(|p| p.enabled).map(|p| p.mode),
                     modes: d.head.modes.clone(),
+                    preferred: d.head.preferred_mode(),
                 }
             })
             .collect()

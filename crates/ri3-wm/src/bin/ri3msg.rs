@@ -23,14 +23,16 @@ usage: ri3msg [-s SOCKET] [-t TYPE] [-m] [-p] [MESSAGE...]
                      $XDG_RUNTIME_DIR/ri3/ipc.sock)
   -t, --type TYPE    command (default), get_tree, get_workspaces,
                      get_outputs, get_inputs, get_bar_config,
-                     get_sound_config or subscribe
+                     get_sound_config, get_config, record_keys or
+                     subscribe
   -m, --monitor      with subscribe: print events until ri3 exits,
                      instead of only the first one
   -p, --pretty       print JSON indented
   -q, --quiet        print nothing; only the exit status tells
 
-MESSAGE is the command for `command`, and event names (window,
-workspace, mode, reload, output, bar, ui; default all) for `subscribe`.";
+MESSAGE is the command for `command`, `on` or `off` for `record_keys`,
+and event names (window, workspace, mode, reload, output, bar, ui, lock,
+settings, input, keys; default all) for `subscribe`.";
 
 struct Args {
     socket: Option<PathBuf>,
@@ -94,6 +96,12 @@ fn request(args: &Args) -> Result<Request, String> {
         "get_inputs" => no_message(Request::GetInputs),
         "get_bar_config" => no_message(Request::GetBarConfig),
         "get_sound_config" => no_message(Request::GetSoundConfig),
+        "get_config" => no_message(Request::GetConfig),
+        "record_keys" => match text.trim() {
+            "on" => Ok(Request::RecordKeys { on: true }),
+            "off" => Ok(Request::RecordKeys { on: false }),
+            _ => Err("`record_keys` takes `on` or `off`".into()),
+        },
         "subscribe" => {
             let events = if args.message.is_empty() {
                 EventKind::ALL.to_vec()

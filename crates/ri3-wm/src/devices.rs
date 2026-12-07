@@ -36,6 +36,35 @@ fn kind(d: &li::Device) -> DeviceKind {
     }
 }
 
+/// The `[input]` keys `d` supports, as libinput reports them.
+fn supported(d: &li::Device, kind: DeviceKind) -> Vec<String> {
+    let pointer = matches!(kind, DeviceKind::Pointer | DeviceKind::Touchpad);
+    let tap = d.config_tap_finger_count() > 0;
+    [
+        (
+            "enabled",
+            d.config_send_events_modes()
+                .contains(li::SendEventsMode::DISABLED),
+        ),
+        ("tap", tap),
+        ("tap-drag", tap),
+        ("tap-drag-lock", tap),
+        ("natural-scroll", d.config_scroll_has_natural_scroll()),
+        ("accel-profile", !d.config_accel_profiles().is_empty()),
+        ("accel-speed", d.config_accel_is_available()),
+        ("left-handed", d.config_left_handed_is_available()),
+        ("middle-emulation", d.config_middle_emulation_is_available()),
+        ("disable-while-typing", d.config_dwt_is_available()),
+        ("click-method", !d.config_click_methods().is_empty()),
+        ("scroll-method", !d.config_scroll_methods().is_empty()),
+        ("scroll-factor", pointer),
+    ]
+    .into_iter()
+    .filter(|&(_, on)| on)
+    .map(|(key, _)| key.to_owned())
+    .collect()
+}
+
 impl InputDevices {
     pub fn added(&mut self, mut device: li::Device, rules: &[InputRule]) {
         let kind = kind(&device);
@@ -78,6 +107,7 @@ impl InputDevices {
                 name: d.name().to_owned(),
                 kind: *kind,
                 settings: *settings,
+                supported: supported(d, *kind),
             })
             .collect()
     }

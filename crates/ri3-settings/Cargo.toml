@@ -1,0 +1,20 @@
+[package]
+name = "ri3-settings"
+description = "The ri3 settings window."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+iced.workspace = true
+ri3-core.workspace = true
+ri3-ui = { path = "../ri3-ui" }
+serde.workspace = true
+serde_json.workspace = true
+toml_edit = "0.25"
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

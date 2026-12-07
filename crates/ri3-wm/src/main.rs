@@ -14,6 +14,7 @@ mod lock;
 mod logind;
 mod render;
 mod runner;
+mod settings;
 mod startup;
 mod state;
 mod winit;
@@ -147,6 +148,7 @@ fn run(args: Args) -> Result<(), String> {
     ipc::init(&mut state, &handle)?;
     bar::init(&mut state, &handle)?;
     runner::init(&mut state, &handle)?;
+    settings::init(&mut state, &handle)?;
     idle::init(&handle)?;
     if args.headless {
         headless::init(&mut state, &handle)?;

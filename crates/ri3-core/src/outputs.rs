@@ -5,14 +5,14 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::config::outputs::{Hz, OutputRule, OutputSettings};
 use crate::config::{ModeSpec, Transform};
 use crate::geometry::Rect;
 
 /// A mode an output offers; refresh in mHz.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mode {
     pub width: u32,
     pub height: u32,
@@ -45,7 +45,8 @@ impl Head {
         format!("{} {} {}", self.make, self.model, self.serial)
     }
 
-    fn preferred_mode(&self) -> Option<Mode> {
+    /// The mode the output reports as best, else the largest.
+    pub fn preferred_mode(&self) -> Option<Mode> {
         self.preferred
             .and_then(|i| self.modes.get(i))
             .or_else(|| {
@@ -72,6 +73,8 @@ pub struct OutputInfo {
     pub transform: Transform,
     pub current_mode: Option<Mode>,
     pub modes: Vec<Mode>,
+    /// The output's own best mode, which `mode = "preferred"` picks.
+    pub preferred: Option<Mode>,
 }
 
 /// What an output becomes.

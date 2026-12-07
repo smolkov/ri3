@@ -47,6 +47,104 @@ pub enum Command {
         output: String,
         change: OutputChange,
     },
+    /// Opens the settings window, `ri3-settings`, on a page.
+    Settings(Option<SettingsPage>),
+    /// Switches the keyboard layout of `[keyboard] layout`.
+    KeyboardLayout(LayoutSwitch),
+}
+
+/// Which keyboard layout `keyboard-layout` switches to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutSwitch {
+    Next,
+    Prev,
+    /// Counted from 0 in `[keyboard] layout`.
+    Index(u32),
+}
+
+impl LayoutSwitch {
+    fn parse(word: &str) -> Result<Self, String> {
+        match word {
+            "next" => Ok(Self::Next),
+            "prev" => Ok(Self::Prev),
+            n => n
+                .parse()
+                .map(Self::Index)
+                .map_err(|_| format!("unknown layout `{n}`; use next, prev or a number from 0")),
+        }
+    }
+}
+
+impl fmt::Display for LayoutSwitch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Next => f.write_str("next"),
+            Self::Prev => f.write_str("prev"),
+            Self::Index(n) => write!(f, "{n}"),
+        }
+    }
+}
+
+/// A page of the settings window (`spec/settings.md`). `keyboard`,
+/// `mouse` and `touchpad` open the Input page with that kind selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsPage {
+    Display,
+    Keys,
+    Input,
+    Keyboard,
+    Mouse,
+    Touchpad,
+    Power,
+}
+
+impl SettingsPage {
+    pub const ALL: [Self; 7] = [
+        Self::Display,
+        Self::Keys,
+        Self::Input,
+        Self::Keyboard,
+        Self::Mouse,
+        Self::Touchpad,
+        Self::Power,
+    ];
+
+    /// The page names, as `settings <page>` takes them.
+    pub const NAMES: &[&str] = &[
+        "display", "keys", "input", "keyboard", "mouse", "touchpad", "power",
+    ];
+
+    /// Pages the spec has that are not built yet.
+    pub const LATER: &[&str] = &["appearance", "network", "wifi", "bluetooth", "sound"];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Display => "display",
+            Self::Keys => "keys",
+            Self::Input => "input",
+            Self::Keyboard => "keyboard",
+            Self::Mouse => "mouse",
+            Self::Touchpad => "touchpad",
+            Self::Power => "power",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    fn parse(name: &str) -> Result<Self, String> {
+        if let Some(p) = Self::from_name(name) {
+            return Ok(p);
+        }
+        if Self::LATER.contains(&name) {
+            return Err(format!("the `{name}` settings page is not built yet"));
+        }
+        Err(format!(
+            "unknown settings page `{name}`; use {}",
+            Self::NAMES.join(", ")
+        ))
+    }
 }
 
 /// What `output <name> …` changes.
@@ -185,6 +283,11 @@ pub enum Effect {
         output: String,
         change: OutputChange,
     },
+    /// Start `ri3-settings` on the page, or show the page in the running
+    /// one.
+    Settings(Option<SettingsPage>),
+    /// Switch the keyboard layout; the caller checks the number.
+    KeyboardLayout(LayoutSwitch),
 }
 
 /// A command that could not be parsed or run.
@@ -347,6 +450,51 @@ pub const COMMANDS: &[CommandInfo] = &[
         name: "output",
         args: &[Arg::Text("display and change, such as `current scale 1.5`")],
         description: "Change a display until the next reload.",
+    },
+    CommandInfo {
+        name: "settings",
+        args: &[],
+        description: "Open the settings window.",
+    },
+    CommandInfo {
+        name: "settings display",
+        args: &[],
+        description: "Open the display settings: arrangement, resolution, scale, rotation.",
+    },
+    CommandInfo {
+        name: "settings keys",
+        args: &[],
+        description: "Open the key binding settings: Mod, bindings, modes.",
+    },
+    CommandInfo {
+        name: "settings input",
+        args: &[],
+        description: "Open the settings of keyboards, mice and touchpads.",
+    },
+    CommandInfo {
+        name: "settings keyboard",
+        args: &[],
+        description: "Open the keyboard settings: layouts, options, repeat.",
+    },
+    CommandInfo {
+        name: "settings mouse",
+        args: &[],
+        description: "Open the mouse settings: speed, buttons, scrolling.",
+    },
+    CommandInfo {
+        name: "settings touchpad",
+        args: &[],
+        description: "Open the touchpad settings: tapping, clicking, scrolling.",
+    },
+    CommandInfo {
+        name: "settings power",
+        args: &[],
+        description: "Open the power settings: when to lock and turn the screens off.",
+    },
+    CommandInfo {
+        name: "keyboard-layout",
+        args: &[Arg::Words(&["next", "prev"])],
+        description: "Switch the keyboard layout; a number from 0 picks one of `[keyboard] layout`.",
     },
     CommandInfo {
         name: "command-panel",
@@ -581,6 +729,14 @@ impl Command {
             ["output"] => Err("needs a display: a connector, a match string or `current`".into()),
             ["output", ..] => Self::parse_output(text),
             ["command-panel", rest @ ..] => end(rest, Self::Ui(UiAction::CommandPanel)),
+            ["keyboard-layout", w, rest @ ..] => {
+                end(rest, Self::KeyboardLayout(LayoutSwitch::parse(w)?))
+            }
+            ["keyboard-layout"] => Err("needs next, prev or a layout number".into()),
+            ["settings"] => Ok(Self::Settings(None)),
+            ["settings", page, rest @ ..] => {
+                end(rest, Self::Settings(Some(SettingsPage::parse(page)?)))
+            }
             [name, ..] => Err(format!("unknown command `{name}`")),
         }
     }
@@ -632,6 +788,8 @@ impl Command {
             Self::Ui(a) => return Ok(vec![Effect::Ui(*a)]),
             Self::Runner => return Ok(vec![Effect::Runner]),
             Self::Lock => return Ok(vec![Effect::Lock]),
+            Self::Settings(p) => return Ok(vec![Effect::Settings(*p)]),
+            Self::KeyboardLayout(l) => return Ok(vec![Effect::KeyboardLayout(*l)]),
             Self::Output { output, change } => {
                 let output = if output == "current" {
                     tree.output_name(tree.focused_output()).to_owned()
@@ -697,6 +855,9 @@ impl fmt::Display for Command {
                 write!(f, "output \"{output}\" {change}")
             }
             Self::Output { output, change } => write!(f, "output {output} {change}"),
+            Self::Settings(None) => f.write_str("settings"),
+            Self::Settings(Some(p)) => write!(f, "settings {}", p.name()),
+            Self::KeyboardLayout(l) => write!(f, "keyboard-layout {l}"),
         }
     }
 }
@@ -785,6 +946,12 @@ mod tests {
             "output DP-1 enable",
             "output DP-1 toggle",
             "command-panel",
+            "settings",
+            "settings input",
+            "settings power",
+            "keyboard-layout next",
+            "keyboard-layout prev",
+            "keyboard-layout 2",
         ] {
             let cmds = parse(text).unwrap();
             assert_eq!(cmds.len(), 1, "{text}");
@@ -803,9 +970,22 @@ mod tests {
             "volume up",
             "mic mute toggle",
             "runner",
+            "settings keys",
         ] {
             let first = text.split(' ').next().unwrap();
             assert!(COMMANDS.iter().any(|c| c.name.starts_with(first)), "{text}");
+        }
+    }
+
+    #[test]
+    fn every_settings_page_has_a_command() {
+        for page in SettingsPage::NAMES {
+            let name = format!("settings {page}");
+            assert!(COMMANDS.iter().any(|c| c.name == name), "{name}");
+            assert_eq!(
+                parse(&name).unwrap(),
+                vec![Command::Settings(SettingsPage::from_name(page))]
+            );
         }
     }
 
@@ -984,5 +1164,37 @@ mod tests {
         run(&mut t, "move container to workspace 2 follow").unwrap();
         assert_eq!(t.workspace_num(t.focused_workspace()), 2);
         assert_eq!(t.keyboard_focus(), Some(WindowId(1)));
+    }
+
+    #[test]
+    fn settings_pages() {
+        let mut t = tree_with(1);
+        assert_eq!(
+            run(&mut t, "settings").unwrap(),
+            vec![Effect::Settings(None)]
+        );
+        assert_eq!(
+            run(&mut t, "settings mouse").unwrap(),
+            vec![Effect::Settings(Some(SettingsPage::Mouse))]
+        );
+        assert!(
+            err("settings wifi").contains("not built yet"),
+            "{}",
+            err("settings wifi")
+        );
+        assert!(err("settings colours").contains("unknown settings page"));
+        assert!(err("settings keys now").contains("unexpected `now`"));
+        assert!(err("keyboard-layout").contains("needs next"));
+        assert!(err("keyboard-layout up").contains("unknown layout `up`"));
+        assert_eq!(
+            run(&mut t, "keyboard-layout 1").unwrap(),
+            vec![Effect::KeyboardLayout(LayoutSwitch::Index(1))]
+        );
+        for name in SettingsPage::NAMES {
+            assert_eq!(
+                SettingsPage::from_name(name).map(SettingsPage::name),
+                Some(*name)
+            );
+        }
     }
 }

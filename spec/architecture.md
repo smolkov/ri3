@@ -18,6 +18,7 @@ ri3/
     ├── ri3-status/      status bar
     ├── ri3-run/         application runner
     ├── ri3-lock/        lock screen
+    ├── ri3-settings/    settings window
     └── ri3-agent/       AI agent (later)
 ```
 
@@ -101,8 +102,11 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   [Displays](configuration.md#displays)), input devices with their
   settings (`get_inputs`), the bar config
   (`get_bar_config`), the sound config (`get_sound_config`), the
-  runner config (`get_runner_config`) and the current mode's key
-  bindings with the mode names (`get_bindings`) as JSON.
+  runner config (`get_runner_config`), the current mode's key
+  bindings with the mode names (`get_bindings`) and the path of the
+  config file (`get_config`) as JSON. `record_keys` makes the next key
+  combination a `keys` event instead of running its binding, for the
+  settings window.
   The tree's root has `layer_focus`: the namespace of the layer surface
   with the keyboard, and `locked`: whether the session is locked.
   Clients can subscribe to events: window
@@ -111,7 +115,9 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   changed; config reloaded; output plugged in or out (`output`); `[bar]`
   changed on reload (`bar`); a quick panel, command panel or sound
   command for `ri3-status` (`ui`, with the focused output); the session
-  locked or unlocked (`lock`). The message formats are
+  locked or unlocked (`lock`); the settings window asked to show a page
+  (`settings`); an input device used (`input`); keys recorded
+  (`keys`). The message formats are
   documented in
   `ri3-core/src/ipc/mod.rs`.
 - A `ri3msg` command-line tool sends commands and prints replies.

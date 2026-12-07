@@ -10,7 +10,7 @@ use toml::Spanned;
 use super::ConfigError;
 
 /// What kind of device a table is for, as `"type:<kind>"`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceKind {
     Keyboard,
@@ -56,8 +56,8 @@ pub enum ScrollMethod {
 }
 
 /// One table; unset keys keep libinput's default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
 pub struct InputSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,

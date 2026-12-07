@@ -2973,6 +2973,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ri3-settings"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "ri3-core",
+ "ri3-ui",
+ "serde",
+ "serde_json",
+ "toml_edit",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "ri3-status"
 version = "0.1.0"
 dependencies = [
@@ -3687,6 +3701,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 

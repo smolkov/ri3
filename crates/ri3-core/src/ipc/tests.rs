@@ -309,3 +309,22 @@ fn locked_in_the_tree_and_the_lock_event() {
         Some("{\"event\":\"lock\",\"change\":\"unlocked\"}\n")
     );
 }
+
+#[test]
+fn config_path_and_the_settings_event() {
+    let (mut c, mut s) = (Connection::default(), state());
+    let reply = ask(&mut c, &mut s, r#"{"type":"get_config"}"#);
+    assert_eq!(reply, json!({"path": null}));
+    ask(
+        &mut c,
+        &mut s,
+        r#"{"type":"subscribe","events":["settings"]}"#,
+    );
+    assert_eq!(
+        c.event_line(&Event::Settings {
+            page: Some("input")
+        })
+        .as_deref(),
+        Some("{\"event\":\"settings\",\"page\":\"input\"}\n")
+    );
+}

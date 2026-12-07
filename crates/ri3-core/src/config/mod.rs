@@ -104,6 +104,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Mod+d", "runner"),
     ("Mod+Shift+p", "command-panel"),
     ("Mod+Ctrl+l", "lock"),
+    ("Mod+comma", "settings"),
 ];
 
 /// Top-level sections the spec defines that are not built yet.
