@@ -66,7 +66,8 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
                     w.output.change_current_state(Some(mode), None, None, None);
                     w.output.set_preferred(mode);
                     let output = w.output.clone();
-                    state.add_output(output, Rect::new(0, 0, size.w, size.h));
+                    state.add_output(output.clone(), Rect::new(0, 0, size.w, size.h));
+                    state.lock_output_resized(&output);
                 }
             }
             WinitEvent::Input(event) => state.handle_input(event),

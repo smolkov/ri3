@@ -5,7 +5,9 @@ marked **(proposal)**.
 
 - One file at `$XDG_CONFIG_HOME/ri3/config`.
 - Holds key bindings, window rules, bar, appearance, outputs, input
-  devices, and programs to start (see [Startup](#startup)).
+  devices, and programs to start (see [Startup](#startup)). The lock
+  screen and idle times (`[lock]`, `[idle]`) are in
+  [Lock screen](lock-screen.md).
 - `reload` reads it again without restarting. An invalid file is
   rejected with the line and the reason, and the old config stays.
 - Every option has a default, so an empty file gives a working session.

@@ -32,6 +32,30 @@ Recently run commands come first, and an error from `ri3` is shown in
 the panel. Typing `wifi` and `Enter` opens the Wi-Fi panel. All of it:
 [`spec/panels.md`](spec/panels.md#command-panel).
 
+## Lock screen
+
+`Mod+Ctrl+l` or `ri3msg lock` locks the session with `ri3-lock`: the
+time, the date and a password field on every output. Type the password
+and `Enter`. It also locks after 5 minutes without input, before
+suspend, and on `loginctl lock-session`; the screens go off after 10
+minutes. A video player that asks to keep the screen on stops both.
+
+```toml
+[lock]
+command      = "ri3-lock"   # or "swaylock -f"
+before-sleep = true
+
+[idle]
+lock        = 300           # seconds; 0 never
+screens-off = 600
+```
+
+Building `ri3-lock` needs the PAM headers (`libpam0g-dev` on Debian).
+It checks passwords with the PAM service `ri3-lock`, else `login`; to
+use its own, `sudo cp crates/ri3-lock/pam.d/ri3-lock /etc/pam.d/`. If
+the lock screen crashes the session stays locked and `ri3` starts it
+again. All of it: [`spec/lock-screen.md`](spec/lock-screen.md).
+
 ## Status bar
 
 `ri3` starts its own bar, `ri3-status`, on every output. With no

@@ -1,7 +1,7 @@
 # Lock screen
 
 - RFC: 0006
-- Status: draft
+- Status: done
 - Spec: [lock screen](../spec/lock-screen.md),
   [architecture](../spec/architecture.md#cargo-workspace) (`ri3-lock`,
   `ext-session-lock`), [theme](../spec/theme.md) (lock screen colours),
@@ -44,7 +44,7 @@ Out, for later RFCs:
 ## Guide-level explanation
 
 `Mod+Ctrl+l` or `ri3msg lock` locks the session. Every output shows the
-time and date; the focused one also shows the password field:
+time, the date and the password field:
 
 ```
                     14:32
@@ -71,73 +71,26 @@ screens-off = 600           # seconds without input, then screens off; 0 never
 
 ## Reference-level explanation
 
-**The session lock in `ri3`**
+Built as [the lock screen spec](../spec/lock-screen.md) says: [the lock
+in `ri3`](../spec/lock-screen.md#the-lock-in-ri3), [starting the
+lock](../spec/lock-screen.md#starting-the-lock) and
+[`ri3-lock`](../spec/lock-screen.md#ri3-lock).
 
-- `ext-session-lock-v1`. While a lock is held: no window is drawn or
-  gets input; outputs show the lock surface of their output, or
-  `background` until it has one. Key bindings do not run; commands
-  over IPC still do.
-- The keyboard goes to the lock surface on the focused output; a click
-  on another output's lock surface moves it there.
-- `locked` is sent once every output has a lock surface with a buffer,
-  or after 1 second. A second lock while one is held is refused, as
-  the protocol says.
-- The lock ends only when the client sends `unlock_and_destroy`. If the
-  client dies without it, the session stays locked and `ri3` runs the
-  `[lock] command` again after 1 second, at most 5 times a minute
-  **(proposal)**. An output plugged in while locked shows
-  `background` until the client gives it a surface.
-- `get_tree` gains `"locked": true|false`; the event
-  `{"event":"lock","change":"locked"|"unlocked"}` is sent to
-  subscribers.
+Changed from the draft while building:
 
-**Starting the lock**
-
-- `lock`: "Lock the session." Runs `[lock] command` through `sh -c`,
-  like `exec`; `ri3-lock` is found like `ri3-run`. Nothing happens
-  while locked. Default binding `Mod+Ctrl+l` **(proposal)**.
-- Idle: the time since the last key, pointer or touch event. After
-  `[idle] lock` seconds it runs `lock`; after `[idle] screens-off`
-  seconds it turns every output off (DRM DPMS off, no rendering). Any
-  input turns them on again; that event is not passed on. A visible
-  surface with an idle inhibitor stops the timer while it is visible.
-- Sleep: with `before-sleep`, `ri3` takes a logind `delay` inhibitor
-  and, on `PrepareForSleep(true)`, runs `lock` and releases the
-  inhibitor once `locked` is sent (logind waits at most its
-  `InhibitDelayMaxSec`). It takes the inhibitor again after resume.
-- logind's `Lock` signal on the session runs `lock`; `Unlock` is
-  ignored, so only the password unlocks.
-- The logind calls run on a thread and reach the loop as messages; on
-  a system without logind they log one warning and do nothing.
-
-**`ri3-lock`**
-
-- An iced client over `ext-session-lock` (`iced_sessionlock`), one
-  surface per output. If the compositor refuses the lock
-  (`finished`), it exits with status 1.
-- Each surface: the time (`HH:MM`, large) and the date, centred. The
-  focused output also shows the password field: one `●` per character,
-  never the text. Under it: `Caps Lock is on` while it is on, `Checking…`
-  while PAM runs, `Wrong password` after a failure.
-- Keys: typing adds; `Backspace` deletes; `Ctrl+u` and `Escape` clear;
-  `Enter` checks a non-empty password. Keys are ignored while PAM
-  runs.
-- PAM service `ri3-lock`, with `/etc/pam.d/ri3-lock` (`auth include
-  login`) shipped with the package; if that file is missing, the
-  service `login` **(proposal)**. The user is the one running
-  `ri3-lock`. Only `pam_authenticate` and `pam_acct_mgmt` run. The
-  check runs on a thread; PAM sets the delay after a failure.
-- On success: `unlock_and_destroy`, then exit 0. The password is held
-  in a buffer that is overwritten when cleared and on exit.
-- Colours as [the theme](../spec/theme.md) says for the lock screen.
-  Font: the bar's, until `[theme] font` is built.
-
-**Config**
-
-- `[lock] command`: string, default `"ri3-lock"`, empty is an error.
-  `before-sleep`: bool, default `true`.
-- `[idle] lock` and `screens-off`: seconds, 0 to 86400, 0 turning it
-  off; defaults 300 and 600 **(proposal)**. `reload` restarts the timer.
+- `ri3-lock` shows the password field on every output, not only the
+  focused one: `iced_sessionlock` does not tell a surface's output, and
+  typing goes to whichever surface has the keyboard anyway.
+- A lock screen that dies is started again with the bar's waits (1, 2,
+  4 … s, at most 5 failures a minute), not every second; `lock` then
+  tries once more.
+- Smithay unlocks on `unlock_and_destroy` from any lock object, also a
+  refused one, so `ri3` checks that the request comes from the lock
+  that holds the session.
+- Idle does not apply in `ri3 --nested`, and logind is followed only
+  from a TTY.
+- Caps Lock is guessed from the letters typed: iced does not report the
+  lock state.
 
 ## Dependencies
 
@@ -165,26 +118,29 @@ screens-off = 600           # seconds without input, then screens off; 0 never
 ## Implementation plan
 
 1. **Command and config**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/command.rs`, `ri3-core/src/config/`,
      `ri3-core/src/idle.rs`
    - Result: `lock` runs the lock command; `[lock]`, `[idle]`.
    - Tests: core unit tests.
 2. **Session lock in `ri3`**
-   - Status: todo
+   - Status: done
    - Files: `ri3-wm/src/lock.rs`, `render/`, `input.rs`, `ipc.rs`
    - Result: any `ext-session-lock` client locks and unlocks; restart of
      the lock command after a crash; `locked` in `get_tree`, `lock`
      event.
    - Tests: smoke tests with the test client.
 3. **`ri3-lock`**
-   - Status: todo
+   - Status: done
    - Files: `crates/ri3-lock/`
    - Result: the lock screen as above, with PAM. The guide moves into
-     `readme.md`, the behaviour into `spec/lock-screen.md`.
-   - Tests: unit tests; manual.
+     `readme.md`, the behaviour into `spec/lock-screen.md`. Building it
+     needs the PAM headers (`libpam0g-dev`).
+   - Tests: unit tests of the field; a smoke test runs the real
+     `ri3-lock` on headless `ri3`, kills it and sees it come back;
+     manual.
 4. **Idle, screens off and sleep**
-   - Status: todo
+   - Status: done
    - Files: `ri3-wm/src/idle.rs`, `ri3-wm/src/logind.rs`,
      `backend/tty.rs`
    - Result: lock and screens off on idle, idle inhibit, lock before
@@ -193,10 +149,10 @@ screens-off = 600           # seconds without input, then screens off; 0 never
 
 ## Open questions
 
-1. Default idle times: lock after 300 s and screens off after 600 s,
-   or no idle lock unless configured?
-2. Default binding `Mod+Ctrl+l` for `lock`?
-3. PAM: ship `/etc/pam.d/ri3-lock` and fall back to `login` when it is
-   missing, or require the file?
-4. Should `[lock] command` allow other lockers (`swaylock`), or always
-   run `ri3-lock`? Proposal: allow them, since the protocol is the same.
+Answered when the RFC was accepted, with its proposals:
+
+1. Idle: lock after 300 s, screens off after 600 s, by default.
+2. `Mod+Ctrl+l` runs `lock` by default.
+3. PAM: the service `ri3-lock` when `/etc/pam.d/ri3-lock` exists (the
+   file is in `crates/ri3-lock/pam.d/`), else `login`.
+4. `[lock] command` may run another locker, such as `swaylock -f`.

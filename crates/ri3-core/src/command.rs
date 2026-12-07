@@ -38,6 +38,8 @@ pub enum Command {
     Ui(UiAction),
     /// Opens or closes the application runner, `ri3-run`.
     Runner,
+    /// Locks the session with the `[lock] command`.
+    Lock,
 }
 
 /// What `ri3-status` does for a [`Command::Ui`]: open a quick panel, or
@@ -97,6 +99,8 @@ pub enum Effect {
     Ui(UiAction),
     /// Start `ri3-run`, or stop it while it runs.
     Runner,
+    /// Lock the session, unless it is locked.
+    Lock,
 }
 
 /// A command that could not be parsed or run.
@@ -249,6 +253,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         name: "runner",
         args: &[],
         description: "Open or close the application runner.",
+    },
+    CommandInfo {
+        name: "lock",
+        args: &[],
+        description: "Lock the session.",
     },
     CommandInfo {
         name: "command-panel",
@@ -459,6 +468,7 @@ impl Command {
             ["mic", "mute", "toggle", rest @ ..] => end(rest, Self::Ui(UiAction::MicMuteToggle)),
             ["mic", ..] => Err("needs mute toggle".into()),
             ["runner", rest @ ..] => end(rest, Self::Runner),
+            ["lock", rest @ ..] => end(rest, Self::Lock),
             ["command-panel", rest @ ..] => end(rest, Self::Ui(UiAction::CommandPanel)),
             [name, ..] => Err(format!("unknown command `{name}`")),
         }
@@ -510,6 +520,7 @@ impl Command {
             Self::Mode(m) => return Ok(vec![Effect::Mode(m.clone())]),
             Self::Ui(a) => return Ok(vec![Effect::Ui(*a)]),
             Self::Runner => return Ok(vec![Effect::Runner]),
+            Self::Lock => return Ok(vec![Effect::Lock]),
         }
         Ok(Vec::new())
     }
@@ -559,6 +570,7 @@ impl fmt::Display for Command {
             Self::Mode(m) => write!(f, "mode {m}"),
             Self::Ui(a) => f.write_str(a.name()),
             Self::Runner => f.write_str("runner"),
+            Self::Lock => f.write_str("lock"),
         }
     }
 }
@@ -637,6 +649,7 @@ mod tests {
             "volume mute toggle",
             "mic mute toggle",
             "runner",
+            "lock",
             "command-panel",
         ] {
             let cmds = parse(text).unwrap();

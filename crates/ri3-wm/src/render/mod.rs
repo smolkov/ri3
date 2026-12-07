@@ -111,6 +111,9 @@ impl Ri3 {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
+        if self.lock.is_locked() {
+            return self.lock_elements(renderer, output);
+        }
         let theme = Theme::default();
         let mut elements = Vec::new();
         let origin = self
@@ -181,6 +184,10 @@ impl Ri3 {
     /// Tells the clients shown on `output` that a frame was drawn, so they
     /// draw their next one.
     pub fn send_frames(&self, output: &Output, layout: &OutputLayout) {
+        if self.lock.is_locked() {
+            self.send_lock_frames(output);
+            return;
+        }
         let time = self.start_time.elapsed();
         let throttle = Some(Duration::ZERO);
         for frame in &layout.frames {

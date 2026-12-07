@@ -30,6 +30,19 @@ const SWITCH_VT: std::ops::RangeInclusive<u32> = 0x1008_FE01..=0x1008_FE0C;
 
 impl Ri3 {
     pub fn handle_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        let user = matches!(
+            event,
+            InputEvent::Keyboard { .. }
+                | InputEvent::PointerMotion { .. }
+                | InputEvent::PointerMotionAbsolute { .. }
+                | InputEvent::PointerButton { .. }
+                | InputEvent::PointerAxis { .. }
+                | InputEvent::TouchDown { .. }
+        );
+        // Input that only wakes the screens goes nowhere else.
+        if user && self.idle_input() {
+            return;
+        }
         match event {
             InputEvent::Keyboard { event } => self.on_key::<I>(&event),
             InputEvent::PointerMotionAbsolute { event } => {
@@ -98,6 +111,10 @@ impl Ri3 {
             return FilterResult::Intercept(KeyAction::SwitchVt(i32::try_from(vt).unwrap_or(1)));
         }
 
+        if self.lock.is_locked() {
+            // Locked: no bindings; the keys go to the lock screen.
+            return FilterResult::Forward;
+        }
         let pressed = modifiers(mods);
         let digit = match code.raw() {
             // XKB keycodes of the number row: 1 is 10, …, 9 is 18, 0 is 19.
@@ -167,6 +184,9 @@ impl Ri3 {
     /// The surface under the pointer: layers above windows, windows,
     /// then layers below.
     fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if self.lock.is_locked() {
+            return self.lock_surface_under(pos);
+        }
         if let Some((s, p, _)) = self.layer_surface_under(pos, &ABOVE_WINDOWS) {
             return Some((s, p));
         }
@@ -184,7 +204,15 @@ impl Ri3 {
     fn on_button<I: InputBackend>(&mut self, event: &I::PointerButtonEvent) {
         let pointer = self.seat.get_pointer().expect("seat has a pointer");
         let state = event.state();
-        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+        if state == ButtonState::Pressed && self.lock.is_locked() {
+            // The keyboard follows the click to that output's lock screen.
+            let pos = pointer.current_location();
+            let name = self.space.output_under(pos).next().map(|o| o.name());
+            if let Some(output) = name.and_then(|n| self.tree.output_by_name(&n)) {
+                self.tree.focus_output(output);
+                self.relayout();
+            }
+        } else if state == ButtonState::Pressed && !pointer.is_grabbed() {
             // Click to focus.
             let pos = pointer.current_location();
             if let Some((_, _, layer)) = self.layer_surface_under(pos, &ABOVE_WINDOWS) {

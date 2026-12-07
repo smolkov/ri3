@@ -4,9 +4,12 @@ mod backend;
 mod bar;
 mod handlers;
 mod headless;
+mod idle;
 mod input;
 mod ipc;
 mod layers;
+mod lock;
+mod logind;
 mod render;
 mod runner;
 mod startup;
@@ -142,12 +145,16 @@ fn run(args: Args) -> Result<(), String> {
     ipc::init(&mut state, &handle)?;
     bar::init(&mut state, &handle)?;
     runner::init(&mut state, &handle)?;
+    idle::init(&handle)?;
     if args.headless {
         headless::init(&mut state, &handle)?;
     } else if args.nested {
+        // The input goes to the session around ri3, so it never looks idle.
+        state.idle.enabled = false;
         winit::init(&mut state, &handle)?;
     } else {
         backend::tty::init(&mut state, &handle)?;
+        logind::init(&handle)?;
     }
     info!(
         "listening on WAYLAND_DISPLAY={}",

@@ -52,6 +52,9 @@ impl CompositorHandler for Ri3 {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        if self.lock_commit(surface) {
+            return;
+        }
         if self.layer_commit(surface) {
             self.backend.request_redraw();
             return;

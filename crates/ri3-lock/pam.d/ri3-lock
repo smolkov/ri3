@@ -1,0 +1,6 @@
+#
+# PAM configuration for ri3-lock, the ri3 lock screen. Install it as
+# /etc/pam.d/ri3-lock. Without it, ri3-lock uses the `login` service.
+#
+
+auth include login

@@ -21,6 +21,7 @@ serde_json.workspace = true
 smithay = { version = "0.7", default-features = false, features = ["backend_winit", "wayland_frontend", "desktop", "renderer_glow", "renderer_multi", "backend_drm", "backend_gbm", "backend_egl", "backend_libinput", "backend_udev", "backend_session_libseat"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 [lints]
 workspace = true

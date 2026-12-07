@@ -101,12 +101,14 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   runner config (`get_runner_config`) and the current mode's key
   bindings with the mode names (`get_bindings`) as JSON.
   The tree's root has `layer_focus`: the namespace of the layer surface
-  with the keyboard. Clients can subscribe to events: window
+  with the keyboard, and `locked`: whether the session is locked.
+  Clients can subscribe to events: window
   opened, closed, focused or retitled; workspace created (`init`),
   gone (`empty`), moved to another output (`move`) or focused; mode
   changed; config reloaded; output plugged in or out (`output`); `[bar]`
   changed on reload (`bar`); a quick panel, command panel or sound
-  command for `ri3-status` (`ui`, with the focused output). The message formats are
+  command for `ri3-status` (`ui`, with the focused output); the session
+  locked or unlocked (`lock`). The message formats are
   documented in
   `ri3-core/src/ipc/mod.rs`.
 - A `ri3msg` command-line tool sends commands and prints replies.

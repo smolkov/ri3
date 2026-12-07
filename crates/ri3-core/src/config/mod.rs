@@ -3,8 +3,8 @@
 //! See `spec/configuration.md`. This module loads the parts RFC 0001
 //! builds: `[keys]`, `[keyboard]`, `[[startup]]` (`command` and
 //! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`,
-//! the `[bar]` of RFC 0002, the `[sound]` of RFC 0003 and the `[runner]`
-//! of RFC 0004.
+//! the `[bar]` of RFC 0002, the `[sound]` of RFC 0003, the `[runner]`
+//! of RFC 0004 and the `[lock]` and `[idle]` of RFC 0006.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -17,8 +17,10 @@ use serde::Deserialize;
 use toml::Spanned;
 
 pub mod bar;
+pub mod lock;
 
 pub use bar::{Bar, Block, Font, Position};
+pub use lock::{Idle, LOCK_PROGRAM, Lock};
 
 /// `[sound]`: settings for the sound commands and the volume block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -96,6 +98,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Mod+Ctrl+Shift+Left", "move container to workspace prev"),
     ("Mod+d", "runner"),
     ("Mod+Shift+p", "command-panel"),
+    ("Mod+Ctrl+l", "lock"),
 ];
 
 /// Top-level sections the spec defines that are not built yet.
@@ -156,6 +159,8 @@ pub struct Config {
     pub bar: Bar,
     pub sound: Sound,
     pub runner: Runner,
+    pub lock: Lock,
+    pub idle: Idle,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -200,6 +205,8 @@ struct RawConfig {
     bar: RawBar,
     sound: RawSound,
     runner: RawRunner,
+    lock: lock::RawLock,
+    idle: lock::RawIdle,
     theme: Option<toml::Value>,
     agent: Option<toml::Value>,
     startup_options: Option<toml::Value>,
@@ -475,6 +482,8 @@ impl Config {
                 terminal: t.get_ref().trim().to_owned(),
             },
         };
+        let lock = raw.lock.build(at)?;
+        let idle = raw.idle.build(at)?;
         let later = [
             raw.output.is_some(),
             raw.input.is_some(),
@@ -497,6 +506,8 @@ impl Config {
             bar,
             sound,
             runner,
+            lock,
+            idle,
             warnings,
         })
     }

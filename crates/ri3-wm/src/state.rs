@@ -10,6 +10,7 @@ use std::time::Instant;
 use ri3_core::command::{self, Command, Effect};
 use ri3_core::config::{Config, ConfigError, DEFAULT_MODE};
 use ri3_core::geometry::Rect;
+use ri3_core::idle::IdleTimer;
 use ri3_core::ipc::{Event, EventKind, SOCKET_ENV};
 use ri3_core::keys::Key;
 use ri3_core::tree::{Tree, WindowId, WindowInfo};
@@ -24,6 +25,7 @@ use smithay::reexports::wayland_server::backend::{ClientData, ClientId, Disconne
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
@@ -101,6 +103,9 @@ pub struct Ri3 {
     pub placements: ri3_core::startup::Placements,
     pub bar: crate::bar::BarProcess,
     pub runner: crate::runner::RunnerProcess,
+    pub lock: crate::lock::SessionLock,
+    pub idle: crate::idle::Idle,
+    pub logind: crate::logind::Logind,
 }
 
 impl Ri3 {
@@ -121,6 +126,11 @@ impl Ri3 {
         let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
         let viewporter_state = ViewporterState::new::<Self>(dh);
+        let lock = crate::lock::SessionLock::new(dh);
+        let idle = crate::idle::Idle::new(
+            IdleTimer::new(config.idle, Instant::now()),
+            IdleInhibitManagerState::new::<Self>(dh),
+        );
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "seat0");
         let k = &config.keyboard;
@@ -167,6 +177,9 @@ impl Ri3 {
             placements: ri3_core::startup::Placements::default(),
             bar: crate::bar::BarProcess::default(),
             runner: crate::runner::RunnerProcess::default(),
+            lock,
+            idle,
+            logind: crate::logind::Logind::default(),
         })
     }
 
@@ -317,12 +330,16 @@ impl Ri3 {
         }
         self.space.refresh();
 
-        let target = self.layer_keyboard_focus().or_else(|| {
-            focus
-                .and_then(|id| self.windows.get(&id))
-                .and_then(|w| w.toplevel())
-                .map(|t| t.wl_surface().clone())
-        });
+        let target = if self.lock.is_locked() {
+            self.lock_keyboard_target()
+        } else {
+            self.layer_keyboard_focus().or_else(|| {
+                focus
+                    .and_then(|id| self.windows.get(&id))
+                    .and_then(|w| w.toplevel())
+                    .map(|t| t.wl_surface().clone())
+            })
+        };
         let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
         if keyboard.current_focus() != target {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
@@ -394,6 +411,7 @@ impl Ri3 {
                 self.emit(&[Event::ui(action, output)]);
             }
             Effect::Runner => self.toggle_runner()?,
+            Effect::Lock => self.lock_session()?,
         }
         Ok(())
     }
@@ -457,6 +475,9 @@ impl Ri3 {
                 i32::try_from(config.keyboard.repeat_rate).unwrap_or(30),
                 i32::try_from(config.keyboard.repeat_delay).unwrap_or(300),
             );
+        }
+        if config.idle != self.config.idle {
+            self.idle.timer.set_config(config.idle, Instant::now());
         }
         self.tree.options.focus_wrap = config.tree.focus_wrap;
         self.tree.options.auto_back_and_forth = config.tree.auto_back_and_forth;

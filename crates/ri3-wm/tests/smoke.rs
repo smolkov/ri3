@@ -2,6 +2,8 @@
 //! checks the state through IPC, with a test client's window and panel.
 
 mod client;
+#[path = "client/locker.rs"]
+mod locker;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -349,4 +351,133 @@ fn runner_launch_starts_an_entry_through_ri3() {
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("no application"));
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
+fn locked(ri3: &Ri3) -> bool {
+    ri3.json(&["-t", "get_tree"])["locked"] == true
+}
+
+#[test]
+fn a_lock_hides_the_session_and_only_its_holder_unlocks() {
+    let ri3 = Ri3::start("lock", "[bar]\nenabled = false\n");
+    let wayland = ri3.runtime.join("wayland-1");
+    client::spawn(&wayland, client::Kind::Window("before"));
+    ri3.wait_for(|| window(&ri3.json(&["-t", "get_tree"]), "before").is_some());
+    assert!(!locked(&ri3));
+
+    let mut events = UnixStream::connect(&ri3.socket).unwrap();
+    events
+        .write_all(b"{\"type\":\"subscribe\",\"events\":[\"lock\"]}\n")
+        .unwrap();
+    events
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut events = BufReader::new(events).lines();
+    assert_eq!(events.next().unwrap().unwrap(), "{\"ok\":true}");
+
+    let holder = locker::spawn(&wayland);
+    ri3.wait_for(|| holder.status().locked);
+    assert!(locked(&ri3));
+    assert_eq!(
+        events.next().unwrap().unwrap(),
+        "{\"event\":\"lock\",\"change\":\"locked\"}"
+    );
+    // Bindings do not run, but IPC commands still do.
+    assert_eq!(ri3.json(&["workspace", "3"]), json!({"ok": true}));
+
+    // A second lock is refused, and its unlock ends its connection.
+    let other = locker::spawn(&wayland);
+    ri3.wait_for(|| other.status().finished);
+    other.unlock();
+    ri3.wait_for(|| other.status().error);
+    assert!(locked(&ri3));
+
+    holder.unlock();
+    ri3.wait_for(|| !locked(&ri3));
+    assert_eq!(
+        events.next().unwrap().unwrap(),
+        "{\"event\":\"lock\",\"change\":\"unlocked\"}"
+    );
+    assert!(!holder.status().error);
+}
+
+#[test]
+fn a_lock_screen_that_dies_leaves_the_session_locked() {
+    let runtime = std::env::temp_dir().join(format!("ri3-smoke-relock-{}", std::process::id()));
+    let log = runtime.with_extension("log");
+    let _ = std::fs::remove_file(&log);
+    let config = format!(
+        "[bar]\nenabled = false\n[lock]\ncommand = \"echo started >> {}\"\n",
+        log.display()
+    );
+    let ri3 = Ri3::start("relock", &config);
+    let wayland = ri3.runtime.join("wayland-1");
+    let starts = || std::fs::read_to_string(&log).map_or(0, |s| s.lines().count());
+
+    let first = locker::spawn(&wayland);
+    ri3.wait_for(|| first.status().locked);
+    first.die();
+    // Still locked; ri3 runs the lock command again.
+    ri3.wait_for(|| starts() >= 1);
+    assert!(locked(&ri3));
+
+    // A new lock screen takes over, and it can unlock.
+    let second = locker::spawn(&wayland);
+    ri3.wait_for(|| second.status().locked);
+    second.unlock();
+    ri3.wait_for(|| !locked(&ri3));
+    let _ = std::fs::remove_file(&log);
+}
+
+#[test]
+fn lock_and_idle_run_the_lock_command() {
+    let runtime = std::env::temp_dir().join(format!("ri3-smoke-idle-{}", std::process::id()));
+    let log = runtime.with_extension("log");
+    let _ = std::fs::remove_file(&log);
+    let config = format!(
+        "[bar]\nenabled = false\n[lock]\ncommand = \"echo started >> {}\"\n",
+        log.display()
+    );
+    let ri3 = Ri3::start("idle", &config);
+    let starts = || std::fs::read_to_string(&log).map_or(0, |s| s.lines().count());
+    assert_eq!(ri3.json(&["lock"]), json!({"ok": true}));
+    ri3.wait_for(|| starts() == 1);
+    // A command that does not lock leaves the session open.
+    assert!(!locked(&ri3));
+
+    ri3.config(&format!("{config}[idle]\nlock = 1\n"));
+    ri3.wait_for(|| starts() >= 2);
+    let _ = std::fs::remove_file(&log);
+}
+
+#[test]
+fn ri3_lock_locks_and_a_crash_keeps_it_locked() {
+    let lock = std::path::Path::new(env!("CARGO_BIN_EXE_ri3")).with_file_name("ri3-lock");
+    if !lock.is_file() {
+        eprintln!("skipped: {} is not built", lock.display());
+        return;
+    }
+    let ri3 = Ri3::start("ri3-lock", "[bar]\nenabled = false\n");
+    assert_eq!(ri3.json(&["lock"]), json!({"ok": true}));
+    ri3.wait_for(|| locked(&ri3));
+    // `lock` again while ri3-lock holds the lock does nothing.
+    assert_eq!(ri3.json(&["lock"]), json!({"ok": true}));
+    let pids = || {
+        Command::new("pgrep")
+            .args(["-f", &lock.display().to_string()])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).lines().count())
+            .unwrap_or(0)
+    };
+    let before = pids();
+    assert!(before >= 1);
+    // Killed: the session stays locked, and ri3 starts it again.
+    let _ = Command::new("pkill")
+        .args(["-KILL", "-f", &lock.display().to_string()])
+        .status();
+    ri3.wait_for(|| pids() >= 1);
+    assert!(locked(&ri3));
+    let _ = Command::new("pkill")
+        .args(["-KILL", "-f", &lock.display().to_string()])
+        .status();
 }

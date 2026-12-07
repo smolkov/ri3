@@ -70,6 +70,8 @@ pub struct TtyData {
     /// GPUs udev listed at startup, opened once the session is active.
     devices: Vec<(DevId, std::path::PathBuf)>,
     render_scheduled: std::cell::Cell<bool>,
+    /// The screens are off after `[idle] screens-off`; nothing is drawn.
+    screens_off: bool,
 }
 
 struct Gpu {
@@ -105,6 +107,29 @@ impl TtyData {
                     t.render_all(state);
                 });
             });
+        }
+    }
+
+    /// Turns every screen off (DPMS) or on again.
+    pub fn set_screens(&mut self, on: bool) {
+        if self.screens_off != on {
+            return;
+        }
+        self.screens_off = !on;
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        for screen in gpu.screens.values_mut() {
+            if on {
+                screen.surface.reset_buffers();
+                screen.pending = false;
+                screen.redraw = true;
+            } else if let Err(e) = screen.surface.with_compositor(|c| c.clear()) {
+                warn!("screen {}: cannot turn it off: {e}", screen.name);
+            }
+        }
+        if on {
+            self.schedule_render();
         }
     }
 
@@ -179,6 +204,7 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
         failure: None,
         devices: Vec::new(),
         render_scheduled: std::cell::Cell::new(false),
+        screens_off: false,
     }));
 
     handle
@@ -537,7 +563,7 @@ impl TtyData {
         let Some(screen) = gpu.screens.get_mut(&crtc) else {
             return;
         };
-        if !self.active || screen.pending {
+        if !self.active || screen.pending || self.screens_off {
             screen.redraw = true;
             return;
         }

@@ -293,3 +293,19 @@ fn runner_config_has_the_terminal_and_the_bar_font() {
     let back: RunnerConfig = serde_json::from_value(reply).unwrap();
     assert_eq!(back, RunnerConfig::default());
 }
+
+#[test]
+fn locked_in_the_tree_and_the_lock_event() {
+    let (mut c, mut s) = (Connection::default(), state());
+    let tree = ask(&mut c, &mut s, r#"{"type":"get_tree"}"#);
+    assert_eq!(tree["locked"], json!(false));
+    ask(&mut c, &mut s, r#"{"type":"subscribe","events":["lock"]}"#);
+    assert_eq!(
+        c.event_line(&Event::lock(true)).as_deref(),
+        Some("{\"event\":\"lock\",\"change\":\"locked\"}\n")
+    );
+    assert_eq!(
+        c.event_line(&Event::lock(false)).as_deref(),
+        Some("{\"event\":\"lock\",\"change\":\"unlocked\"}\n")
+    );
+}

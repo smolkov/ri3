@@ -37,6 +37,13 @@ impl Backend {
         }
     }
 
+    /// Turns the screens off (DPMS) or on again; only from a TTY.
+    pub fn set_screens(&mut self, on: bool) {
+        if let Self::Tty(t) = self {
+            t.set_screens(on);
+        }
+    }
+
     /// Switches to virtual terminal `vt`; only from a TTY.
     pub fn change_vt(&mut self, vt: i32) {
         if let Self::Tty(t) = self

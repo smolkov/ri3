@@ -456,3 +456,41 @@ fn runner_terminal_and_mod_d() {
     );
     assert!(err("[runner]\nfont = \"x\"\n").starts_with("line 2:"));
 }
+
+#[test]
+fn lock_and_idle_sections() {
+    use std::time::Duration;
+    let c = Config::default();
+    assert_eq!(c.lock.command, "ri3-lock");
+    assert!(c.lock.before_sleep);
+    assert_eq!(c.idle.lock, Some(Duration::from_secs(300)));
+    assert_eq!(c.idle.screens_off, Some(Duration::from_secs(600)));
+    assert!(
+        c.bindings(DEFAULT_MODE)
+            .iter()
+            .any(|b| b.combo.to_string() == "Super+Ctrl+l" && b.text == "lock")
+    );
+    let c = Config::parse(
+        "[lock]\ncommand = \"swaylock -f\"\nbefore-sleep = false\n\
+         [idle]\nlock = 0\nscreens-off = 120\n",
+    )
+    .unwrap();
+    assert_eq!(c.lock.command, "swaylock -f");
+    assert!(!c.lock.before_sleep);
+    assert_eq!(c.idle.lock, None);
+    assert_eq!(c.idle.screens_off, Some(Duration::from_secs(120)));
+    assert!(c.warnings.is_empty());
+    assert_eq!(
+        err("[lock]\ncommand = \"\"\n"),
+        "line 2: lock command must not be empty; use a locker such as \"ri3-lock\""
+    );
+    assert_eq!(
+        err("[idle]\n\nlock = -1\n"),
+        "line 3: idle lock must be from 0 to 86400 seconds, got -1"
+    );
+    assert_eq!(
+        err("[idle]\nscreens-off = 90000\n"),
+        "line 2: idle screens-off must be from 0 to 86400 seconds, got 90000"
+    );
+    assert!(err("[idle]\ndim = 3\n").starts_with("line 2:"));
+}

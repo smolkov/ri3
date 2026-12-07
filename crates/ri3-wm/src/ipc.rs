@@ -193,6 +193,10 @@ impl Handler for Ri3 {
     fn layer_focus(&self) -> Option<String> {
         self.keyboard_layer_namespace()
     }
+
+    fn locked(&self) -> bool {
+        self.lock.is_locked()
+    }
 }
 
 impl IpcServer {

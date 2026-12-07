@@ -6,6 +6,7 @@
 pub mod command;
 pub mod config;
 pub mod geometry;
+pub mod idle;
 pub mod ipc;
 pub mod keys;
 pub mod restart;

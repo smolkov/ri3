@@ -33,10 +33,13 @@
 //! {"event":"ui","action":"sound-panel","output":"DP-1"}
 //!     a quick panel or sound command for `ri3-status` (see
 //!     `command::UiAction`); `output` is the focused one
+//! {"event":"lock","change":"locked"}
+//!     change: locked, unlocked
 //! ```
 //!
 //! The root of `get_tree` also has `layer_focus`: the namespace of the
-//! layer surface that has the keyboard, or null.
+//! layer surface that has the keyboard, or null; and `locked`: whether the
+//! session is locked.
 //!
 //! This module has no sockets: [`Connection`] turns bytes in into lines
 //! out, so the compositor and the tests share it.
@@ -96,10 +99,11 @@ pub enum EventKind {
     Output,
     Bar,
     Ui,
+    Lock,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Window,
         Self::Workspace,
         Self::Mode,
@@ -107,6 +111,7 @@ impl EventKind {
         Self::Output,
         Self::Bar,
         Self::Ui,
+        Self::Lock,
     ];
 }
 
@@ -208,6 +213,10 @@ pub enum Event {
         action: &'static str,
         output: String,
     },
+    /// `change` is `locked` or `unlocked`.
+    Lock {
+        change: &'static str,
+    },
 }
 
 impl Event {
@@ -220,6 +229,13 @@ impl Event {
             Self::Output { .. } => EventKind::Output,
             Self::Bar => EventKind::Bar,
             Self::Ui { .. } => EventKind::Ui,
+            Self::Lock { .. } => EventKind::Lock,
+        }
+    }
+
+    pub const fn lock(locked: bool) -> Self {
+        Self::Lock {
+            change: if locked { "locked" } else { "unlocked" },
         }
     }
 
@@ -255,6 +271,10 @@ pub trait Handler {
     /// The namespace of the layer surface that has the keyboard.
     fn layer_focus(&self) -> Option<String> {
         None
+    }
+    /// Whether the session is locked.
+    fn locked(&self) -> bool {
+        false
     }
 }
 
@@ -308,6 +328,7 @@ impl Connection {
             Request::GetTree => {
                 let mut tree = tree_json(handler.tree());
                 tree["layer_focus"] = json!(handler.layer_focus());
+                tree["locked"] = json!(handler.locked());
                 tree
             }
             Request::GetWorkspaces => workspaces_json(handler.tree()),
