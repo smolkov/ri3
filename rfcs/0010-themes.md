@@ -12,8 +12,9 @@
 Build what [Theme](../spec/theme.md) describes. Every part of `ri3` draws in
 `ri3-dark` today, and `[theme]` is ignored with a warning. This RFC covers:
 
-- `[theme]` in the config, and the built-in `ri3-dark` and `ri3-light`
-  themes.
+- `[theme]` in the config, and twelve built-in themes: `ri3-dark` and
+  `ri3-light`, and ten well-known editor colour schemes from Nord to
+  Solarized.
 - Theme files in `themes/`.
 - Applying a theme live to the compositor and every UI.
 - The `theme` commands.
@@ -56,13 +57,13 @@ Out, left for later:
 
 ```toml
 [theme]
-name  = "nord"             # themes/nord.toml
-light = "ri3-light"        # what `theme toggle` switches between
+name  = "nord"             # built in; or a file in themes/
+light = "flexoki-light"    # what `theme toggle` switches between
 dark  = "nord"
 font  = "Inter 10"         # every UI; `[bar] font` still wins for the bar
 
 [theme.palette]
-accent = "#88c0d0"         # one colour changed on top of nord
+accent = "#81a1c1"         # one colour changed on top of nord
 
 [theme.windows]
 border-width = 3
@@ -77,9 +78,18 @@ border-width = 3
   `*`:
 
   ```
-  * nord
     ri3-dark
     ri3-light
+    atom-one-dark
+    flexoki-dark
+    flexoki-light
+    material-oceanic
+    monokai
+  * nord
+    nightfox
+    one-light
+    solarized-dark
+    tokyo-night
     broken (line 3: `acent` is not a palette role)
   ```
 
@@ -87,6 +97,39 @@ border-width = 3
   Colours section edits the palette with a live preview.
 
 ## Reference-level explanation
+
+**Built-in themes.** The list starts with `ri3-dark` (the default) and
+`ri3-light`, then the others sorted by name. Theme files come after.
+The colours of the source schemes are kept wherever they can be. Where
+a source has no muted text colour that meets 4.5:1 (its comment colour
+is usually darker), a lighter tone of its grey takes that role.
+
+| Name | background | surface | text | text-muted | accent | urgent | warning | success |
+|------|------------|---------|------|------------|--------|--------|---------|---------|
+| `ri3-dark` | `#1c1f24` | `#2a2e35` | `#d8dee9` | `#8a919c` | `#5e9ee6` | `#e06c75` | `#e5c07b` | `#98c379` |
+| `ri3-light` | `#f5f6f8` | `#e6e8ec` | `#24292f` | `#57606a` | `#0969da` | `#cf222e` | `#9a6700` | `#1a7f37` |
+| `atom-one-dark` | `#282c34` | `#323842` | `#abb2bf` | `#9198a3` | `#61afef` | `#e06c75` | `#e5c07b` | `#98c379` |
+| `flexoki-dark` | `#100f0f` | `#1c1b1a` | `#cecdc3` | `#878580` | `#4385be` | `#d14d41` | `#d0a215` | `#879a39` |
+| `flexoki-light` | `#fffcf0` | `#f2f0e5` | `#100f0f` | `#6f6e69` | `#205ea6` | `#af3029` | `#ad8301` | `#66800b` |
+| `material-oceanic` | `#263238` | `#2e3c43` | `#b0bec5` | `#8fa1aa` | `#80cbc4` | `#f07178` | `#ffcb6b` | `#c3e88d` |
+| `monokai` | `#272822` | `#3e3d32` | `#f8f8f2` | `#a59f85` | `#66d9ef` | `#f92672` | `#e6db74` | `#a6e22e` |
+| `nightfox` | `#192330` | `#29394f` | `#cdcecf` | `#aeafb0` | `#719cd6` | `#c94f6d` | `#dbc074` | `#81b29a` |
+| `nord` | `#2e3440` | `#3b4252` | `#eceff4` | `#a3abba` | `#88c0d0` | `#bf616a` | `#ebcb8b` | `#a3be8c` |
+| `one-light` | `#fafafa` | `#ebebec` | `#383a42` | `#62656f` | `#4078f2` | `#e45649` | `#c18401` | `#50a14f` |
+| `solarized-dark` | `#002b36` | `#073642` | `#93a1a1` | `#839496` | `#268bd2` | `#dc322f` | `#b58900` | `#859900` |
+| `tokyo-night` | `#1a1b26` | `#24283b` | `#c0caf5` | `#8189b4` | `#7aa2f7` | `#f7768e` | `#e0af68` | `#9ece6a` |
+
+- `flexoki-light`, `one-light` and `ri3-light` are light, and the rest
+  are dark (see *Resolution*).
+- Each built-in theme is a TOML file in `ri3-core`, included with
+  `include_str!` and parsed by the same code as theme files. A test
+  checks that each one loads.
+- The defaults of `[theme] light` and `dark` stay `ri3-light` and
+  `ri3-dark`.
+- **Credits:** the schemes are MIT-licensed, apart from Monokai, a
+  colour scheme with no licence file whose colours are widely reused.
+  `readme.md` names each source and its author. The names are those of
+  the schemes, so users find them.
 
 **Values.** A colour is written `#rrggbb` or `#rrggbbaa`, or as one of
 the eight role names of [Theme](../spec/theme.md#theme), written in
@@ -239,8 +282,8 @@ None new. `toml_edit` moves from `ri3-settings` into `ri3-core`.
   - Light or dark from luminance.
   - The theme list, with broken and shadowed files.
   - `next`, `prev` and `toggle`.
-  - Both built-in themes meet 4.5:1 for `text` on `background` and
-    `surface`.
+  - Every built-in theme loads, and meets 4.5:1 for `text` on
+    `background` and `surface`, and for `text-muted` on `background`.
 - **IPC tests:** `get_theme` and `get_themes`, and the `theme` event
   after `theme <name>` and after `reload`.
 - **Smoke test** against a headless `ri3`:
@@ -254,10 +297,10 @@ None new. `toml_edit` moves from `ri3-settings` into `ri3-core`.
 
 1. **Theme model and config**
    - Status: todo
-   - Files: `ri3-core` `theme.rs`, `config/theme.rs` (new),
-     `config/mod.rs`
+   - Files: `ri3-core` `theme.rs`, `themes/*.toml` (new),
+     `config/theme.rs` (new), `config/mod.rs`, `readme.md` (credits)
    - Result: `[theme]` loads and is checked. Theme files and the list
-     work. `ri3-light` exists. Nothing draws with it yet.
+     work. The twelve built-in themes exist. Nothing draws with them yet.
    - Tests: unit tests above.
 2. **Apply everywhere**
    - Status: todo
