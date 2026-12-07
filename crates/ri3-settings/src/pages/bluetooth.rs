@@ -143,7 +143,7 @@ pub enum Message {
     AliasDone,
     Visible(bool),
     /// Connects or disconnects a paired device.
-    Row(String),
+    Connection(String),
     Expand(String),
     Trust(String, bool),
     Block(String, bool),
@@ -319,7 +319,7 @@ impl Bluetooth {
                 self.visible = on.then(Instant::now);
                 Out::bt(Request::Discoverable(on))
             }
-            Message::Row(path) => match state.device(&path) {
+            Message::Connection(path) => match state.device(&path) {
                 _ if state.busy(&path).is_some() => Out::default(),
                 Some(d) if d.connected => Out::bt(Request::Disconnect(path)),
                 Some(_) => Out::bt(Request::Connect(path)),
@@ -660,7 +660,7 @@ impl Bluetooth {
         for d in paired {
             col = col.push(self.device_row(d, state));
             if self.expanded.as_deref() == Some(d.path.as_str()) {
-                col = col.push(self.details(d));
+                col = col.push(self.details(d, state));
             }
         }
         col.into()
@@ -678,43 +678,36 @@ impl Bluetooth {
         };
         let failed = state.failure(&d.path).is_some() && state.busy(&d.path).is_none();
         let battery = d.battery.map(|b| format!("🔋 {b} %")).unwrap_or_default();
-        row![
-            button(
-                row![
-                    text(d.kind.icon()).size(LABEL).width(28),
-                    text(d.name.clone()).size(LABEL).width(Length::Fill),
-                    text(battery).size(NOTE).width(70),
-                    text(status)
-                        .size(NOTE)
-                        .style(if failed {
-                            text::danger
-                        } else {
-                            text::secondary
-                        })
-                        .width(Length::Shrink),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .style(button::text)
-            .width(Length::Fill)
-            .on_press(Message::Row(d.path.clone())),
-            button(
+        button(
+            row![
+                text(d.kind.icon()).size(LABEL).width(28),
+                text(d.name.clone()).size(LABEL).width(Length::Fill),
+                text(battery).size(NOTE).width(70),
+                text(status)
+                    .size(NOTE)
+                    .style(if failed {
+                        text::danger
+                    } else {
+                        text::secondary
+                    })
+                    .width(Length::Shrink),
                 text(if self.expanded.as_deref() == Some(d.path.as_str()) {
                     "▴"
                 } else {
                     "▾"
                 })
-                .size(LABEL)
-            )
-            .style(button::text)
-            .on_press(Message::Expand(d.path.clone())),
-        ]
-        .align_y(Alignment::Center)
+                .size(LABEL),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .style(button::text)
+        .width(Length::Fill)
+        .on_press(Message::Expand(d.path.clone()))
         .into()
     }
 
-    fn details<'a>(&'a self, d: &'a Device) -> Element<'a, Message> {
+    fn details<'a>(&'a self, d: &'a Device, state: &'a State) -> Element<'a, Message> {
         let offers = profiles(&d.uuids);
         let mut col = column![
             text(format!("{} · {}", d.kind, d.address))
@@ -760,7 +753,17 @@ impl Bluetooth {
             ]
             .spacing(24),
         );
-        let mut buttons = row![].spacing(8);
+        let busy = state.busy(&d.path);
+        let connection = match busy {
+            Some(b) => b.to_string(),
+            None if d.connected => "Disconnect".to_owned(),
+            None => "Connect".to_owned(),
+        };
+        let mut buttons = row![
+            button(text(connection).size(NOTE))
+                .on_press_maybe(busy.is_none().then(|| Message::Connection(d.path.clone())))
+        ]
+        .spacing(8);
         if d.kind.is_audio() {
             buttons = buttons.push(
                 button(text("Sound settings").size(NOTE))
@@ -1267,6 +1270,33 @@ mod tests {
         );
         assert_eq!(b.left(), vec![Request::Discoverable(false)]);
         assert!(b.left().is_empty());
+    }
+
+    #[test]
+    fn a_click_opens_the_row_and_the_button_connects() {
+        let mut s = state(vec![dev("a", -60, true)]);
+        let snd = sound::State::default();
+        let mut b = Bluetooth::default();
+        assert!(
+            b.update(Message::Expand("a".into()), &s, &snd)
+                .bluetooth
+                .is_empty()
+        );
+        assert_eq!(b.expanded.as_deref(), Some("a"));
+        assert_eq!(
+            b.update(Message::Connection("a".into()), &s, &snd)
+                .bluetooth,
+            vec![Request::Connect("a".into())]
+        );
+        s.devices[0].connected = true;
+        assert_eq!(
+            b.update(Message::Connection("a".into()), &s, &snd)
+                .bluetooth,
+            vec![Request::Disconnect("a".into())]
+        );
+        // A second click closes it.
+        b.update(Message::Expand("a".into()), &s, &snd);
+        assert_eq!(b.expanded, None);
     }
 
     #[test]

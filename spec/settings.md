@@ -494,10 +494,14 @@ marked **(proposal)**.
     Each row shows the type icon (headphones, keyboard, mouse, phone,
     …), the name, *Connected* or *Not connected*, and the battery level
     when the device reports it.
-    - Clicking a row connects or disconnects it; a spinner shows while
-      it works, and a failure shows the reason in the row.
-    - The row opens to show: the address, the type, the profiles it
+    - Clicking a row opens it, and clicking it again closes it; an
+      arrow at its end shows which. While a device connects or
+      disconnects the row says so, and a failure shows the reason in
+      the row.
+    - The open row shows: the address, the type, the profiles it
       offers (audio, input, file transfer, network), and:
+      - *Connect* or *Disconnect*; while it works the button shows
+        *Connecting…* or *Disconnecting…* and can't be pressed.
       - *Rename*: a name of the user's own, kept by BlueZ.
       - *Trusted*: connects without asking.
       - *Blocked*: refuses every connection from it.
