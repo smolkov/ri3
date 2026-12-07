@@ -511,7 +511,7 @@ impl Bar {
                 // when a quick panel takes its place, does not count.
                 let ours = self.panel.as_ref().is_some_and(|p| p.id == id)
                     || self.surfaces.values().any(|&s| s == id);
-                if self.panel.is_none() || !ours {
+                if self.panel.is_none() || !ours || self.panel_has_keyboard() {
                     return Task::none();
                 }
                 let change = self.panels.focus_lost(self.panel_busy());
@@ -625,6 +625,29 @@ impl Bar {
                     c.error = Some(e);
                 }
                 Task::none()
+            }
+        }
+    }
+
+    /// Whether ri3 says the open panel has the keyboard. layershellev
+    /// reports a keyboard leave for the surface it created last, not for
+    /// the one that lost the keyboard: when the command panel gives way
+    /// to a quick panel, the leave of the command panel arrives as one of
+    /// the new panel. So a leave is checked with ri3 before it closes.
+    fn panel_has_keyboard(&mut self) -> bool {
+        let Some(p) = &self.panel else {
+            return false;
+        };
+        let namespace = if p.commands {
+            "ri3-commands"
+        } else {
+            "ri3-panel"
+        };
+        match self.client.request(&Request::GetTree) {
+            Ok(tree) => tree["layer_focus"] == namespace,
+            Err(e) => {
+                warn!("cannot ask who has the keyboard: {e}");
+                false
             }
         }
     }
