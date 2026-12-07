@@ -3,18 +3,20 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
-- Opened from the bar's Bluetooth block, from the settings window, or
-  by command.
+- It is the Bluetooth page of the [settings window](settings.md),
+  opened by `settings bluetooth` or from the bar's Bluetooth block.
+  That page lists everything it shows.
 - Turns Bluetooth on and off, and sets whether this computer is
   visible to other devices and under which name.
 - **Paired devices:** name, type icon (headphones, keyboard, mouse,
   phone, …), connected or not, and battery level when reported. Each
   can be connected, disconnected, renamed, marked as trusted (connects
   without asking), or removed.
-- **Pairing:** a *Scan* button lists nearby devices, newest and
-  strongest first; unnamed devices are hidden unless asked for.
-  Selecting one pairs it. If the device needs a PIN or a confirmation
-  code, the UI shows it or asks for it.
+- **Pairing:** *Add device…* walks through putting the device in
+  pairing mode, choosing it from a scan, pairing with or without a
+  code, and setting it up by kind: a headset or speaker becomes the
+  sound device, a keyboard gets a test field. The steps are on the
+  Bluetooth page of the [settings window](settings.md).
 - Requests from other devices to pair or connect appear as a prompt
   that the user accepts or rejects.
 - Shows why pairing or connecting failed, such as a wrong PIN, the
@@ -26,7 +28,6 @@ marked **(proposal)**.
   Bluetooth adapter.
 - Commands: `bluetooth on`, `bluetooth off`, `bluetooth toggle`,
   `bluetooth connect <device>`, `bluetooth disconnect <device>`.
-- Built with iced as a normal window. See [UI toolkit](architecture.md#ui-toolkit).
 - Calls run off the UI loop, so a slow scan or pairing never freezes
   the window.
 - **(proposal)** Talks to BlueZ over D-Bus.

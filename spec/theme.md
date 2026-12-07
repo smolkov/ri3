@@ -52,6 +52,10 @@ the name of a palette role, as in `focused-border = "accent"`.
 `[theme.lock]` can set any of their colours directly, for users who
 want a part to differ from the palette.
 
+**Background (proposal).** The desktop background (a colour, by
+default the palette's `background`, or an image) is set in `[background]`
+and on the [Appearance page](settings.md) of the settings window.
+
 **Built-in themes.** `ri3-dark` (the default) and `ri3-light`. Both
 meet WCAG AA contrast (4.5:1) for text on its background.
 

@@ -3,8 +3,10 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
-- Opened from the [quick panel](#quick-panel), from the settings
-  window, or by command.
+- It is the Sound page of the [settings window](settings.md), opened by
+  `settings sound` or from the [quick panel](#quick-panel). That page
+  lists everything it shows; this file holds the parts the quick panel
+  and the bar share with it.
 - Lists output devices (speakers, headphones, HDMI) and input devices
   (microphones), each with its volume and mute state.
 - Sets the volume of each device and mutes or unmutes it. Picks the
@@ -23,8 +25,7 @@ marked **(proposal)**.
 - Commands for key bindings: `volume up`, `volume down`,
   `volume mute toggle`, `mic mute toggle`. The step size is set in the
   config.
-- Built with iced as a normal window; volume sliders use `iced_audio`
-  widgets. `iced_audio` has no level meter, so the meter is a small
+- Volume and balance sliders use `iced_audio` widgets. `iced_audio` has no level meter, so the meter is a small
   widget in the shared UI crate. See [UI toolkit](architecture.md#ui-toolkit).
 - Audio calls run off the UI loop, so a slow audio server never freezes
   the window.
@@ -34,7 +35,7 @@ marked **(proposal)**.
 
 Built so far ([RFC 0003](../rfcs/0003-quick-panels.md)): the volume
 block, the sound commands and the quick panel without the Bluetooth row
-and *All settings…*. The Sound window comes later.
+and *All settings…*. The Sound page comes later.
 
 ```toml
 [sound]
@@ -53,7 +54,7 @@ step = 5                    # percent per `volume up` / `volume down`
 ## Quick panel
 
 A small popup for the sound settings people change most often, without
-opening the full Sound window.
+opening the Sound page of the settings window.
 
 ```
 ┌──────────────────────────────┐
@@ -95,7 +96,8 @@ opening the full Sound window.
 - **Bluetooth:** when a Bluetooth audio device is connected, a row
   shows its name, battery level, and a toggle between *HQ* (high
   quality) and *Headset* mode, as in [Bluetooth audio](#bluetooth-audio).
-- *All settings…* opens the full Sound window and closes the popup.
+- *All settings…* opens the Sound page of the settings window and
+  closes the popup.
 - **Live updates:** changes made elsewhere, such as a media key,
   plugging in headphones, or another program, show in the panel at
   once.
@@ -121,7 +123,7 @@ opening the full Sound window.
   a restart" with *Try again*; if the command fails, "Restart failed"
   and its reason. The sound backend keeps trying to connect every 2
   seconds, so it finds a server started later. *All settings…* comes
-  with the Sound window.
+  with the Sound page.
 - **No default device in the list:** when the default input is not a
   microphone (such as an output's monitor, which the list leaves out),
   the input shows "▾ Choose a microphone" to pick one; the same for
@@ -129,7 +131,7 @@ opening the full Sound window.
 - **Build:** iced and `iced_layershell`, as a layer-shell popup on the
   overlay layer, sized to its content (320 px wide); see
   [Quick panels](status-bar.md#quick-panels). The sliders are
-  `iced_audio` widgets, the same as in the Sound window. It uses the
+  `iced_audio` widgets, the same as on the Sound page. It uses the
   same audio backend, calls run off the UI loop, and it follows the
   [theme](theme.md).
 

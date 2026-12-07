@@ -221,6 +221,7 @@ left-handed = false
   TTY: nested, the session around `ri3` owns the devices.
 - Keyboard `layout`, `variant` and `options` per device are not built
   yet; they are accepted and ignored with a warning.
+- The [Settings UI](settings.md) Input page writes these same tables.
 - **IPC:** `get_inputs` lists the devices:
   `[{"name": "SynPS/2 Synaptics TouchPad", "type": "touchpad",
   "settings": {"tap": true, …}}]`, with the settings in effect.

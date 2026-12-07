@@ -3,23 +3,117 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
-- A window for options people change often: displays, keyboard layout,
-  appearance, idle and lock times.
+- A window for options people change often: displays, keyboards,
+  mice and touchpads, theme and background, power, idle and lock
+  times.
+- **Pages:** Appearance, Display, Keys, Input, Power, Network, Wi-Fi,
+  Bluetooth, Sound, and **(later)** Agent. A list on the left of the window
+  switches between them.
 - Opened by the `settings` command, from the command panel or a key
   binding. `settings <page>` opens it on one page, such as
   `settings display` or `settings network`. If the window is already
   open, it is focused and switches to that page.
-- **Appearance page:**
-  - Picks a theme from the built-in themes and the files in `themes/`,
-    each shown as a small preview of a window, the bar and a panel.
-    A button opens the [theme panel](panels.md#theme-panel) for a quick switch.
-  - Edits the eight palette colours with a colour picker or a hex
-    field. A live preview shows borders, the bar and a panel in the new
-    colours; *Apply* applies them everywhere.
-  - Sets border width, whether title bars are shown, and the font.
-  - Warns when text and its background fall below 4.5:1 contrast.
-  - *Save as theme* writes the colours to
-    `themes/<name>.toml`. See [Theme](theme.md).
+- **Appearance page:** the theme, its colours, and the desktop
+  background. `settings appearance` opens it.
+  - **Theme:**
+    - A grid of every theme: the built-in ones, then the files in
+      `themes/`, sorted by name. Each is shown as a small preview of a
+      window, the bar and a panel, with its name. The current theme is
+      marked; a theme file that fails to load is shown with its error
+      and cannot be picked.
+    - Clicking a theme applies it everywhere at once and writes
+      `[theme] name`, as `theme <name> save` does.
+    - **Light and dark:** two drop-downs pick the themes `theme toggle`
+      switches between (`[theme] light` and `[theme] dark`), with a
+      button that toggles now. **(proposal)** A choice *Switch
+      automatically*: *Never* (default), *At set times* (two times of
+      day, `[theme] light-at` and `dark-at`), or *Sunset and sunrise*
+      for a location typed in as latitude and longitude, so nothing is
+      looked up over the network (`[theme] location`).
+    - **Manage themes:** *Duplicate* copies the selected theme to a new
+      file in `themes/` to edit it; *Rename* and *Delete* work on theme
+      files only, never on built-in themes. Deleting the current theme
+      asks first and switches to the default. *Import* copies a
+      `.toml` theme file chosen in a file dialog into `themes/`, after
+      checking that it loads. *Open folder* opens `themes/` in the file
+      manager.
+    - A button opens the [theme panel](panels.md#theme-panel) for a
+      quick switch.
+  - **Colours:**
+    - Edits the eight palette colours with a colour picker or a hex
+      field. A live preview shows borders, title bars, the bar, a
+      panel and the lock screen in the new colours; *Apply* applies
+      them everywhere, *Revert* goes back to the theme's colours.
+    - Edited colours are written to `[theme.palette]` in the config,
+      which wins over the theme file, as [Theme](theme.md) says. A
+      changed colour is marked, with *Reset* to take the theme's.
+    - **Overrides:** a collapsed section for `[theme.windows]`,
+      `[theme.bar]`, `[theme.panels]` and `[theme.lock]`. Each value is
+      a palette role picked from a list, or its own colour.
+    - Warns when text and its background fall below 4.5:1 contrast,
+      naming the pair and the part where it is used.
+    - *Save as theme* writes the colours to `themes/<name>.toml`, makes
+      it the current theme, and removes the edited colours from the
+      config.
+  - **Windows and text:** border width, whether title bars are shown,
+    and the font, picked from the installed fonts with a size.
+  - **Background (proposal):** what the desktop shows where no window
+    covers it, on every display.
+    - **Kind:** *Colour* or *Image*.
+    - **Colour:** a colour picker, or a palette role so it follows the
+      theme. The default is the theme's `background`.
+    - **Image:** picked in a file dialog, or from a grid of the images
+      in `$XDG_CONFIG_HOME/ri3/backgrounds/` and
+      `/usr/share/backgrounds/`. PNG, JPEG and WebP. *Add* copies an
+      image into `backgrounds/` so the config does not point into a
+      folder that may go away.
+    - **Fit:** *Fill* (cover the display, cropping the edges; default),
+      *Fit* (whole image, the rest in the colour), *Center* (unscaled),
+      *Tile*, or *Stretch*. Each choice shows a small picture.
+    - **Per display:** a switch *Same on every display*. When off, the
+      displays are shown as boxes in their layout, as on the Display
+      page; clicking one picks its own image, fit and colour,
+      written to `[background."<match>"]` with the same matching and
+      merging as `[output]`.
+    - **(later)** *Slideshow*: a folder and an interval, changing the
+      image in order or at random.
+    - **Lock screen:** a switch *Use the background on the lock screen*,
+      blurred or dimmed as picked (`[lock] background`). Off keeps
+      the theme's `background` colour.
+    - A missing or unreadable image falls back to the colour, with a
+      warning in the log and on this page.
+    - Drawn by `ri3` itself under every window, so no other program is
+      needed. The image is decoded and scaled off the main loop, once
+      per display size, and kept until it or the size changes. With
+      `[background] kind = "none"` `ri3` draws nothing, for users who
+      run their own background program (such as `swaybg`) as a
+      layer-shell client.
+  - Config written by this page:
+
+    ```toml
+    [theme]
+    name     = "ri3-dark"
+    light    = "ri3-light"
+    dark     = "ri3-dark"
+    light-at = "07:00"          # (proposal)
+    dark-at  = "19:00"          # (proposal)
+
+    [background]                # (proposal)
+    kind  = "image"             # colour, image, none
+    image = "~/.config/ri3/backgrounds/hills.jpg"
+    fit   = "fill"              # fill, fit, center, tile, stretch
+    colour = "background"       # a palette role or a hex colour
+
+    [background."eDP-1"]        # (proposal) one display, matched as [output]
+    image = "~/.config/ri3/backgrounds/sea.jpg"
+
+    [lock]
+    background = "blur"         # (proposal) none, plain, blur, dim
+    ```
+
+    See [Theme](theme.md). The keys marked **(proposal)** move into
+    [Theme](theme.md) and [Configuration](configuration.md) when they
+    are agreed and built.
 - **Display page:**
   - Shows all connected displays as boxes in their real layout and
     size, each labelled with its name and resolution.
@@ -89,32 +183,203 @@ marked **(proposal)**.
     open a terminal, the command panel, or exit.
   - **Cheat sheet:** *Show all keys* opens a printable overview of
     every binding, grouped as above.
-- **Keyboard page:**
-  - **Layouts:** a list of keyboard layouts with their variants, added
-    from a searchable list of XKB layouts and ordered by dragging. The
-    first is the default. A preview shows the selected layout's keys.
-  - **Switching layouts:** picks the key combination for `layout next`
-    from common choices (`Alt+Shift`, both `Shift` keys, `Caps Lock`) or
-    records one. A choice that clashes with a binding on the Keys page
-    shows that binding.
-  - **Options:** common XKB options as switches, such as *Caps Lock as
-    Escape*, *Caps Lock as Ctrl* and *Compose key*. Other options can be
-    typed in.
-  - **Repeat:** sliders for repeat delay and rate, with a test field to
-    try them.
-  - **Num Lock** on at start, as a switch.
-  - **Per device:** when more than one keyboard is connected, a
-    drop-down picks one, and its own layout and options can be set.
-- Both pages write the `[keys]` and `[keyboard]` sections. See
+- The Keys page writes the `[keys]` section. See
   [Keys](configuration.md#keys). A change applies as soon as it is
   made, with no `reload` needed.
+- **Input page:** keyboards, mice, touchpads and touch screens on one
+  page. `settings input` opens it; `settings keyboard`,
+  `settings mouse` and `settings touchpad` open it with that kind
+  selected.
+  - **Selecting a device:** a list on the left, grouped as
+    *Keyboards*, *Mice*, *Touchpads* and *Touch screens*. Each group
+    starts with an *All …* entry, then one row per connected device
+    with its name as libinput gives it. Groups with no device are
+    hidden. The controls on the right apply to the selected entry.
+    - *All keyboards* writes `[keyboard]`; *All mice*, *All touchpads*
+      and *All touch screens* write `[input."type:pointer"]`,
+      `[input."type:touchpad"]` and `[input."type:touch"]`.
+    - A device row writes `[input."<device name>"]`, so its settings
+      follow the device across ports and plugs.
+    - **Find a device:** pressing a key, moving a pointer or touching a
+      touchpad highlights the row of the device that sent it, so two
+      mice with similar names can be told apart.
+    - Devices that have a table in the config but are not connected are
+      listed dimmed under *Not connected*, and their table can be
+      removed.
+  - **Inherited values:** on a device row, a control that the device
+    does not set shows the value it gets from its *All …* entry or from
+    `[input."*"]`, marked *inherited*. Changing it sets the value for
+    this device only; *Reset* next to it removes the key so it is
+    inherited again. The same merge order as in
+    [Input devices](configuration.md#input-devices).
+  - **Supported controls only:** a control the selected device does not
+    support is hidden, such as tap on a mouse or natural scroll on a
+    mouse without a wheel. An *All …* entry shows every control of its
+    kind. **(proposal)** `get_inputs` gains `supported`, the list of
+    keys the device supports, so the window does not have to guess.
+  - **Enabled:** a switch for every device and *All …* entry. Turning
+    off the last enabled keyboard, or the last enabled mouse or touchpad,
+    asks "Keep these settings?" and reverts after 15 seconds without an
+    answer, as on the Display page.
+  - **Keyboard:**
+    - **Layouts:** a list of keyboard layouts with their variants,
+      added from a searchable list of XKB layouts and ordered by
+      dragging. The first is the default. A preview shows the selected
+      layout's keys.
+    - **Switching layouts:** picks the key combination for
+      `layout next` from common choices (`Alt+Shift`, both `Shift`
+      keys, `Caps Lock`) or records one. A choice that clashes with a
+      binding on the Keys page shows that binding.
+    - **Options:** common XKB options as switches, such as *Caps Lock
+      as Escape*, *Caps Lock as Ctrl* and *Compose key*. Other options
+      can be typed in.
+    - **Repeat:** sliders for repeat delay and rate, with a test field
+      to try them.
+    - **Num Lock** on at start, as a switch.
+    - Layouts, switching, options, repeat and Num Lock are set on
+      *All keyboards*. **(later)** Layout, variant and options per
+      device, once `[input."<device name>"]` supports them; until then
+      a keyboard row shows only *Enabled*.
+  - **Mouse:**
+    - **Pointer speed:** a slider from slow to fast (`accel-speed`,
+      -1.0 to 1.0, middle is 0).
+    - **Acceleration:** a switch; on is `adaptive`, off is `flat`
+      (`accel-profile`), for those who want the pointer to move the
+      same distance at any speed.
+    - **Primary button:** *Left* or *Right* (`left-handed`).
+    - **Natural scrolling:** a switch (`natural-scroll`).
+    - **Scroll speed:** a slider (`scroll-factor`, 0.1 to 10.0, default
+      1.0).
+    - **Middle click by pressing both buttons:** a switch
+      (`middle-emulation`).
+    - **Scroll by holding a button:** a switch for
+      `scroll-method = "on-button-down"`, for trackballs and
+      trackpoints.
+    - **Test area:** a field that shows clicks of each button, double
+      clicks and scrolling, to try the settings at once.
+  - **Touchpad:**
+    - **Tap to click:** a switch (`tap`), on by default.
+    - **Tap and drag:** a switch (`tap-drag`), with **Drag lock**
+      (`tap-drag-lock`) below it: lifting the finger during a drag
+      does not end it. Both are shown only when tap to click is on.
+    - **Click method:** *Bottom areas*: the bottom right corner is a
+      right click (`button-areas`); or *Number of fingers*: a click with
+      two fingers is a right click, with three a middle click
+      (`clickfinger`). Each choice has a small picture.
+    - **Scrolling:** *Two fingers*, *Edge* or *Off* (`scroll-method`),
+      **Natural scrolling** (`natural-scroll`, on by default) and
+      **Scroll speed** (`scroll-factor`).
+    - **Pointer speed** and **Acceleration**, as for a mouse.
+    - **Disable while typing:** a switch (`disable-while-typing`).
+    - **Primary button** and **Middle click by pressing both buttons**,
+      as for a mouse.
+    - **Test area**, as for a mouse, which also shows taps and the
+      number of fingers.
+  - **Touch screen:** only *Enabled*. **(later)** Mapping a touch screen
+    to a display.
+  - **Nested:** in `ri3 --nested` the session around `ri3` owns the
+    devices, so the page shows them read-only with a note saying so.
+  - Writes `[keyboard]` and `[input."…"]`. See
+    [Keys](configuration.md#keys) and
+    [Input devices](configuration.md#input-devices). A change applies
+    as soon as it is made, with no `reload` needed. An *All …* entry
+    left at libinput's defaults writes no keys.
+- **Power page:** battery, power mode, brightness, idle times, and what
+  the lid and the power button do. `settings power` opens it.
+  - **Battery:** shown only when there is one.
+    - Each battery with its level, state (*Charging*, *Discharging*,
+      *Full*, *Not charging*) and the time until full or empty where
+      the system reports it. Several batteries are listed one under the
+      other, with the total on top.
+    - Whether the power adapter is plugged in.
+    - **Health:** the full capacity now against the design capacity,
+      as a percentage, and the charge cycles where known.
+    - Read from `/sys/class/power_supply`, as the bar's
+      [battery block](status-bar.md) does, every 30 seconds and on a
+      change of the adapter.
+  - **Power mode:** *Power saver*, *Balanced* or *Performance*, from
+    `power-profiles-daemon` over D-Bus. Hidden when the daemon is not
+    running. Stored by the daemon, not in the `ri3` config.
+    **(proposal)** A `power-mode` command (`power-mode next`,
+    `power-mode saver` …) for a key binding.
+  - **Brightness:** a slider per display with a backlight, such as a
+    laptop screen, set through logind's `SetBrightness`, so `ri3` needs
+    no root. Not stored in the config: the system keeps the last value.
+    Hidden without a backlight. **(later)** External monitors over
+    DDC/CI.
+  - **Idle and lock:** the times of [Lock screen](lock-screen.md), each
+    picked from *1*, *2*, *5*, *10*, *15*, *30* minutes, *1 hour* or
+    *Never*, or typed in.
+    - **Lock after** writes `[idle] lock`.
+    - **Turn screens off after** writes `[idle] screens-off`.
+    - **(proposal)** **Suspend after** writes `[idle] suspend`.
+    - **Lock before sleep:** a switch for `[lock] before-sleep`.
+    - **Lock screen program:** `ri3-lock` or a command typed in, for
+      `[lock] command`. *Lock now* tries it.
+    - A note under the times when they do not fit together: suspend
+      without a lock before it leaves the session open after resume;
+      suspend set earlier than lock means lock never runs on idle.
+  - **On battery (proposal):** a switch *Use other times on battery*.
+    When on, a second set of the times above is shown, written as
+    `[idle.battery]`. They apply while the adapter is unplugged and
+    each key not set there comes from `[idle]`.
+  - **Lid and power button (proposal):** from a TTY, `ri3` takes
+    logind's `handle-lid-switch` and `handle-power-key` inhibitors and
+    acts itself, so the choices here win over `logind.conf`.
+    - **When the lid is closed:** *Suspend* (default), *Lock*,
+      *Turn the laptop screen off* or *Do nothing* (`[power] lid`).
+    - **When the lid is closed with another display connected:** the
+      same choices, default *Turn the laptop screen off*
+      (`[power] lid-docked`). The laptop screen is turned off as
+      `enabled = false` does, so its workspaces move, and it comes back
+      when the lid opens.
+    - **When the power button is pressed:** *Suspend*, *Hibernate*,
+      *Power off*, *Ask* (default: a small panel with these choices and
+      *Cancel*) or *Do nothing* (`[power] power-button`).
+    - *Hibernate* is offered only when logind says the system can
+      (`CanHibernate`).
+  - **Low battery (proposal):** below `[power] critical-battery`
+    percent (default 5) while discharging, `ri3` runs the chosen
+    action: *Hibernate* (default where possible, else *Suspend*),
+    *Suspend*, *Power off* or *Do nothing*
+    (`[power] critical-action`). A panel warns 60 seconds before, and
+    plugging in the adapter cancels it.
+  - Without logind, the brightness, lid, power button and low battery
+    parts are hidden with a note; idle times still work.
+  - Config written by this page:
+
+    ```toml
+    [lock]
+    command      = "ri3-lock"
+    before-sleep = true
+
+    [idle]
+    lock        = 300
+    screens-off = 600
+    suspend     = 1800          # (proposal) 0 never
+
+    [idle.battery]              # (proposal) while unplugged
+    screens-off = 120
+    suspend     = 600
+
+    [power]                     # (proposal)
+    lid              = "suspend"      # suspend, lock, screen-off, nothing
+    lid-docked       = "screen-off"
+    power-button     = "ask"          # suspend, hibernate, poweroff, ask, nothing
+    critical-battery = 5              # percent
+    critical-action  = "hibernate"    # hibernate, suspend, poweroff, nothing
+    ```
+
+    The keys marked **(proposal)** are not in the config yet; they
+    move into [Lock screen](lock-screen.md) and
+    [Configuration](configuration.md) when they are agreed and built.
 - **Network page:**
   - **Overview:** every network device (Wi-Fi, Ethernet, VPN) with its
     state, connection name, IP address and speed where known.
   - **Airplane mode:** one switch that turns off Wi-Fi and Bluetooth
     radios, and turns them back on as they were.
-  - **Wi-Fi:** on/off and the current network; "Manage" opens the
-    [Wi-Fi management UI](wifi.md).
+  - **Wi-Fi:** on/off and the current network; *Manage* opens the
+    Wi-Fi page.
   - **Ethernet:** each wired port with cable state, link speed and
     connection; a switch to connect or disconnect it.
   - **VPN:** lists VPN connections with a switch each. Adds WireGuard
@@ -138,14 +403,238 @@ marked **(proposal)**.
     run off the UI loop.
   - **(proposal)** Uses NetworkManager over D-Bus, as the Wi-Fi UI
     does.
-- Has a Sound page that opens the
-  [Sound management UI](sound.md), and a Bluetooth page
-  that shows Bluetooth on/off and paired devices, and opens the
-  [Bluetooth management UI](bluetooth.md).
+- **Wi-Fi page:** the [Wi-Fi management UI](wifi.md). `settings wifi`
+  opens it, and so does *All settings…* in the
+  [Wi-Fi quick panel](wifi.md#quick-panel).
+  - **Top:** a switch turns Wi-Fi on and off. With more than one Wi-Fi
+    adapter, a drop-down picks the one the page shows.
+  - **Current connection:** network name, signal bars, band (2.4, 5 or
+    6 GHz), security, IP address and link speed, and the state:
+    *Connected*, *Connecting…*, *No internet* or *Disconnected*.
+    Buttons: *Disconnect*, *Details* (the connection details of the
+    Network page) and **(proposal)** *Share*, which shows a QR code
+    other devices scan to join, and the password after a click.
+  - **Available networks:** every network from the last scan,
+    strongest first, saved ones before unsaved ones of the same
+    strength. Each row shows signal bars, the name, a lock for
+    secured networks and the band; one name seen on several bands is
+    one row.
+    - Clicking an open or saved network connects to it. Clicking a
+      secured network that isn't saved opens a password field in its
+      row, with a button that shows the typed text. `Enter` connects;
+      `Escape` cancels.
+    - **Enterprise networks** (WPA2/WPA3 Enterprise) ask for the method
+      (*PEAP* or *TTLS*), the user name and password, and optionally a
+      CA certificate file. **(later)** *TLS* with a user certificate.
+    - A connection in progress shows a spinner in its row; a failure
+      shows the reason there, as in [Wi-Fi](wifi.md).
+    - Scans when the page opens, every 30 seconds while it is shown,
+      and on *Scan*.
+    - *Hidden network…* asks for the name, the security (*None*,
+      *WPA/WPA2/WPA3 Personal*, *Enterprise*) and the password, and
+      connects.
+  - **Saved networks:** every network NetworkManager has saved, last
+    used first, with a search field when there are more than ten. For
+    each one:
+    - *Connect automatically*, a switch.
+    - *Priority*: networks with a higher one are joined first when
+      several are in range.
+    - *Metered*: *Yes*, *No* or *Automatic*.
+    - *Details*: the connection details of the Network page.
+    - *Forget*, after a confirmation.
+  - **Hotspot (proposal):** shares this computer's other connection as
+    a Wi-Fi network, with a name, a password (generated, can be
+    changed) and the band. Turning it on disconnects from Wi-Fi, after
+    a confirmation.
+  - **Airplane mode:** the same switch as on the Network page.
+  - **No adapter:** the page shows "No Wi-Fi adapter" and a link to the
+    Network page.
+  - **Wi-Fi off:** the lists are empty and show "Wi-Fi is off" with a
+    button to turn it on.
+- **Bluetooth page:** the [Bluetooth management UI](bluetooth.md).
+  `settings bluetooth` opens it.
+  - **Top:** a switch turns Bluetooth on and off. With more than one
+    adapter, a drop-down picks the one the page shows.
+  - **This computer:** its name as other devices see it, editable.
+    **Visible to other devices:** on only while the page is shown
+    **(proposal)**, so the computer is not left discoverable; a note
+    says so.
+  - **My devices:** paired devices, connected ones first, then by name.
+    Each row shows the type icon (headphones, keyboard, mouse, phone,
+    …), the name, *Connected* or *Not connected*, and the battery level
+    when the device reports it.
+    - Clicking a row connects or disconnects it; a spinner shows while
+      it works, and a failure shows the reason in the row.
+    - The row opens to show: the address, the type, the profiles it
+      offers (audio, input, file transfer, network), and:
+      - *Rename*: a name of the user's own, kept by BlueZ.
+      - *Trusted*: connects without asking.
+      - *Blocked*: refuses every connection from it.
+      - *Sound settings*, for audio devices: opens the
+        [Sound page](sound.md#bluetooth-audio) on this device.
+      - *Remove*, after a confirmation; it must be paired again to be
+        used.
+  - **Add a device:** *Add device…* opens a pairing view in the page,
+    which walks through four stages: prepare, choose, pair, set up.
+    - **Prepare:** a short hint to put the device in pairing mode, by
+      kind: *Headphones and speakers: hold the power or Bluetooth
+      button until the light blinks*; *Keyboards and mice: press the
+      pairing or connect button*; *Phones: open Bluetooth settings on
+      the phone*. Bluetooth is turned on if it was off, and the
+      computer is visible to other devices while the view is open.
+    - **Choose:** scanning starts at once and lists nearby devices that
+      are not paired yet, as they are found.
+      - Each row shows the type icon, the name, the signal strength as
+        bars, and the kind in words (*Headphones*, *Speaker*,
+        *Headset*, *Keyboard*, *Mouse*, *Game controller*, *Phone*,
+        *Computer*, *Other*), from the device's class and the
+        services it offers.
+      - Sorted strongest first, so the device next to the computer is
+        on top; a new device does not move the row under the pointer.
+      - A filter above the list: *All*, *Audio*, *Input*, *Phones*,
+        *Other*.
+      - Unnamed devices are hidden unless *Show unnamed devices* is on;
+        they are shown by address.
+      - Scanning stops after 60 seconds, when the view is closed, or on
+        *Stop*; *Scan again* restarts it. With nothing found, the view
+        repeats the hint for pairing mode.
+    - **Pair:** clicking a row pairs it, trusts it and connects it, with
+      a spinner and the stage in words (*Pairing…*, *Connecting…*).
+      *Cancel* stops it.
+      - **Codes**, as the device asks:
+        - *Confirm*: "Does the device show 123456?" with *Yes* and
+          *No*, for phones and computers.
+        - *Type on the device*: the PIN shown large, for keyboards,
+          with each typed digit marked as the keyboard reports it, and
+          "Press Enter on the keyboard".
+        - *Enter a PIN*: a field, for old devices; it offers `0000`
+          and `1234`, the usual fixed PINs of older headsets and
+          speakers.
+        - Most headphones, speakers and mice pair with no code.
+      - **Failures** with the reason and what to try: *Wrong PIN*;
+        *The device did not answer — check that it is in pairing mode
+        and close by*; *The device refused — it may be paired with
+        another computer; reset it or remove it there*; *Already
+        paired* (offers to remove and pair again). *Try again* stays in
+        the view.
+    - **Set up**, after a device is connected, by kind:
+      - **Headphones, headsets and speakers:**
+        - *Use for sound now*: on by default; makes it the default
+          output, and for a headset with a microphone also the default
+          input, as the [Sound page](sound.md#bluetooth-audio) does.
+        - *Sound quality*: *High quality* (A2DP, no microphone) or
+          *Headset* (HFP, with microphone, lower quality), and *Switch
+          automatically when an app uses the microphone*, on by
+          default.
+        - *Test sound* plays a short sound on it, left then right.
+        - The codec in use (SBC, AAC, aptX, LDAC …) is shown.
+      - **Keyboards:** a test field to type in. Its layout follows the
+        Input page, where the new keyboard now has a row.
+      - **Mice and game controllers:** "Move the device to try it"; the
+        pointer moves, and its row on the Input page lights up.
+      - **Phones:** what the phone offers, such as *Audio from the
+        phone* (the computer plays the phone's sound) or *Internet*
+        (tethering), each with a switch where the system supports it.
+      - **Every device:** its name, editable, and *Connect
+        automatically* (trusted), on by default.
+      - *Done* closes the view and shows the device in *My devices*;
+        *Pair another* goes back to choose.
+  - **Reconnecting:** trusted devices connect when they come in range or
+    are turned on, and at start of the session. A connected audio
+    device follows *Use for sound now* as set on the
+    [Sound page](sound.md#bluetooth-audio).
+  - **Devices that pair once but connect to several computers**, such as
+    headphones with multipoint: *Connect* in *My devices* takes the
+    device over; the page does not ask the other computer to let go.
+  - **LE Audio (later):** devices that speak Bluetooth LE Audio (LC3)
+    are listed and paired like the others; their profile choice comes
+    when PipeWire supports it widely.
+  - **Requests from other devices** to pair or connect appear in the
+    page while it is shown. **(proposal)** While the window is closed,
+    `ri3-status`, which always runs, holds the BlueZ pairing agent and
+    shows them as a popup with *Accept* and *Reject*; unanswered after
+    30 seconds, a request is rejected.
+  - **Airplane mode:** the same switch as on the Network page.
+  - **No adapter:** the page shows "No Bluetooth adapter". The page
+    stays in the list, so the window does not change shape when a
+    USB adapter is plugged in.
+  - **(later)** Sending and receiving files.
+- **Sound page:** the [Sound management UI](sound.md). `settings sound`
+  opens it, and so does *All settings…* in the
+  [sound quick panel](sound.md#quick-panel).
+  - **Output:**
+    - **Default output:** a list of the output devices (speakers,
+      headphones, HDMI and DisplayPort audio, USB and Bluetooth
+      devices), each with its icon and name. A radio button marks the
+      default; picking another makes it the default and moves the
+      playing apps to it. Monitors of outputs are not listed.
+    - **Volume:** a slider for the selected device, 0 to 100 %, with
+      the percentage, and a mute button. `volume up`, `volume down`
+      and scrolling move it by `[sound] step`.
+    - **Above 100 % (proposal):** a switch *Allow louder than 100 %*
+      lets the slider go to `[sound] max-volume` (100 to 150, default
+      100), marked past 100 % as it may distort.
+    - **Balance:** a slider from left to right, centre in the middle,
+      for devices with two or more channels. It keeps the volume and
+      lowers the other side. A double-click centres it.
+    - **Port:** where the device has more than one, such as *Speakers*
+      and *Headphones* on one card, a drop-down picks it. A port that
+      is not plugged in is marked *unplugged*.
+    - **Test:** *Test sound* plays a short sound on each channel in
+      turn (*Front left*, *Front right*, …), and its name is shown
+      while it plays, to check balance and wiring.
+  - **Input:**
+    - **Default input:** a list of the microphones and other inputs,
+      with the same radio buttons. Picking another moves recording
+      apps to it.
+    - **Volume** and mute for the selected input, as for outputs, with
+      the same switch for above 100 %.
+    - **Level meter:** a live meter of the selected input, running only
+      while the page is shown, so the user sees that the microphone
+      picks up sound.
+    - **Port**, as for outputs, such as *Internal microphone* and
+      *Headset microphone*.
+  - **Devices:** a section per sound card with its **profile** in a
+    drop-down, such as *Analog stereo*, *HDMI*, *Analog stereo output
+    + input* or *Off*. *Off* frees the card for other programs.
+    Bluetooth cards show the profile and codec choices of
+    [Bluetooth audio](sound.md#bluetooth-audio).
+  - **Apps:**
+    - **Playing:** each app that plays sound now, with its icon and
+      name, its own volume slider, mute, and a drop-down to move it to
+      another output. An app that stops playing leaves the list after
+      5 seconds, so the list does not jump.
+    - **Recording:** each app that records now, with a microphone icon,
+      the input it records from and a drop-down to move it, so the user
+      always sees which apps listen.
+    - Shown as "No app is playing sound" when empty.
+  - **Behaviour:**
+    - **Switch to new devices:** when headphones are plugged in or a
+      USB or Bluetooth device connects, it becomes the default, and
+      unplugging goes back to the one before. A switch, on by default
+      (`[sound] follow-new-devices`) **(proposal)**.
+    - **Volume step:** a slider for `[sound] step`, 1 to 25 %.
+  - **Live updates:** a change made elsewhere, such as a media key,
+    plugging in headphones or another program, shows at once.
+  - **No sound:** the same messages and *Restart sound* button as the
+    [quick panel](sound.md#quick-panel).
+  - Devices, defaults, volumes, balance, ports and profiles are stored
+    by PipeWire and WirePlumber, not in the `ri3` config, so they stay
+    after a restart and other tools see them. Only `[sound]` keys are
+    written to the config.
+  - **(later)** Renaming devices, hiding a device, mono audio, and
+    noise suppression for the microphone.
+- Wi-Fi, Bluetooth, sound and the network settings are stored by their
+  services (NetworkManager, BlueZ, PipeWire), not in the `ri3` config,
+  so other tools see the same settings. Their calls run off the UI
+  loop, so a slow scan, connect, pairing or sound server never freezes
+  the window.
 - **(later)** Has an Agent page for the AI agent's provider, model,
   permissions and history. See [Agent](agent.md#settings). Not shown
   until the agent exists.
-- Except for the Network page, changes apply at once and are written
-  back to the config file, and everything the window sets can also be
-  set in the config by hand.
+- Changes apply at once and are written back to the config file, and
+  everything the window writes there can also be set by hand. The
+  exceptions are settings other services store: the Network, Wi-Fi,
+  Bluetooth and Sound pages (except `[sound]`), and the power mode and
+  brightness on the Power page.
 - A normal iced window. See [UI toolkit](architecture.md#ui-toolkit).

@@ -3,8 +3,10 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
-- Opened from the [quick panel](#quick-panel), from the settings
-  window, or by command.
+- It is the Wi-Fi page of the [settings window](settings.md), opened by
+  `settings wifi`, from the [quick panel](#quick-panel), or from the
+  Network page. That page lists everything it shows; this file holds
+  the parts the quick panel shares with it.
 - Turns Wi-Fi on and off, and shows the current connection: network
   name, signal strength and IP address.
 - Lists networks found by a scan with signal strength and security,
@@ -18,7 +20,6 @@ marked **(proposal)**.
 - The bar's network block shows the state: off, disconnected,
   connecting, or connected with signal strength. Clicking it opens the
   [quick panel](#quick-panel).
-- Built with iced as a normal window. See [UI toolkit](architecture.md#ui-toolkit).
 - Network calls run off the UI loop, so a slow scan or connect never
   freezes the window.
 - Talks to NetworkManager over the system D-Bus (decided in
@@ -81,7 +82,8 @@ full Wi-Fi window.
   - An airplane-mode switch, the same one as on the settings Network
     page.
   - *Scan* runs a new scan.
-  - *All settings…* opens the full Wi-Fi window and closes the popup.
+  - *All settings…* opens the Wi-Fi page of the settings window and
+    closes the popup.
 - **Feedback:** a connection in progress shows a spinner in its row. A
   failure shows the reason in the row, such as a wrong password or no
   reply. The bar block changes at the same time.

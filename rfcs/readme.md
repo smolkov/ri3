@@ -16,6 +16,7 @@ predictable for everyone involved.
 | [0005](0005-command-panel.md) | Command panel | done |
 | [0006](0006-lock-screen.md) | Lock screen | done |
 | [0007](0007-outputs-and-input.md) | Outputs and input devices | done |
+| [0008](0008-settings-window.md) | Settings window | draft |
 
 
 
