@@ -32,7 +32,8 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_fractional_scale, delegate_viewporter, delegate_xdg_decoration,
+    delegate_xdg_shell,
 };
 use tracing::warn;
 
@@ -221,3 +222,14 @@ delegate_data_device!(Ri3);
 delegate_output!(Ri3);
 delegate_xdg_decoration!(Ri3);
 delegate_viewporter!(Ri3);
+
+impl smithay::wayland::fractional_scale::FractionalScaleHandler for Ri3 {
+    /// Tells the surface its output's scale; one not shown yet gets the
+    /// focused output's.
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        self.initial_surface_scale(&surface);
+        self.update_surface_scales();
+    }
+}
+
+delegate_fractional_scale!(Ri3);

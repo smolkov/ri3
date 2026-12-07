@@ -67,12 +67,13 @@ numlock      = true        # Num Lock on at start
   the same combination bound twice in one mode rejects the file with
   the line and the reason, like any other config error.
 - **Keyboard:** `layout`, `variant` and `options` are passed to XKB.
-  They can also be set per device under `[input."<device name>"]`.
+  Per device under `[input."<device name>"]` is not built yet.
   The [Settings UI](settings.md) writes these same keys.
 
 ## Displays
 
-Display (output) settings in the config. The example uses TOML.
+Display (output) settings. Built in
+[RFC 0007](../rfcs/0007-outputs-and-input.md).
 
 ```toml
 [output."DP-1"]
@@ -80,19 +81,18 @@ mode     = "2560x1440@144"  # width x height @ refresh rate in Hz
 scale    = 1.5              # 1.0 to 4.0, fractional allowed
 position = [0, 0]           # top-left corner in the global layout, in logical pixels
 transform = "normal"        # normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270
-adaptive-sync = false       # VRR / FreeSync
 enabled  = true
-primary  = true             # bar, runner and new workspaces open here first
+primary  = true             # the focus and workspace 1 start here
 
 [output."eDP-1"]
 mode     = "preferred"      # the mode the display reports as best
 scale    = 2.0
 position = [2560, 0]
 
-[output."Dell Inc. DELL U2720Q ABC123"]   # match by make, model and serial
+[output."Dell Inc. DELL U2720Q 3ZPBZ63"]   # match by make, model and serial
 scale = 1.5
 
-[output."*"]                # applies to every display not matched above
+[output."*"]                # applies to every display, below the others
 scale = 1.0
 
 [workspace]
@@ -101,28 +101,129 @@ output = { 1 = "DP-1", 2 = "DP-1", 9 = "eDP-1" }
 
 - **Matching:** a display is matched by connector name (`DP-1`,
   `HDMI-A-1`, `eDP-1`) or by `"<make> <model> <serial>"`, which stays
-  the same when the cable moves to another port. A make/model/serial
-  match wins over a connector match; `"*"` applies to the rest.
-- **Defaults:** a display with no settings is enabled with its
-  preferred mode, scale `1.0`, and placed to the right of the others.
+  the same when the cable moves to another port. Settings merge key by
+  key: `"*"`, then the connector table, then the make/model/serial
+  table, each overriding the one before. `ri3msg -t get_outputs` shows
+  each display's `match` string.
+- **Make, model, serial** come from the display's EDID: the
+  manufacturer (its name for common makers, else its three-letter id
+  such as `XYZ`), the monitor name (else the product code, `0x093E`),
+  and the serial string (else the serial number, else `Unknown`).
+- **Defaults:** a display with no settings is on, at its preferred
+  mode, scale `1.0`, placed to the right of the others.
 - **Mode:** `"<w>x<h>"` picks the highest refresh rate at that size;
   `"<w>x<h>@<hz>"` picks the closest refresh rate. A mode the display
-  does not offer rejects the file with the reason and the modes it does
-  offer.
+  does not offer: `reload` rejects the file with the modes it offers;
+  at start and on hotplug the preferred mode is used, with a warning.
+  If the driver refuses a mode, the one before stays, logged.
+- **Scale:** 1.0 to 4.0, rounded to 1/120. Layout and positions are in
+  logical pixels; borders, title bars, the cursor and every surface are
+  drawn at the scale. Clients get the integer scale rounded up and the
+  exact one through `wp_fractional_scale_v1`; a client that draws at a
+  lower scale is scaled up.
 - **Position:** in logical pixels, after scale and transform. Displays
-  must not overlap; if they do, `reload` rejects the file.
-- **Disabling:** `enabled = false` turns a display off. Its workspaces
-  move to another display. `ri3` never disables the last display.
+  without `position` go after the others, left to right by connector
+  name, at `y = 0`. Displays must not overlap: `reload` rejects such a
+  file; at start and on hotplug the later display (by name) moves to
+  the right, with a warning.
+- **Disabling:** `enabled = false` turns a display off and takes it out
+  of the layout; its workspaces move to another display, as on unplug.
+  If every display would be off, the first by name stays on, with a
+  warning.
+- **Primary:** at start the focus and workspace 1 are on it; displays
+  plugged in later never take the focus. Several primary: the first by
+  name wins, with a warning. None: the first by name.
 - **Hotplug:** when a display is plugged in, its settings are applied.
   When it is unplugged, its workspaces move to the remaining displays
   and come back when it returns.
-- **Workspaces:** `[workspace] output` ties a workspace to a display, as
-  in [Workspaces](workspaces.md). If that display is missing, the
-  workspace opens on the focused one.
-- **Commands:** `output <name> mode|scale|position|transform|enable|disable …`
-  changes a display at runtime without writing the config. `reload`
-  brings back the config values.
+- **Reload** applies changes to the connected displays; a display whose
+  settings did not change is not touched.
+- **Workspaces:** `[workspace] output` ties a workspace to a display by
+  connector or match string, as in [Workspaces](workspaces.md). If that
+  display is missing, the workspace opens on the focused one.
+- **Backends:** from a TTY everything applies. In `ri3 --nested` only
+  `scale` applies. `ri3 --headless` has one `headless` display of
+  1920x1080, or those `RI3_HEADLESS_OUTPUTS` lists
+  (`"A=1920x1080,B=2560x1440"`), for tests.
+- **`adaptive-sync`** (VRR) is not built yet; it is accepted and
+  ignored with a warning.
 - The [Settings UI](settings.md) writes these same keys.
+
+**`output` command:** "Change a display until the next reload."
+
+| Command | Does |
+|---------|------|
+| `output <name> mode <mode>` | as `mode` above |
+| `output <name> scale <s>` | as `scale` |
+| `output <name> position <x> <y>` | as `position` |
+| `output <name> transform <t>` | as `transform` |
+| `output <name> enable` / `disable` / `toggle` | turn it on or off |
+
+`<name>` is a connector, a match string in quotes
+(`output "Dell Inc. DELL U2720Q 3ZPBZ63" scale 2`), or `current`, the
+focused display. A change is checked like the config and refused with
+the reason, such as a mode the display does not offer or an overlap.
+`reload` brings back the config values.
+
+**IPC:** `get_outputs` lists each display with `name`, `make`, `model`,
+`serial`, `match`, `enabled`, `primary`, `scale`, `transform`,
+`current_mode` (`{"width","height","refresh"}`, refresh in mHz),
+`modes`, and, while it is on, `rect`, `usable`, `focused` and
+`current_workspace`.
+
+## Input devices
+
+Settings for pointers, touchpads and touch screens, passed to libinput.
+Built in [RFC 0007](../rfcs/0007-outputs-and-input.md).
+
+```toml
+[input."type:touchpad"]
+tap            = true
+natural-scroll = true
+accel-speed    = 0.2
+
+[input."type:pointer"]
+accel-profile = "flat"
+
+[input."Logitech G502"]       # a device name, as `ri3msg -t get_inputs` shows it
+accel-speed   = -0.3
+scroll-factor = 1.5
+
+[input."*"]
+left-handed = false
+```
+
+- **Matching:** a device name as libinput gives it, `"type:keyboard"`,
+  `"type:pointer"`, `"type:touchpad"`, `"type:touch"`, or `"*"`. Merged
+  key by key: `"*"`, then the type, then the name.
+- **Keys** (all optional; unset keeps libinput's default):
+
+| Key | Values | For |
+|-----|--------|-----|
+| `enabled` | bool | all |
+| `tap`, `tap-drag`, `tap-drag-lock` | bool | touchpad |
+| `natural-scroll` | bool | pointer, touchpad |
+| `accel-profile` | `adaptive`, `flat` | pointer, touchpad |
+| `accel-speed` | -1.0 to 1.0 | pointer, touchpad |
+| `left-handed` | bool | pointer, touchpad |
+| `middle-emulation` | bool | pointer, touchpad |
+| `disable-while-typing` | bool | touchpad |
+| `click-method` | `button-areas`, `clickfinger` | touchpad |
+| `scroll-method` | `two-finger`, `edge`, `on-button-down`, `none` | pointer, touchpad |
+| `scroll-factor` | 0.1 to 10.0, applied by `ri3` | pointer, touchpad |
+
+- Touchpads get `tap = true` and `natural-scroll = true` unless the
+  config says otherwise; everything else keeps libinput's defaults.
+- An unknown key, device type or value, or a value out of range,
+  rejects the file. A key the device does not support is logged once
+  per device and skipped.
+- Settings apply when a device is added and on `reload`. Only from a
+  TTY: nested, the session around `ri3` owns the devices.
+- Keyboard `layout`, `variant` and `options` per device are not built
+  yet; they are accepted and ignored with a warning.
+- **IPC:** `get_inputs` lists the devices:
+  `[{"name": "SynPS/2 Synaptics TouchPad", "type": "touchpad",
+  "settings": {"tap": true, …}}]`, with the settings in effect.
 
 ## Startup
 

@@ -670,3 +670,37 @@ fn window_opens_on_another_workspace_without_taking_focus() {
     assert!(t.add_window_on(WindowId(5), info("e"), 11).is_err());
     check(&t);
 }
+
+#[test]
+fn tied_workspaces_open_on_their_output() {
+    let mut t = Tree::new(TreeOptions {
+        workspace_outputs: [(2, "HDMI-A-1".to_owned()), (3, "Dell U2720Q 42".to_owned())]
+            .into_iter()
+            .collect(),
+        ..TreeOptions::default()
+    });
+    let dp = t.add_output("DP-1", HD);
+    // Not connected yet: workspace 2 opens on the focused output.
+    t.switch_workspace(WorkspaceTarget::Number(2));
+    assert_eq!(t.output_of(t.focused_workspace()), dp);
+    t.switch_workspace(WorkspaceTarget::Number(1));
+
+    // A new output shows the first workspace tied to it.
+    t.set_output_match("DP-2", "Dell U2720Q 42");
+    let dell = t.add_output("DP-2", Rect::new(1920, 0, 1920, 1080));
+    assert_eq!(t.workspace_num(t.visible_workspace(dell).unwrap()), 3);
+
+    let hdmi = t.add_output("HDMI-A-1", Rect::new(3840, 0, 1920, 1080));
+    // Workspace 2 does not exist (it was empty and left), so it is free
+    // and tied here.
+    assert_eq!(t.workspace_num(t.visible_workspace(hdmi).unwrap()), 2);
+
+    // Workspace 3 is tied to DP-2 by its match string; a new one opens there.
+    t.switch_workspace(WorkspaceTarget::Number(1));
+    open(&mut t, 1);
+    t.move_to_workspace(WorkspaceTarget::Number(3), false)
+        .unwrap();
+    let three = t.find_workspace(3).unwrap();
+    assert_eq!(t.output_of(three), dell);
+    check(&t);
+}

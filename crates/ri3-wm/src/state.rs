@@ -25,6 +25,7 @@ use smithay::reexports::wayland_server::backend::{ClientData, ClientId, Disconne
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
@@ -75,6 +76,9 @@ pub struct Ri3 {
     /// UIs such as the bar need.
     #[allow(dead_code)]
     pub viewporter_state: ViewporterState,
+    /// Not read, but owns the `wp_fractional_scale_manager_v1` global.
+    #[allow(dead_code)]
+    pub fractional_scale_state: FractionalScaleManagerState,
     /// A layer surface the user clicked that takes the keyboard on demand.
     pub layer_focus: Option<WlSurface>,
     pub popups: PopupManager,
@@ -106,6 +110,8 @@ pub struct Ri3 {
     pub lock: crate::lock::SessionLock,
     pub idle: crate::idle::Idle,
     pub logind: crate::logind::Logind,
+    pub displays: crate::displays::Displays,
+    pub input_devices: crate::devices::InputDevices,
 }
 
 impl Ri3 {
@@ -126,6 +132,7 @@ impl Ri3 {
         let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
         let viewporter_state = ViewporterState::new::<Self>(dh);
+        let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
         let lock = crate::lock::SessionLock::new(dh);
         let idle = crate::idle::Idle::new(
             IdleTimer::new(config.idle, Instant::now()),
@@ -157,6 +164,7 @@ impl Ri3 {
             layer_shell_state,
             xdg_decoration_state,
             viewporter_state,
+            fractional_scale_state,
             layer_focus: None,
             popups: PopupManager::default(),
             seat,
@@ -180,6 +188,8 @@ impl Ri3 {
             lock,
             idle,
             logind: crate::logind::Logind::default(),
+            displays: crate::displays::Displays::default(),
+            input_devices: crate::devices::InputDevices::default(),
         })
     }
 
@@ -412,6 +422,7 @@ impl Ri3 {
             }
             Effect::Runner => self.toggle_runner()?,
             Effect::Lock => self.lock_session()?,
+            Effect::Output { output, change } => self.change_output(&output, change)?,
         }
         Ok(())
     }
@@ -460,6 +471,11 @@ impl Ri3 {
             None => Config::default(),
         };
         check_key_names(&config)?;
+        self.check_displays(&config.outputs)
+            .map_err(|message| ConfigError {
+                line: None,
+                message: format!("[output]: {message}"),
+            })?;
         for w in &config.warnings {
             warn!("config: {w}");
         }
@@ -481,10 +497,24 @@ impl Ri3 {
         }
         self.tree.options.focus_wrap = config.tree.focus_wrap;
         self.tree.options.auto_back_and_forth = config.tree.auto_back_and_forth;
+        self.tree
+            .options
+            .workspace_outputs
+            .clone_from(&config.tree.workspace_outputs);
         if !config.modes.contains_key(&self.mode) {
             self.mode = DEFAULT_MODE.to_owned();
         }
+        let outputs_changed =
+            config.outputs != self.config.outputs || !self.displays.overrides.is_empty();
+        let inputs_changed = config.inputs != self.config.inputs;
         self.config = config;
+        if outputs_changed {
+            self.displays.overrides.clear();
+            self.apply_displays();
+        }
+        if inputs_changed {
+            self.input_devices.reconfigure(&self.config.inputs);
+        }
         info!("config reloaded");
         Ok(())
     }

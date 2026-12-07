@@ -93,8 +93,14 @@ fn arrow_buffer() -> MemoryRenderBuffer {
 }
 
 impl Cursor {
-    /// Elements for the cursor at `pos`, relative to the output it is on.
-    pub fn elements<R>(&self, renderer: &mut R, pos: Point<f64, Logical>) -> Vec<OutputElement<R>>
+    /// Elements for the cursor at `pos`, relative to the output it is on,
+    /// at the output's `scale`.
+    pub fn elements<R>(
+        &self,
+        renderer: &mut R,
+        pos: Point<f64, Logical>,
+        scale: f64,
+    ) -> Vec<OutputElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -113,14 +119,14 @@ impl Cursor {
                 render_elements_from_surface_tree(
                     renderer,
                     surface,
-                    (pos - hotspot).to_physical(1),
-                    1.0,
+                    (pos - hotspot).to_physical_precise_round(scale),
+                    scale,
                     1.0,
                     Kind::Cursor,
                 )
             }
             CursorImageStatus::Named(_) => {
-                let at = Point::<f64, Physical>::from((f64::from(pos.x), f64::from(pos.y)));
+                let at: Point<f64, Physical> = pos.to_f64().to_physical(scale);
                 match MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
                     at,

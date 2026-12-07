@@ -75,7 +75,7 @@ impl Tree {
         let show = match show {
             Some(ws) => ws,
             None => {
-                let num = self.free_workspace_number().unwrap_or(WORKSPACES);
+                let num = self.free_workspace_for(output).unwrap_or(WORKSPACES);
                 self.create_workspace(num, output)
             }
         };
@@ -182,7 +182,7 @@ impl Tree {
             }
             let ws = match self.node(output).children.first() {
                 Some(&ws) => ws,
-                None => match self.free_workspace_number() {
+                None => match self.free_workspace_for(output) {
                     Some(num) => self.create_workspace(num, output),
                     None => continue,
                 },
@@ -252,7 +252,7 @@ impl Tree {
         }
         let ws = match self.find_workspace(num) {
             Some(ws) => ws,
-            None => self.create_workspace(num, self.focused_output()),
+            None => self.create_workspace(num, self.home_of(num, self.focused_output())),
         };
         let id = self.alloc(
             NodeKind::Window {
@@ -818,7 +818,7 @@ impl Tree {
         }
         let ws = match self.find_workspace(num) {
             Some(ws) => ws,
-            None => self.create_workspace(num, self.focused_output()),
+            None => self.create_workspace(num, self.home_of(num, self.focused_output())),
         };
         self.prev_workspace = Some(cur);
         self.set_focus(self.descend(ws));
@@ -843,7 +843,7 @@ impl Tree {
         }
         let dst_ws = match self.find_workspace(num) {
             Some(ws) => ws,
-            None => self.create_workspace(num, self.output_of(src_ws)),
+            None => self.create_workspace(num, self.home_of(num, self.output_of(src_ws))),
         };
 
         let floating = self.is_floating(cur);

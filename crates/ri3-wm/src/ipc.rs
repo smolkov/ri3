@@ -197,6 +197,14 @@ impl Handler for Ri3 {
     fn locked(&self) -> bool {
         self.lock.is_locked()
     }
+
+    fn output_info(&self) -> Vec<ri3_core::outputs::OutputInfo> {
+        Ri3::output_info(self)
+    }
+
+    fn inputs(&self) -> Vec<ri3_core::ipc::InputInfo> {
+        self.input_info()
+    }
 }
 
 impl IpcServer {

@@ -177,18 +177,74 @@ restart = true
 
 #[test]
 fn sections_not_built_yet_warn() {
-    let c = Config::parse(
-        "[theme]\nname = \"ri3-dark\"\n[output.\"DP-1\"]\nscale = 1.5\n[workspace]\noutput = { 1 = \"DP-1\" }\n",
-    )
-    .unwrap();
+    let c = Config::parse("[theme]\nname = \"ri3-dark\"\n").unwrap();
     assert_eq!(
         c.warnings,
-        [
-            "`[workspace] output` is not supported yet and is ignored",
-            "`[output]` is not supported yet and is ignored",
-            "`[theme]` is not supported yet and is ignored",
-        ]
+        ["`[theme]` is not supported yet and is ignored"]
     );
+}
+
+#[test]
+fn outputs_inputs_and_workspace_outputs() {
+    let c = Config::parse(
+        "[output.\"DP-1\"]\nmode = \"2560x1440@144\"\nscale = 1.5\nposition = [0, 0]\n\
+         transform = \"90\"\nprimary = true\n\
+         [output.\"*\"]\nscale = 1\nadaptive-sync = true\n\
+         [workspace]\noutput = { 1 = \"DP-1\", 9 = \"Dell Inc. U2720Q ABC\" }\n\
+         [input.\"type:touchpad\"]\ntap = false\naccel-profile = \"flat\"\naccel-speed = -0.5\n",
+    )
+    .unwrap();
+    assert_eq!(c.outputs.len(), 2);
+    let dp = c.outputs.iter().find(|r| r.pattern == "DP-1").unwrap();
+    assert_eq!(
+        dp.settings,
+        OutputSettings {
+            mode: Some(ModeSpec::Exact {
+                width: 2560,
+                height: 1440,
+                refresh: 144_000
+            }),
+            scale: Some(1.5),
+            position: Some((0, 0)),
+            transform: Some(Transform::R90),
+            enabled: None,
+            primary: Some(true),
+        }
+    );
+    assert_eq!(dp.line, Some(1));
+    assert_eq!(
+        c.tree.workspace_outputs.get(&9).map(String::as_str),
+        Some("Dell Inc. U2720Q ABC")
+    );
+    assert_eq!(c.inputs[0].pattern, "type:touchpad");
+    assert_eq!(c.inputs[0].settings.tap, Some(false));
+    assert_eq!(c.inputs[0].settings.accel_speed, Some(-0.5));
+    assert_eq!(
+        c.warnings,
+        ["`[output.\"*\"] adaptive-sync` is not supported yet and is ignored"]
+    );
+
+    assert_eq!(
+        err("[output.\"DP-1\"]\nscale = 5\n"),
+        "line 2: scale must be from 1 to 4, got 5"
+    );
+    assert!(err("[output.\"DP-1\"]\nmode = \"big\"\n").starts_with("line 2: bad mode `big`"));
+    assert!(err("[output.\"DP-1\"]\ntransform = \"45\"\n").starts_with("line 2: bad transform"));
+    assert_eq!(
+        err("[output.\"DP-1\"]\nposition = [1]\n"),
+        "line 2: position must be [x, y] in logical pixels"
+    );
+    assert!(err("[output.\"DP-1\"]\nsize = 3\n").starts_with("line 2:"));
+    assert!(
+        err("[workspace]\noutput = { 11 = \"DP-1\" }\n")
+            .starts_with("line 2: workspace output: `11` is not a workspace")
+    );
+    assert_eq!(
+        err("[input.\"x\"]\naccel-speed = 2.0\n"),
+        "line 2: accel-speed must be from -1 to 1, got 2"
+    );
+    assert!(err("[input.\"type:mouse\"]\ntap = true\n").contains("unknown device type `mouse`"));
+    assert!(err("[input.\"x\"]\naccel-profile = \"fast\"\n").starts_with("line 2:"));
 }
 
 #[test]

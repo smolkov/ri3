@@ -170,6 +170,9 @@ pub struct TreeOptions {
     pub title_height: i32,
     /// Pixels a floating window moves per `move` command.
     pub floating_step: i32,
+    /// `[workspace] output`: workspace number to an output name or match
+    /// string; the workspace opens there when that output is connected.
+    pub workspace_outputs: std::collections::BTreeMap<u8, String>,
 }
 
 impl Default for TreeOptions {
@@ -180,6 +183,7 @@ impl Default for TreeOptions {
             border_width: 2,
             title_height: 20,
             floating_step: 20,
+            workspace_outputs: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -226,6 +230,8 @@ pub struct Tree {
     focused: NodeId,
     prev_workspace: Option<u8>,
     pub options: TreeOptions,
+    /// Output names to the match strings they are also known by.
+    output_matches: std::collections::HashMap<String, String>,
 }
 
 impl Tree {
@@ -240,6 +246,7 @@ impl Tree {
             focused: NodeId(0),
             prev_workspace: None,
             options,
+            output_matches: std::collections::HashMap::new(),
         };
         tree.root = tree.alloc(NodeKind::Root, Layout::SplitH);
         tree.fallback = tree.alloc(
@@ -664,5 +671,37 @@ impl Tree {
     /// The lowest workspace number not in use.
     fn free_workspace_number(&self) -> Option<u8> {
         (1..=WORKSPACES).find(|&n| self.find_workspace(n).is_none())
+    }
+
+    /// Gives an output the match string it is also known by
+    /// (`"<make> <model> <serial>"`), for `[workspace] output`.
+    pub fn set_output_match(&mut self, name: &str, matches: &str) {
+        self.output_matches
+            .insert(name.to_owned(), matches.to_owned());
+    }
+
+    /// The connected output workspace `num` is tied to, if any.
+    pub fn tied_output(&self, num: u8) -> Option<NodeId> {
+        let want = self.options.workspace_outputs.get(&num)?;
+        self.outputs().into_iter().find(|&o| {
+            let name = self.output_name(o);
+            name == want || self.output_matches.get(name) == Some(want)
+        })
+    }
+
+    /// Where a new workspace `num` opens: its tied output, else `default`.
+    pub(crate) fn home_of(&self, num: u8, default: NodeId) -> NodeId {
+        self.tied_output(num).unwrap_or(default)
+    }
+
+    /// A free workspace for `output` to show: the first one tied to it,
+    /// else the lowest one not tied to another connected output, else the
+    /// lowest free one.
+    fn free_workspace_for(&self, output: NodeId) -> Option<u8> {
+        let free = || (1..=WORKSPACES).filter(|&n| self.find_workspace(n).is_none());
+        free()
+            .find(|&n| self.tied_output(n) == Some(output))
+            .or_else(|| free().find(|&n| self.tied_output(n).is_none()))
+            .or_else(|| self.free_workspace_number())
     }
 }

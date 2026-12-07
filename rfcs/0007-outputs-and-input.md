@@ -1,9 +1,9 @@
 # Outputs and input devices
 
 - RFC: 0007
-- Status: draft
+- Status: done
 - Spec: [displays](../spec/configuration.md#displays),
-  [keys](../spec/configuration.md#keys) (`[input]`),
+  [input devices](../spec/configuration.md#input-devices),
   [workspaces](../spec/workspaces.md),
   [IPC](../spec/architecture.md#ipc)
 
@@ -175,9 +175,12 @@ by; `ri3msg -t get_inputs` lists the input devices.
 
 ## Dependencies
 
-- `libdisplay-info`: EDID parsing with the PNP manufacturer names, as
-  Smithay's `smithay-drm-extras` uses. Links the C library
-  `libdisplay-info` (Debian: `libdisplay-info-dev`).
+- None new. The draft named `libdisplay-info` for the EDID; built
+  instead is a small parser in `ri3-core/src/edid.rs` (base block:
+  manufacturer id, product code, serial number, the monitor name and
+  serial string descriptors) with the names of about 25 common makers,
+  else the three-letter id. It needs no C library, and the names it
+  gives are the ones `libdisplay-info` gives for those makers.
 
 ## Testing
 
@@ -196,32 +199,32 @@ by; `ri3msg -t get_inputs` lists the input devices.
 ## Implementation plan
 
 1. **Config and pure placement**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/config/`, `ri3-core/src/outputs.rs`
    - Result: the sections parse; given outputs and their modes, a pure
      function gives each output's mode, scale, position, transform and
      state, or the errors.
    - Tests: core unit tests.
 2. **Applying outputs**
-   - Status: todo
+   - Status: done
    - Files: `ri3-wm/src/backend/tty.rs`, `headless.rs`, `state.rs`,
      `ipc.rs`
    - Result: EDID, modes, positions, transform, on/off, primary,
      `[workspace] output`, hotplug and `reload`; `get_outputs` fields.
    - Tests: smoke tests; manual.
 3. **`output` command**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/command.rs`, `ri3-wm/src/`
    - Result: runtime changes until `reload`; listed in the command panel.
    - Tests: core and smoke tests.
 4. **Scale**
-   - Status: todo
+   - Status: done
    - Files: `ri3-wm/src/render/`, `handlers.rs`, `state.rs`
    - Result: integer and fractional scale, sharp for clients that
      support it.
    - Tests: smoke test of logical sizes; manual.
 5. **Input devices**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/config/`, `ri3-wm/src/input.rs`,
      `backend/tty.rs`
    - Result: libinput settings and `get_inputs`. The guide moves into
@@ -230,12 +233,22 @@ by; `ri3msg -t get_inputs` lists the input devices.
 
 ## Open questions
 
-1. Scale in this RFC as step 4, or its own RFC? It is the largest
-   step and touches all drawing.
-2. EDID through `libdisplay-info` (a C library, correct names), or a
-   small parser here with three-letter vendor codes (`DEL` instead of
-   `Dell Inc.`)?
-3. Should touchpads default to `tap` and `natural-scroll` on, unlike
-   sway and libinput?
-4. Should `primary` also mean the output for the bar's tray and
-   notifications later, or only start focus and workspace 1?
+Answered when the RFC was accepted, with its proposals:
+
+1. Scale is step 4 of this RFC.
+2. EDID: a small parser here, with the names of common makers (see
+   Dependencies).
+3. Touchpads default to `tap` and `natural-scroll` on.
+4. `primary` means only the start focus and workspace 1, for now.
+
+## Notes from building
+
+- `click-method = "none"` was dropped: the libinput binding has no such
+  method.
+- Several `primary` and "every output off" only warn on `reload`; a
+  mode not offered and overlaps reject the file.
+- `output <name> …` refuses only problems the change itself brings, so
+  a display already at a fallback mode can still be changed.
+- Clients get `wl_surface.preferred_buffer_scale` and the fractional
+  scale of the output their window is on; a new surface gets the
+  focused output's until it is shown.

@@ -1,6 +1,6 @@
 //! The nested backend: `ri3` runs in a window of the current session.
 
-use ri3_core::geometry::Rect;
+use ri3_core::outputs::Head;
 use ri3_core::theme::Theme;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -39,7 +39,6 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
             model: "nested".into(),
         },
     );
-    output.create_global::<Ri3>(&state.display_handle);
     output.change_current_state(
         Some(mode),
         Some(Transform::Flipped180),
@@ -53,7 +52,17 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
         output: output.clone(),
         damage_tracker,
     }));
-    state.add_output(output, Rect::new(0, 0, size.w, size.h));
+    // Only `scale` applies: the window decides the rest.
+    state.displays.nested = true;
+    let head = Head {
+        name: OUTPUT_NAME.into(),
+        make: "ri3".into(),
+        model: "nested".into(),
+        serial: OUTPUT_NAME.into(),
+        modes: vec![crate::displays::from_smithay_mode(mode)],
+        preferred: Some(0),
+    };
+    state.connect_displays(vec![(head, output)]);
 
     handle
         .insert_source(events, |event, (), state| match event {
@@ -63,11 +72,11 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
                         size,
                         refresh: 60_000,
                     };
-                    w.output.change_current_state(Some(mode), None, None, None);
                     w.output.set_preferred(mode);
-                    let output = w.output.clone();
-                    state.add_output(output.clone(), Rect::new(0, 0, size.w, size.h));
-                    state.lock_output_resized(&output);
+                    state.display_modes_changed(
+                        OUTPUT_NAME,
+                        vec![crate::displays::from_smithay_mode(mode)],
+                    );
                 }
             }
             WinitEvent::Input(event) => state.handle_input(event),

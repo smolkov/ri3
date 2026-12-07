@@ -4,7 +4,8 @@
 //! builds: `[keys]`, `[keyboard]`, `[[startup]]` (`command` and
 //! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`,
 //! the `[bar]` of RFC 0002, the `[sound]` of RFC 0003, the `[runner]`
-//! of RFC 0004 and the `[lock]` and `[idle]` of RFC 0006.
+//! of RFC 0004, the `[lock]` and `[idle]` of RFC 0006, and the
+//! `[output]`, `[input]` and `[workspace] output` of RFC 0007.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -17,10 +18,14 @@ use serde::Deserialize;
 use toml::Spanned;
 
 pub mod bar;
+pub mod input;
 pub mod lock;
+pub mod outputs;
 
 pub use bar::{Bar, Block, Font, Position};
+pub use input::{DeviceKind, InputRule, InputSettings};
 pub use lock::{Idle, LOCK_PROGRAM, Lock};
+pub use outputs::{ModeSpec, OutputRule, OutputSettings, Transform};
 
 /// `[sound]`: settings for the sound commands and the volume block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -102,7 +107,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
 ];
 
 /// Top-level sections the spec defines that are not built yet.
-const LATER_SECTIONS: &[&str] = &["output", "input", "theme", "agent", "startup-options"];
+const LATER_SECTIONS: &[&str] = &["theme", "agent", "startup-options"];
 
 pub const DEFAULT_MODE: &str = "default";
 
@@ -161,6 +166,10 @@ pub struct Config {
     pub runner: Runner,
     pub lock: Lock,
     pub idle: Idle,
+    /// `[output."<match>"]` tables, in file order.
+    pub outputs: Vec<OutputRule>,
+    /// `[input."<match>"]` tables.
+    pub inputs: Vec<InputRule>,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -199,9 +208,9 @@ struct RawConfig {
     startup: Vec<Spanned<RawStartup>>,
     focus: RawFocus,
     workspace: RawWorkspace,
+    output: BTreeMap<String, Spanned<outputs::RawOutput>>,
+    input: BTreeMap<String, Spanned<input::RawInput>>,
     // Sections from the spec that are not built yet.
-    output: Option<toml::Value>,
-    input: Option<toml::Value>,
     bar: RawBar,
     sound: RawSound,
     runner: RawRunner,
@@ -279,7 +288,7 @@ struct RawFocus {
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 struct RawWorkspace {
     auto_back_and_forth: Option<bool>,
-    output: Option<toml::Value>,
+    output: Option<Spanned<BTreeMap<String, String>>>,
 }
 
 // ---- loading --------------------------------------------------------------
@@ -447,11 +456,9 @@ impl Config {
                 .workspace
                 .auto_back_and_forth
                 .unwrap_or(defaults.auto_back_and_forth),
+            workspace_outputs: outputs::build_workspace_outputs(raw.workspace.output, at)?,
             ..defaults
         };
-        if raw.workspace.output.is_some() {
-            warnings.push("`[workspace] output` is not supported yet and is ignored".into());
-        }
         let bar = raw.bar.build(text, &mut warnings)?;
         let sound = match raw.sound.step {
             None => Sound::default(),
@@ -484,9 +491,9 @@ impl Config {
         };
         let lock = raw.lock.build(at)?;
         let idle = raw.idle.build(at)?;
+        let outputs = outputs::build_outputs(raw.output, at, |s| line_of(text, s), &mut warnings)?;
+        let inputs = input::build_inputs(raw.input, at, &mut warnings)?;
         let later = [
-            raw.output.is_some(),
-            raw.input.is_some(),
             raw.theme.is_some(),
             raw.agent.is_some(),
             raw.startup_options.is_some(),
@@ -508,6 +515,8 @@ impl Config {
             runner,
             lock,
             idle,
+            outputs,
+            inputs,
             warnings,
         })
     }

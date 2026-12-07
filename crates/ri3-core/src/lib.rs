@@ -5,10 +5,12 @@
 
 pub mod command;
 pub mod config;
+pub mod edid;
 pub mod geometry;
 pub mod idle;
 pub mod ipc;
 pub mod keys;
+pub mod outputs;
 pub mod restart;
 pub mod startup;
 pub mod theme;

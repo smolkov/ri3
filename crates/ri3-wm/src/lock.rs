@@ -109,7 +109,7 @@ impl SessionLock {
         }
     }
 
-    fn surface(&self, output: &str) -> Option<&WlSurface> {
+    pub fn surface(&self, output: &str) -> Option<&WlSurface> {
         self.surfaces
             .get(output)
             .filter(|s| s.alive())
@@ -364,7 +364,7 @@ impl Ri3 {
             renderer,
             surface,
             (0, 0),
-            1.0,
+            output.current_scale().fractional_scale(),
             1.0,
             Kind::Unspecified,
         )

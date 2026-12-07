@@ -45,7 +45,16 @@ pub struct Decorations {
     used: Vec<(NodeId, u8)>,
 }
 
+/// `rect` in an output's physical pixels at `scale`; edges are rounded,
+/// so neighbouring rects meet without a gap.
+pub fn physical(rect: Rect, scale: f64) -> Rect {
+    let p = |v: i32| (f64::from(v) * scale).round() as i32;
+    let (x, y) = (p(rect.x), p(rect.y));
+    Rect::new(x, y, p(rect.right()) - x, p(rect.bottom()) - y)
+}
+
 impl Decorations {
+    /// A solid rect; `rect` is in physical pixels.
     fn element(
         &mut self,
         key: (NodeId, u8),
@@ -114,6 +123,7 @@ impl Ri3 {
         if self.lock.is_locked() {
             return self.lock_elements(renderer, output);
         }
+        let scale = output.current_scale().fractional_scale();
         let theme = Theme::default();
         let mut elements = Vec::new();
         let origin = self
@@ -127,7 +137,7 @@ impl Ri3 {
         } else {
             &ABOVE_WINDOWS
         };
-        elements.extend(layer_elements(renderer, output, above));
+        elements.extend(layer_elements(renderer, output, above, scale));
         let local = |r: Rect| Rect::new(r.x - origin.x, r.y - origin.y, r.width, r.height);
 
         // Frames are tiled first, then floating from bottom to top; draw
@@ -138,13 +148,14 @@ impl Ri3 {
             };
             let c = local(frame.content);
             let loc = Point::from((c.x, c.y)) - window.geometry().loc;
-            elements.extend(window_elements(window, renderer, loc));
+            elements.extend(window_elements(window, renderer, loc, scale));
             let border = if frame.focused {
                 theme.focused_border()
             } else {
                 theme.unfocused_border()
             };
-            for (i, strip) in border_strips(local(frame.rect), c).into_iter().enumerate() {
+            let (outer, inner) = (physical(local(frame.rect), scale), physical(c, scale));
+            for (i, strip) in border_strips(outer, inner).into_iter().enumerate() {
                 let side = u8::try_from(i).unwrap_or(0);
                 if let Some(e) = self.decorations.element((frame.node, side), strip, border) {
                     elements.push(OutputElement::Solid(e));
@@ -158,17 +169,24 @@ impl Ri3 {
                 TitleState::Active | TitleState::Inactive => (theme.text_muted, theme.surface),
             };
             let rect = local(bar.rect);
-            if rect.width <= 0 || rect.height <= 0 {
+            let px = physical(rect, scale);
+            if px.width <= 0 || px.height <= 0 {
                 continue;
             }
-            let buffer = self.titles.buffer(bar.node, &bar.title, rect, fg, bg);
+            // Drawn at the physical size, shown at the logical one, so
+            // the text is sharp at any scale.
+            let buffer = self.titles.buffer(bar.node, &bar.title, px, scale, fg, bg);
+            let logical = smithay::utils::Size::from((
+                (f64::from(px.width) / scale).round() as i32,
+                (f64::from(px.height) / scale).round() as i32,
+            ));
             match MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
-                Point::<f64, Physical>::from((f64::from(rect.x), f64::from(rect.y))),
+                Point::<f64, Physical>::from((f64::from(px.x), f64::from(px.y))),
                 &buffer,
                 None,
                 None,
-                None,
+                Some(logical),
                 Kind::Unspecified,
             ) {
                 Ok(e) => elements.push(OutputElement::Memory(e)),
@@ -176,7 +194,7 @@ impl Ri3 {
             }
         }
         self.titles.prune();
-        elements.extend(layer_elements(renderer, output, &BELOW_WINDOWS));
+        elements.extend(layer_elements(renderer, output, &BELOW_WINDOWS, scale));
         self.decorations.prune();
         elements
     }
@@ -204,7 +222,12 @@ impl Ri3 {
 }
 
 /// Layer surfaces on `layers` (given top down), topmost first.
-fn layer_elements<R>(renderer: &mut R, output: &Output, layers: &[Layer]) -> Vec<OutputElement<R>>
+fn layer_elements<R>(
+    renderer: &mut R,
+    output: &Output,
+    layers: &[Layer],
+    scale: f64,
+) -> Vec<OutputElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + 'static,
@@ -220,8 +243,8 @@ where
                 AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
                     surface,
                     renderer,
-                    geo.loc.to_physical(1),
-                    Scale::from(1.0),
+                    geo.loc.to_physical_precise_round(scale),
+                    Scale::from(scale),
                     1.0,
                 )
                 .into_iter()
@@ -236,6 +259,7 @@ fn window_elements<R>(
     window: &Window,
     renderer: &mut R,
     loc: Point<i32, smithay::utils::Logical>,
+    scale: f64,
 ) -> Vec<OutputElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
@@ -244,8 +268,8 @@ where
     AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
         window,
         renderer,
-        loc.to_physical(1),
-        Scale::from(1.0),
+        loc.to_physical_precise_round(scale),
+        Scale::from(scale),
         1.0,
     )
     .into_iter()
@@ -256,6 +280,18 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn physical_rects_meet_without_gaps() {
+        let s = 1.25;
+        let a = physical(Rect::new(0, 0, 101, 10), s);
+        let b = physical(Rect::new(101, 0, 101, 10), s);
+        assert_eq!(a.right(), b.x);
+        assert_eq!(
+            physical(Rect::new(10, 20, 30, 40), 2.0),
+            Rect::new(20, 40, 60, 80)
+        );
+    }
 
     #[test]
     fn border_strips_surround_the_content() {

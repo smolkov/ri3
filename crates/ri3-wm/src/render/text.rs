@@ -38,11 +38,13 @@ pub struct TitleText {
 
 impl TitleText {
     /// The buffer for title bar `node`, drawn again only if needed.
+    /// `rect` is in physical pixels at `scale`.
     pub fn buffer(
         &mut self,
         node: NodeId,
         title: &str,
         rect: Rect,
+        scale: f64,
         fg: Rgba,
         bg: Rgba,
     ) -> MemoryRenderBuffer {
@@ -62,7 +64,17 @@ impl TitleText {
         let (fonts, cache) = self
             .fonts
             .get_or_insert_with(|| (FontSystem::new(), SwashCache::new()));
-        let pixels = rasterize(fonts, cache, title, rect.width, rect.height, fg, bg);
+        let padding = (f64::from(PADDING) * scale).round() as i32;
+        let pixels = rasterize(
+            fonts,
+            cache,
+            title,
+            rect.width,
+            rect.height,
+            padding,
+            fg,
+            bg,
+        );
         let buffer = MemoryRenderBuffer::from_slice(
             &pixels,
             Fourcc::Argb8888,
@@ -82,6 +94,7 @@ impl TitleText {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 /// `text` on `bg`, vertically centred and cut with "…" when too long, as
 /// ARGB8888 pixels (little endian: blue, green, red, alpha).
 pub fn rasterize(
@@ -90,6 +103,7 @@ pub fn rasterize(
     text: &str,
     width: i32,
     height: i32,
+    padding: i32,
     fg: Rgba,
     bg: Rgba,
 ) -> Vec<u8> {
@@ -97,7 +111,7 @@ pub fn rasterize(
     let mut pixels: Vec<u8> = std::iter::repeat_n([bg.2, bg.1, bg.0, bg.3], (w * h) as usize)
         .flatten()
         .collect();
-    if text.is_empty() || w <= 2 * PADDING || h == 0 {
+    if text.is_empty() || w <= 2 * padding || h == 0 {
         return pixels;
     }
     #[allow(clippy::cast_precision_loss)]
@@ -106,7 +120,7 @@ pub fn rasterize(
     let mut buffer = Buffer::new(fonts, Metrics::new(font_size, line_height));
     let mut b = buffer.borrow_with(fonts);
     #[allow(clippy::cast_precision_loss)]
-    b.set_size(Some((w - 2 * PADDING) as f32), Some(line_height));
+    b.set_size(Some((w - 2 * padding) as f32), Some(line_height));
     b.set_wrap(Wrap::None);
     b.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
     b.set_text(
@@ -126,8 +140,8 @@ pub fn rasterize(
         }
         for dy in 0..gh as i32 {
             for dx in 0..gw as i32 {
-                let (px, py) = (x + dx + PADDING, y + dy + top);
-                if px < 0 || py < 0 || px >= w - PADDING || py >= h {
+                let (px, py) = (x + dx + padding, y + dy + top);
+                if px < 0 || py < 0 || px >= w - padding || py >= h {
                     continue;
                 }
                 let i = ((py * w + px) * 4) as usize;
@@ -161,11 +175,11 @@ mod tests {
     fn title_draws_text_inside_the_padding() {
         let mut fonts = FontSystem::new();
         let mut cache = SwashCache::new();
-        let empty = rasterize(&mut fonts, &mut cache, "", 200, 20, FG, BG);
+        let empty = rasterize(&mut fonts, &mut cache, "", 200, 20, PADDING, FG, BG);
         assert_eq!(empty.len(), 200 * 20 * 4);
         assert_eq!(changed(&empty), 0);
         let long = "a very long window title that cannot fit ".repeat(10);
-        let pixels = rasterize(&mut fonts, &mut cache, &long, 200, 20, FG, BG);
+        let pixels = rasterize(&mut fonts, &mut cache, &long, 200, 20, PADDING, FG, BG);
         if fonts.db().faces().next().is_none() {
             return; // No fonts installed: nothing to draw with.
         }

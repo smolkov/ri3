@@ -254,10 +254,17 @@ impl Ri3 {
     fn on_axis<I: InputBackend>(&mut self, event: &I::PointerAxisEvent) {
         let source = event.source();
         let mut frame = AxisFrame::new(Event::time_msec(event)).source(source);
+        // `[input] scroll-factor`, which libinput does not have.
+        let factor = self
+            .input_devices
+            .scroll_factor(&smithay::backend::input::Device::name(&Event::device(
+                event,
+            )));
         for axis in [Axis::Horizontal, Axis::Vertical] {
             let amount = event
                 .amount(axis)
-                .or_else(|| event.amount_v120(axis).map(|v| v * 15.0 / 120.0));
+                .or_else(|| event.amount_v120(axis).map(|v| v * 15.0 / 120.0))
+                .map(|a| a * factor);
             if let Some(amount) = amount
                 && amount != 0.0
             {
@@ -265,7 +272,7 @@ impl Ri3 {
                     .relative_direction(axis, event.relative_direction(axis))
                     .value(axis, amount);
                 if let Some(v120) = event.amount_v120(axis) {
-                    frame = frame.v120(axis, v120 as i32);
+                    frame = frame.v120(axis, (v120 * factor) as i32);
                 }
             } else if source == AxisSource::Finger {
                 frame = frame.stop(axis);

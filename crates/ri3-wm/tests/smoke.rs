@@ -22,6 +22,11 @@ struct Ri3 {
 impl Ri3 {
     /// Starts ri3 with `config` in a runtime directory of its own.
     fn start(name: &str, config: &str) -> Self {
+        Self::start_with(name, config, &[])
+    }
+
+    /// Starts ri3 with extra environment variables.
+    fn start_with(name: &str, config: &str, env: &[(&str, &str)]) -> Self {
         let runtime = std::env::temp_dir().join(format!("ri3-smoke-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&runtime);
         std::fs::create_dir_all(&runtime).unwrap();
@@ -32,6 +37,8 @@ impl Ri3 {
             .env("XDG_RUNTIME_DIR", &runtime)
             .env_remove("RI3_SOCK")
             .env_remove("WAYLAND_DISPLAY")
+            .env_remove("RI3_HEADLESS_OUTPUTS")
+            .envs(env.iter().copied())
             .spawn()
             .unwrap();
         let socket = runtime.join("ri3/ipc.sock");
@@ -480,4 +487,106 @@ fn ri3_lock_locks_and_a_crash_keeps_it_locked() {
     let _ = Command::new("pkill")
         .args(["-KILL", "-f", &lock.display().to_string()])
         .status();
+}
+
+/// The output named `name` in `get_outputs`.
+fn output(ri3: &Ri3, name: &str) -> Value {
+    ri3.json(&["-t", "get_outputs"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["name"] == name)
+        .cloned()
+        .unwrap_or_else(|| panic!("no output {name}"))
+}
+
+#[test]
+fn outputs_follow_the_config_and_the_output_command() {
+    let config = r#"
+[output."B"]
+position = [0, 0]
+scale = 2
+primary = true
+
+[output."A"]
+position = [1280, 0]
+transform = "90"
+
+[workspace]
+output = { 5 = "ri3 headless A" }
+"#;
+    let ri3 = Ri3::start_with(
+        "outputs",
+        config,
+        &[("RI3_HEADLESS_OUTPUTS", "A=1920x1080,B=2560x1440")],
+    );
+    let b = output(&ri3, "B");
+    assert_eq!(
+        b["rect"],
+        json!({"x": 0, "y": 0, "width": 1280, "height": 720})
+    );
+    assert_eq!(b["scale"], 2.0);
+    assert_eq!(b["primary"], true);
+    assert_eq!(b["focused"], true, "the primary output has the focus");
+    assert_eq!(b["current_workspace"], 1, "and workspace 1");
+    assert_eq!(
+        b["current_mode"],
+        json!({"width": 2560, "height": 1440, "refresh": 60000})
+    );
+    let a = output(&ri3, "A");
+    assert_eq!(
+        a["rect"],
+        json!({"x": 1280, "y": 0, "width": 1080, "height": 1920})
+    );
+    assert_eq!(a["transform"], "90");
+    assert_eq!(a["match"], "ri3 headless A");
+    assert_eq!(a["current_workspace"], 5, "workspace 5 is tied to A");
+
+    // Turned off, A leaves the tree but is still listed.
+    assert_eq!(ri3.json(&["output", "A", "disable"]), json!({"ok": true}));
+    let a = output(&ri3, "A");
+    assert_eq!(a["enabled"], false);
+    assert!(a.get("rect").is_none());
+    assert_eq!(
+        ri3.json(&["-t", "get_outputs"]).as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(ri3.json(&["output", "A", "toggle"]), json!({"ok": true}));
+    assert_eq!(output(&ri3, "A")["enabled"], true);
+
+    // Runtime changes are checked like the config.
+    assert_eq!(
+        ri3.json(&["output", "current", "scale", "2.5"]),
+        json!({"ok": true})
+    );
+    assert_eq!(output(&ri3, "B")["rect"]["width"], 1024);
+    // At 1.5, B would reach into A.
+    let out = ri3.msg(&["output", "B", "scale", "1.5"]);
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("B overlaps A"),
+        "{out:?}"
+    );
+    let out = ri3.msg(&["output", "A", "mode", "800x600"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("A has no mode 800x600"));
+    let out = ri3.msg(&["output", "C", "enable"]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("no display `C`"));
+
+    // A config whose outputs overlap is refused; the old one stays.
+    std::fs::write(
+        ri3.runtime.join("config"),
+        "[output.\"A\"]\nposition = [0, 0]\n[output.\"B\"]\nposition = [100, 0]\n",
+    )
+    .unwrap();
+    let out = ri3.msg(&["reload"]);
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("overlaps"),
+        "{out:?}"
+    );
+    // `reload` drops the runtime changes.
+    ri3.config(config);
+    assert_eq!(output(&ri3, "B")["rect"]["width"], 1280);
+
+    // Input devices: none headless, but the request works.
+    assert_eq!(ri3.json(&["-t", "get_inputs"]), json!([]));
 }

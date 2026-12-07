@@ -2,15 +2,17 @@
 //! input with libinput, and gets access to both through libseat.
 //!
 //! Only the primary GPU is used. Its connectors are scanned when it
-//! changes, so screens can be plugged in and out; they are placed left to
-//! right, each at its preferred mode. Each screen draws when something
-//! asked for a redraw, at most once per vblank.
+//! changes, so screens can be plugged in and out. Where they go and their
+//! modes come from `[output]` (`crate::displays`); this backend sets the
+//! modes and turns screens off. Each screen draws when something asked
+//! for a redraw, at most once per vblank.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
-use ri3_core::geometry::Rect;
+use ri3_core::edid::{self, Identity};
+use ri3_core::outputs::Head;
 use ri3_core::theme::Theme;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
@@ -28,11 +30,12 @@ use smithay::backend::udev::{UdevBackend, UdevEvent, all_gpus, primary_gpu};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
-use smithay::reexports::drm::control::{Device as _, ModeTypeFlags, connector, crtc};
+use smithay::reexports::drm::control::{
+    Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc,
+};
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
-use smithay::reexports::wayland_server::backend::GlobalId;
-use smithay::utils::{DeviceFd, Transform};
+use smithay::utils::DeviceFd;
 use tracing::{debug, error, info, warn};
 
 use super::Backend;
@@ -90,8 +93,13 @@ struct Screen {
     name: String,
     connector: connector::Handle,
     output: Output,
-    global: GlobalId,
     surface: Surface,
+    /// The modes the connector offers, as DRM gives them.
+    modes: Vec<DrmMode>,
+    /// The mode set now.
+    mode: DrmMode,
+    /// Turned off by `enabled = false`.
+    off: bool,
     /// A frame is on its way to the screen; the next one waits for it.
     pending: bool,
     /// Something changed while a frame was pending.
@@ -119,7 +127,7 @@ impl TtyData {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
-        for screen in gpu.screens.values_mut() {
+        for screen in gpu.screens.values_mut().filter(|s| !s.off) {
             if on {
                 screen.surface.reset_buffers();
                 screen.pending = false;
@@ -188,6 +196,16 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
         .insert_source(
             LibinputInputBackend::new(libinput.clone()),
             |event, (), state| {
+                match &event {
+                    smithay::backend::input::InputEvent::DeviceAdded { device } => {
+                        let rules = state.config.inputs.clone();
+                        state.input_devices.added(device.clone(), &rules);
+                    }
+                    smithay::backend::input::InputEvent::DeviceRemoved { device } => {
+                        state.input_devices.removed(device);
+                    }
+                    _ => {}
+                }
                 state.handle_input(event);
             },
         )
@@ -383,7 +401,7 @@ impl TtyData {
         for crtc in gone {
             if let Some(screen) = gpu.screens.remove(&crtc) {
                 info!("screen {} unplugged", screen.name);
-                remove_screen(state, screen);
+                state.disconnect_display(&screen.name);
             }
         }
 
@@ -395,7 +413,7 @@ impl TtyData {
             let used: HashSet<crtc::Handle> = gpu
                 .screens
                 .keys()
-                .chain(added.iter().map(|(c, _, _)| c))
+                .chain(added.iter().map(|(c, _, _, _)| c))
                 .copied()
                 .collect();
             let crtc = info
@@ -414,24 +432,30 @@ impl TtyData {
                 .iter()
                 .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
                 .unwrap_or(&info.modes()[0]);
-            added.push((crtc, name, (info.clone(), *mode)));
+            let id = read_edid(device, info.handle())
+                .and_then(|e| edid::parse(&e))
+                .unwrap_or_else(Identity::unknown);
+            added.push((crtc, name, (info.clone(), *mode), id));
         }
 
-        for (crtc, name, (info, drm_mode)) in added {
+        let mut heads = Vec::new();
+        for (crtc, name, (info, drm_mode), id) in added {
             let (w, h) = info.size().unwrap_or((0, 0));
             let output = Output::new(
                 name.clone(),
                 PhysicalProperties {
                     size: (i32::try_from(w).unwrap_or(0), i32::try_from(h).unwrap_or(0)).into(),
                     subpixel: Subpixel::Unknown,
-                    make: "Unknown".into(),
-                    model: "Unknown".into(),
+                    make: id.make.clone(),
+                    model: id.model.clone(),
                 },
             );
             let mode = Mode::from(drm_mode);
             output.set_preferred(mode);
-            output.change_current_state(Some(mode), Some(Transform::Normal), None, None);
-            let global = output.create_global::<Ri3>(&state.display_handle);
+            output.change_current_state(Some(mode), None, None, None);
+            for m in info.modes() {
+                output.add_mode(Mode::from(*m));
+            }
 
             let mut renderer = match self.gpus.single_renderer(&gpu.render_node) {
                 Ok(r) => r,
@@ -453,43 +477,120 @@ impl TtyData {
                 Ok(surface) => {
                     let (mw, mh) = drm_mode.size();
                     info!("screen {name}: {mw}x{mh}@{}", drm_mode.vrefresh());
+                    let mut modes: Vec<ri3_core::outputs::Mode> = Vec::new();
+                    for m in info.modes() {
+                        let m = crate::displays::from_smithay_mode(Mode::from(*m));
+                        if !modes.contains(&m) {
+                            modes.push(m);
+                        }
+                    }
+                    let preferred = crate::displays::from_smithay_mode(mode);
+                    heads.push((
+                        Head {
+                            name: name.clone(),
+                            make: id.make,
+                            model: id.model,
+                            serial: id.serial,
+                            preferred: modes.iter().position(|m| *m == preferred),
+                            modes,
+                        },
+                        output.clone(),
+                    ));
                     gpu.screens.insert(
                         crtc,
                         Screen {
                             name,
                             connector: info.handle(),
                             output,
-                            global,
                             surface,
+                            modes: info.modes().to_vec(),
+                            mode: drm_mode,
+                            off: false,
                             pending: false,
                             redraw: true,
                         },
                     );
                 }
+                Err(e) => error!("screen {name}: {e}"),
+            }
+        }
+        if !heads.is_empty() {
+            state.connect_displays(heads);
+        }
+        self.apply_modes(state);
+        self.render_all(state);
+    }
+
+    /// Sets each screen's mode as planned, and turns screens off and on.
+    pub fn apply_modes(&mut self, state: &mut Ri3) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        for screen in gpu.screens.values_mut() {
+            let Some(placed) = state
+                .displays
+                .connected
+                .get(&screen.name)
+                .and_then(|d| d.placed.as_ref())
+            else {
+                continue;
+            };
+            if !placed.enabled {
+                if !screen.off {
+                    screen.off = true;
+                    if let Err(e) = screen.surface.with_compositor(|c| c.clear()) {
+                        warn!("screen {}: cannot turn it off: {e}", screen.name);
+                    }
+                }
+                continue;
+            }
+            if screen.off {
+                screen.off = false;
+                screen.surface.reset_buffers();
+                screen.pending = false;
+                screen.redraw = true;
+            }
+            let want = placed.mode;
+            let current = crate::displays::from_smithay_mode(Mode::from(screen.mode));
+            if current == want {
+                continue;
+            }
+            let Some(drm_mode) = screen
+                .modes
+                .iter()
+                .find(|m| crate::displays::from_smithay_mode(Mode::from(**m)) == want)
+                .copied()
+            else {
+                continue;
+            };
+            let mut renderer = match self.gpus.single_renderer(&gpu.render_node) {
+                Ok(r) => r,
                 Err(e) => {
-                    error!("screen {name}: {e}");
-                    state.display_handle.remove_global::<Ri3>(global);
+                    error!("renderer: {e}");
+                    return;
+                }
+            };
+            let elements = DrmOutputRenderElements::<TtyRenderer<'_>, OutputElement<_>>::default();
+            match screen.surface.use_mode(drm_mode, &mut renderer, &elements) {
+                Ok(()) => {
+                    info!("screen {}: mode {want}", screen.name);
+                    screen.mode = drm_mode;
+                    screen.pending = false;
+                    screen.redraw = true;
+                }
+                Err(e) => {
+                    // The driver refused: back to the mode that works.
+                    warn!("screen {}: cannot set {want}: {e}", screen.name);
+                    screen.output.change_current_state(
+                        Some(Mode::from(screen.mode)),
+                        None,
+                        None,
+                        None,
+                    );
                 }
             }
         }
-
-        // Place the screens left to right, in name order.
-        let mut screens: Vec<&Screen> = gpu.screens.values().collect();
-        screens.sort_by(|a, b| a.name.cmp(&b.name));
-        let mut x = 0;
-        for screen in screens {
-            let size = screen
-                .output
-                .current_mode()
-                .map(|m| m.size)
-                .unwrap_or_default();
-            screen
-                .output
-                .change_current_state(None, None, None, Some((x, 0).into()));
-            state.add_output(screen.output.clone(), Rect::new(x, 0, size.w, size.h));
-            x += size.w;
-        }
-        self.render_all(state);
+        self.schedule_render();
     }
 
     fn pause(&mut self) {
@@ -563,7 +664,7 @@ impl TtyData {
         let Some(screen) = gpu.screens.get_mut(&crtc) else {
             return;
         };
-        if !self.active || screen.pending || self.screens_off {
+        if !self.active || screen.pending || self.screens_off || screen.off {
             screen.redraw = true;
             return;
         }
@@ -589,11 +690,11 @@ impl TtyData {
         if let Some(geo) = state.space.output_geometry(&screen.output)
             && geo.to_f64().contains(pointer)
         {
-            elements.extend(
-                state
-                    .cursor
-                    .elements(&mut renderer, pointer - geo.loc.to_f64()),
-            );
+            elements.extend(state.cursor.elements(
+                &mut renderer,
+                pointer - geo.loc.to_f64(),
+                screen.output.current_scale().fractional_scale(),
+            ));
         }
         elements.extend(state.output_elements(&mut renderer, &screen.output, &layout));
 
@@ -665,6 +766,29 @@ impl TtyData {
 }
 
 fn remove_screen(state: &mut Ri3, screen: Screen) {
-    state.remove_output(&screen.output);
-    state.display_handle.remove_global::<Ri3>(screen.global);
+    state.disconnect_display(&screen.name);
+}
+
+/// Applies the planned modes, when the TTY backend runs; see
+/// [`TtyData::apply_modes`].
+pub fn apply_modes(state: &mut Ri3) {
+    with_tty(state, |t, state| t.apply_modes(state));
+}
+
+/// The connector's EDID blob, if it has one.
+fn read_edid(
+    device: &impl smithay::reexports::drm::control::Device,
+    conn: connector::Handle,
+) -> Option<Vec<u8>> {
+    let props = device.get_properties(conn).ok()?;
+    let (ids, values) = props.as_props_and_values();
+    for (&id, &value) in ids.iter().zip(values) {
+        let info = device.get_property(id).ok()?;
+        if info.name().to_bytes() == b"EDID" {
+            return (value != 0)
+                .then(|| device.get_property_blob(value).ok())
+                .flatten();
+        }
+    }
+    None
 }

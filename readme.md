@@ -56,6 +56,38 @@ use its own, `sudo cp crates/ri3-lock/pam.d/ri3-lock /etc/pam.d/`. If
 the lock screen crashes the session stays locked and `ri3` starts it
 again. All of it: [`spec/lock-screen.md`](spec/lock-screen.md).
 
+## Displays and input devices
+
+Displays are placed left to right at their best mode until the config
+says otherwise. `ri3msg -t get_outputs` shows each one's `match`
+string, which stays the same on any port:
+
+```toml
+[output."eDP-1"]
+scale = 1.5
+
+[output."Dell Inc. DELL U2720Q 3ZPBZ63"]
+mode     = "3840x2160@60"
+scale    = 2.0
+position = [-1920, 0]       # left of the laptop screen
+primary  = true             # focus and workspace 1 start here
+
+[workspace]
+output = { 1 = "Dell Inc. DELL U2720Q 3ZPBZ63", 9 = "eDP-1" }
+
+[input."type:touchpad"]
+tap            = true       # the default, as natural-scroll
+natural-scroll = false
+
+[input."Logitech G502"]     # names from `ri3msg -t get_inputs`
+accel-profile = "flat"
+accel-speed   = -0.3
+```
+
+`ri3msg output eDP-1 scale 2` or `ri3msg output current disable` tries
+a change until the next `reload`. All of it:
+[`spec/configuration.md`](spec/configuration.md#displays).
+
 ## Status bar
 
 `ri3` starts its own bar, `ri3-status`, on every output. With no

@@ -2,6 +2,8 @@
 
 mod backend;
 mod bar;
+mod devices;
+mod displays;
 mod handlers;
 mod headless;
 mod idle;

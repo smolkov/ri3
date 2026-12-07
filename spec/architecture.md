@@ -96,7 +96,10 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
 - A Unix socket at `$XDG_RUNTIME_DIR/ri3/ipc.sock`; its path is also in
   `RI3_SOCK`.
 - Clients send commands and get the result.
-- Clients can read the tree, workspaces, outputs, the bar config
+- Clients can read the tree, workspaces, outputs (with make, model,
+  modes and scale, also those turned off; see
+  [Displays](configuration.md#displays)), input devices with their
+  settings (`get_inputs`), the bar config
   (`get_bar_config`), the sound config (`get_sound_config`), the
   runner config (`get_runner_config`) and the current mode's key
   bindings with the mode names (`get_bindings`) as JSON.

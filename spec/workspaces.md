@@ -11,8 +11,10 @@ marked **(proposal)**.
   only workspaces that exist.
 - Each output shows one workspace. Switching to a workspace that is
   visible on another output moves focus to that output.
-- A workspace can be tied to an output in the config; it then always
-  opens there.
+- A workspace can be tied to an output in the config (`[workspace]
+  output`, see [Displays](configuration.md#displays)); while that
+  output is connected, the workspace is created there, and a newly
+  connected output first shows a free workspace tied to it.
 
 Commands:
 

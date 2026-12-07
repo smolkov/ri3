@@ -11,6 +11,7 @@
 //! {"type":"get_tree"}                         → the tree, root first
 //! {"type":"get_workspaces"}                   → [{"num":1,"output":"DP-1",…}, …]
 //! {"type":"get_outputs"}                      → [{"name":"DP-1",…}, …]
+//! {"type":"get_inputs"}                       → [{"name":"…","type":"touchpad","settings":{…}}, …]
 //! {"type":"get_bar_config"}                   → `[bar]` as JSON (see `config::Bar`)
 //! {"type":"get_sound_config"}                 → `[sound]` as JSON: {"step":5}
 //! {"type":"get_runner_config"}                → {"terminal":"foot","font":{…}}
@@ -82,6 +83,7 @@ pub enum Request {
     GetTree,
     GetWorkspaces,
     GetOutputs,
+    GetInputs,
     GetBarConfig,
     GetSoundConfig,
     GetRunnerConfig,
@@ -276,6 +278,24 @@ pub trait Handler {
     fn locked(&self) -> bool {
         false
     }
+    /// Every connected output, also those turned off; empty when the
+    /// backend knows nothing beyond the tree.
+    fn output_info(&self) -> Vec<crate::outputs::OutputInfo> {
+        Vec::new()
+    }
+    /// The input devices and the settings in effect.
+    fn inputs(&self) -> Vec<InputInfo> {
+        Vec::new()
+    }
+}
+
+/// One input device for `get_inputs`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct InputInfo {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: crate::config::DeviceKind,
+    pub settings: crate::config::InputSettings,
 }
 
 /// One client: its unfinished input line and its subscriptions.
@@ -332,7 +352,8 @@ impl Connection {
                 tree
             }
             Request::GetWorkspaces => workspaces_json(handler.tree()),
-            Request::GetOutputs => outputs_json(handler.tree()),
+            Request::GetOutputs => outputs_json(handler.tree(), &handler.output_info()),
+            Request::GetInputs => serde_json::to_value(handler.inputs()).unwrap_or(Value::Null),
             Request::GetBarConfig => serde_json::to_value(handler.bar()).unwrap_or(Value::Null),
             Request::GetSoundConfig => serde_json::to_value(handler.sound()).unwrap_or(Value::Null),
             Request::GetRunnerConfig => serde_json::to_value(RunnerConfig {
@@ -465,22 +486,39 @@ pub fn workspaces_json(tree: &Tree) -> Value {
     Value::Array(list)
 }
 
-pub fn outputs_json(tree: &Tree) -> Value {
+/// The outputs in the tree, with what `info` adds; outputs in `info`
+/// that are turned off come after, without `rect`.
+pub fn outputs_json(tree: &Tree, info: &[crate::outputs::OutputInfo]) -> Value {
     let focused = tree.focused_output();
-    let list: Vec<Value> = tree
+    let mut list: Vec<Value> = tree
         .outputs()
         .into_iter()
         .map(|o| {
-            json!({
+            let name = tree.output_name(o);
+            let mut v = json!({
                 "id": o.get(),
-                "name": tree.output_name(o),
+                "name": name,
                 "rect": tree.output_rect(o),
                 "usable": tree.output_usable(o),
                 "focused": o == focused,
                 "current_workspace": tree.visible_workspace(o).map(|w| tree.workspace_num(w)),
-            })
+            });
+            if let Some(i) = info.iter().find(|i| i.name == name)
+                && let (Value::Object(extra), Value::Object(out)) =
+                    (serde_json::to_value(i).unwrap_or(Value::Null), &mut v)
+            {
+                for (k, x) in extra {
+                    out.entry(k).or_insert(x);
+                }
+            }
+            v
         })
         .collect();
+    for i in info {
+        if tree.output_by_name(&i.name).is_none() {
+            list.push(serde_json::to_value(i).unwrap_or(Value::Null));
+        }
+    }
     Value::Array(list)
 }
 

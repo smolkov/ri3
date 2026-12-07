@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use crate::config::{ModeSpec, Transform};
 use crate::geometry::Direction;
 use crate::tree::{Layout, Tree, TreeError, WindowId, WorkspaceTarget};
 
@@ -40,6 +41,84 @@ pub enum Command {
     Runner,
     /// Locks the session with the `[lock] command`.
     Lock,
+    /// Changes a display until the next `reload`. `output` is a connector,
+    /// a match string or `current`.
+    Output {
+        output: String,
+        change: OutputChange,
+    },
+}
+
+/// What `output <name> …` changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputChange {
+    Mode(ModeSpec),
+    /// In 120ths, the protocol's unit.
+    Scale(u32),
+    Position(i32, i32),
+    Transform(Transform),
+    Enable,
+    Disable,
+    Toggle,
+}
+
+impl OutputChange {
+    /// The scale as a number.
+    pub fn scale(n: u32) -> f64 {
+        f64::from(n) / 120.0
+    }
+
+    fn parse(words: &[&str]) -> Result<Self, String> {
+        let one = |rest: &[&str], what: &str| match rest {
+            [v] => Ok(v.to_string()),
+            [] => Err(format!("needs a {what}")),
+            _ => Err(format!("too many words after the {what}")),
+        };
+        match words {
+            ["mode", rest @ ..] => ModeSpec::parse(&one(rest, "mode")?).map(Self::Mode),
+            ["scale", rest @ ..] => {
+                let s = one(rest, "scale")?;
+                let v: f64 = s.parse().map_err(|_| format!("bad scale `{s}`"))?;
+                let v = crate::config::outputs::check_scale(v)?;
+                Ok(Self::Scale((v * 120.0).round() as u32))
+            }
+            ["position", x, y] => match (x.parse(), y.parse()) {
+                (Ok(x), Ok(y)) => Ok(Self::Position(x, y)),
+                _ => Err(format!("bad position `{x} {y}`")),
+            },
+            ["position", ..] => Err("needs a position: <x> <y>".into()),
+            ["transform", rest @ ..] => {
+                Transform::parse(&one(rest, "transform")?).map(Self::Transform)
+            }
+            ["enable"] => Ok(Self::Enable),
+            ["disable"] => Ok(Self::Disable),
+            ["toggle"] => Ok(Self::Toggle),
+            [w, ..] if ["enable", "disable", "toggle"].contains(w) => {
+                Err(format!("too many words after `{w}`"))
+            }
+            [w, ..] => Err(format!(
+                "unknown output change `{w}`; use mode, scale, position, transform, enable, disable or toggle"
+            )),
+            [] => Err(
+                "needs a change: mode, scale, position, transform, enable, disable or toggle"
+                    .into(),
+            ),
+        }
+    }
+}
+
+impl fmt::Display for OutputChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Mode(m) => write!(f, "mode {m}"),
+            Self::Scale(n) => write!(f, "scale {}", Self::scale(*n)),
+            Self::Position(x, y) => write!(f, "position {x} {y}"),
+            Self::Transform(t) => write!(f, "transform {}", t.name()),
+            Self::Enable => f.write_str("enable"),
+            Self::Disable => f.write_str("disable"),
+            Self::Toggle => f.write_str("toggle"),
+        }
+    }
 }
 
 /// What `ri3-status` does for a [`Command::Ui`]: open a quick panel, or
@@ -101,6 +180,11 @@ pub enum Effect {
     Runner,
     /// Lock the session, unless it is locked.
     Lock,
+    /// Change an output; the caller finds it and checks the change.
+    Output {
+        output: String,
+        change: OutputChange,
+    },
 }
 
 /// A command that could not be parsed or run.
@@ -260,6 +344,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         description: "Lock the session.",
     },
     CommandInfo {
+        name: "output",
+        args: &[Arg::Text("display and change, such as `current scale 1.5`")],
+        description: "Change a display until the next reload.",
+    },
+    CommandInfo {
         name: "command-panel",
         args: &[],
         description: "Open or close the command panel.",
@@ -346,6 +435,26 @@ pub fn parse(text: &str) -> Result<Vec<Command>, CommandError> {
 }
 
 impl Command {
+    /// `output <name> <change>`; a name with spaces is quoted.
+    fn parse_output(text: &str) -> Result<Self, String> {
+        let rest = text.trim_start()["output".len()..].trim_start();
+        let (output, rest) = match rest.strip_prefix('"') {
+            Some(quoted) => quoted
+                .split_once('"')
+                .ok_or_else(|| "the display name has no closing `\"`".to_owned())?,
+            None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+        };
+        let output = output.trim();
+        if output.is_empty() {
+            return Err("needs a display: a connector, a match string or `current`".into());
+        }
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        Ok(Self::Output {
+            output: output.to_owned(),
+            change: OutputChange::parse(&words)?,
+        })
+    }
+
     /// Parses a single command, without `;`.
     pub fn parse(text: &str) -> Result<Self, String> {
         let words: Vec<&str> = text.split_whitespace().collect();
@@ -469,6 +578,8 @@ impl Command {
             ["mic", ..] => Err("needs mute toggle".into()),
             ["runner", rest @ ..] => end(rest, Self::Runner),
             ["lock", rest @ ..] => end(rest, Self::Lock),
+            ["output"] => Err("needs a display: a connector, a match string or `current`".into()),
+            ["output", ..] => Self::parse_output(text),
             ["command-panel", rest @ ..] => end(rest, Self::Ui(UiAction::CommandPanel)),
             [name, ..] => Err(format!("unknown command `{name}`")),
         }
@@ -521,6 +632,17 @@ impl Command {
             Self::Ui(a) => return Ok(vec![Effect::Ui(*a)]),
             Self::Runner => return Ok(vec![Effect::Runner]),
             Self::Lock => return Ok(vec![Effect::Lock]),
+            Self::Output { output, change } => {
+                let output = if output == "current" {
+                    tree.output_name(tree.focused_output()).to_owned()
+                } else {
+                    output.clone()
+                };
+                return Ok(vec![Effect::Output {
+                    output,
+                    change: *change,
+                }]);
+            }
         }
         Ok(Vec::new())
     }
@@ -571,6 +693,10 @@ impl fmt::Display for Command {
             Self::Ui(a) => f.write_str(a.name()),
             Self::Runner => f.write_str("runner"),
             Self::Lock => f.write_str("lock"),
+            Self::Output { output, change } if output.contains(' ') => {
+                write!(f, "output \"{output}\" {change}")
+            }
+            Self::Output { output, change } => write!(f, "output {output} {change}"),
         }
     }
 }
@@ -650,6 +776,14 @@ mod tests {
             "mic mute toggle",
             "runner",
             "lock",
+            "output eDP-1 mode 2560x1440@59.95",
+            "output eDP-1 mode preferred",
+            "output current scale 1.5",
+            "output DP-1 position -1920 0",
+            "output DP-1 transform flipped-90",
+            "output \"Dell Inc. DELL U2720Q 3ZPBZ63\" disable",
+            "output DP-1 enable",
+            "output DP-1 toggle",
             "command-panel",
         ] {
             let cmds = parse(text).unwrap();
@@ -684,6 +818,7 @@ mod tests {
             let mut lines = vec![info.name.to_owned()];
             for arg in info.args {
                 let choices = match arg {
+                    Arg::Text(_) if info.name == "output" => vec!["current scale 2".to_owned()],
                     Arg::Text(_) => vec!["foot -e htop".to_owned()],
                     a => a.choices(&modes),
                 };
@@ -708,6 +843,39 @@ mod tests {
             }
         }
         assert!(count > 60, "{count}");
+    }
+
+    #[test]
+    fn output_commands() {
+        let mut t = Tree::new(TreeOptions::default());
+        t.add_output("eDP-1", crate::geometry::Rect::new(0, 0, 1920, 1080));
+        assert_eq!(
+            run(&mut t, "output current scale 1.25").unwrap(),
+            [Effect::Output {
+                output: "eDP-1".into(),
+                change: OutputChange::Scale(150),
+            }]
+        );
+        let err = |text: &str| parse(text).unwrap_err().message;
+        assert_eq!(
+            err("output"),
+            "needs a display: a connector, a match string or `current`"
+        );
+        assert_eq!(
+            err("output DP-1"),
+            "needs a change: mode, scale, position, transform, enable, disable or toggle"
+        );
+        assert_eq!(
+            err("output DP-1 scale 9"),
+            "scale must be from 1 to 4, got 9"
+        );
+        assert_eq!(err("output DP-1 position 10"), "needs a position: <x> <y>");
+        assert!(err("output DP-1 spin").starts_with("unknown output change `spin`"));
+        assert!(err("output \"Dell disable").contains("no closing"));
+        assert_eq!(
+            err("output DP-1 enable now"),
+            "too many words after `enable`"
+        );
     }
 
     #[test]
