@@ -2,8 +2,10 @@
 //! palette, colours, fonts, keys and the filtered list. See `spec/theme.md` and
 //! `spec/architecture.md#ui-toolkit`.
 
+pub mod history;
 pub mod key;
 pub mod list;
+pub mod list_view;
 pub mod text;
 
 pub use key::Key;

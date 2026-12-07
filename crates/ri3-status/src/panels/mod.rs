@@ -2,9 +2,12 @@
 //! switch and close, and where they go. The rules are a small state
 //! machine with no I/O; `app.rs` turns its answers into layer surfaces.
 //!
-//! One panel is open at a time, in one layer surface. Switching from one
-//! panel to the other keeps the surface, so the keyboard stays with it.
+//! One panel is open at a time. Switching between the quick panels keeps
+//! their surface, so the keyboard stays with it; the command panel
+//! (`spec/panels.md#command-panel`) has a surface of its own, placed
+//! like the runner.
 
+pub mod commands;
 pub mod sound;
 pub mod wifi;
 
@@ -24,9 +27,15 @@ pub const PAD: f32 = 8.0;
 pub enum Kind {
     Wifi,
     Sound,
+    Commands,
 }
 
 impl Kind {
+    /// A quick panel, opened from a bar block.
+    pub fn is_quick(self) -> bool {
+        self != Self::Commands
+    }
+
     /// The panel a bar block opens.
     pub fn of(block: &Block) -> Option<Self> {
         match block {
@@ -92,16 +101,19 @@ impl Panels {
         }
     }
 
-    /// The pointer moved onto a block: while the other panel is open on
-    /// this bar, this block's panel takes its place.
+    /// The pointer moved onto a block: while the other quick panel is
+    /// open on this bar, this block's panel takes its place.
     pub fn hover(&mut self, kind: Kind, output: &str) -> Change {
         match &self.open {
-            Some(o) if o.kind != kind && o.output == output => self.show(kind, output),
+            Some(o) if o.kind != kind && o.kind.is_quick() && o.output == output => {
+                self.show(kind, output)
+            }
             _ => Change::None,
         }
     }
 
-    /// `wifi-panel` or `sound-panel`: toggles the panel, on `output`.
+    /// `wifi-panel`, `sound-panel` or `command-panel`: toggles the
+    /// panel, on `output`.
     pub fn command(&mut self, kind: Kind, output: &str) -> Change {
         if self.open.as_ref().is_some_and(|o| o.kind == kind) {
             self.close()
@@ -336,6 +348,20 @@ mod tests {
         assert_eq!(p.command(Kind::Sound, "HDMI-A-1"), Change::Close);
         p.command(Kind::Sound, "DP-1");
         assert!(matches!(p.command(Kind::Wifi, "DP-1"), Change::Show(o) if o.kind == Kind::Wifi));
+    }
+
+    #[test]
+    fn the_command_panel_and_a_quick_panel_replace_each_other() {
+        let mut p = Panels::default();
+        p.click(Kind::Wifi, "DP-1");
+        assert!(
+            matches!(p.command(Kind::Commands, "DP-1"), Change::Show(o) if o.kind == Kind::Commands)
+        );
+        // Hovering over a block does not replace the command panel.
+        assert_eq!(p.hover(Kind::Sound, "DP-1"), Change::None);
+        assert!(matches!(p.command(Kind::Sound, "DP-1"), Change::Show(o) if o.kind == Kind::Sound));
+        p.command(Kind::Commands, "DP-1");
+        assert_eq!(p.command(Kind::Commands, "DP-1"), Change::Close);
     }
 
     #[test]

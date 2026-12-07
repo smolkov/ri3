@@ -13,7 +13,7 @@ predictable for everyone involved.
 | [0002](0002-status-bar.md) | Status bar | done |
 | [0003](0003-quick-panels.md) | Quick panels | done |
 | [0004](0004-application-runner.md) | Application runner | done |
-| [0005](0005-command-panel.md) | Command panel | draft |
+| [0005](0005-command-panel.md) | Command panel | done |
 
 
 

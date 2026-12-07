@@ -186,6 +186,10 @@ impl Handler for Ri3 {
         self.config.runner.clone()
     }
 
+    fn bindings(&self) -> ipc::Bindings {
+        ipc::Bindings::new(&self.config, &self.mode)
+    }
+
     fn layer_focus(&self) -> Option<String> {
         self.keyboard_layer_namespace()
     }

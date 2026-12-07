@@ -1,12 +1,13 @@
 //! Starting an application through `ri3`, and keeping the history.
 
-use std::collections::HashSet;
-
+use ri3_ui::history;
 use tracing::{info, warn};
 
 use crate::apps::{App, exec};
-use crate::history;
 use crate::ipc::Client;
+
+/// The runner's history file, of desktop ids.
+pub const HISTORY: &str = "runner-history";
 
 /// Starts `app` with an `exec` command, so `ri3` starts it with the
 /// session's environment and it outlives the runner. Then writes the
@@ -18,12 +19,12 @@ pub fn app(client: &mut Client, app: &App, apps: &[App], terminal: &str) -> Resu
     let line = app.command_line(terminal);
     info!("starting {}: {line}", app.id);
     client.command(&format!("exec {line}"))?;
-    let Some(path) = history::path() else {
+    let Some(path) = history::path(HISTORY) else {
         warn!("history: neither XDG_STATE_HOME nor HOME is set");
         return Ok(());
     };
-    let known: HashSet<&str> = apps.iter().map(|a| a.id.as_str()).collect();
-    let new = history::started(&history::read(&path), &app.id, &known);
+    let known = |id: &str| apps.iter().any(|a| a.id == id);
+    let new = history::pushed(&history::read(&path), &app.id, known);
     if let Err(e) = history::write(&path, &new) {
         warn!("history {}: {e}", path.display());
     }

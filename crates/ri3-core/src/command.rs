@@ -50,16 +50,18 @@ pub enum UiAction {
     VolumeDown,
     VolumeMuteToggle,
     MicMuteToggle,
+    CommandPanel,
 }
 
 impl UiAction {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::WifiPanel,
         Self::SoundPanel,
         Self::VolumeUp,
         Self::VolumeDown,
         Self::VolumeMuteToggle,
         Self::MicMuteToggle,
+        Self::CommandPanel,
     ];
 
     /// The command text, which is also the `action` of the `ui` event.
@@ -71,6 +73,7 @@ impl UiAction {
             Self::VolumeDown => "volume down",
             Self::VolumeMuteToggle => "volume mute toggle",
             Self::MicMuteToggle => "mic mute toggle",
+            Self::CommandPanel => "command-panel",
         }
     }
 
@@ -112,111 +115,165 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
+/// One argument of a command, as the command panel asks for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arg {
+    /// One of these words, in this order.
+    Words(&'static [&'static str]),
+    /// `1` to `10`, `next`, `prev` or `back-and-forth`.
+    Workspace,
+    /// A key binding mode's name.
+    Mode,
+    /// Free text, named for the user, such as `program`.
+    Text(&'static str),
+    /// This word, or nothing.
+    Optional(&'static str),
+}
+
+impl Arg {
+    /// The choices the panel offers; `modes` are the config's mode names.
+    /// An empty choice stands for an `Optional` word left out. `Text`
+    /// offers none.
+    pub fn choices(self, modes: &[String]) -> Vec<String> {
+        match self {
+            Self::Words(words) => words.iter().map(|w| (*w).to_owned()).collect(),
+            Self::Workspace => (1..=10)
+                .map(|n| n.to_string())
+                .chain(["next", "prev", "back-and-forth"].map(str::to_owned))
+                .collect(),
+            Self::Mode => modes.to_vec(),
+            Self::Text(_) => Vec::new(),
+            Self::Optional(word) => vec![String::new(), word.to_owned()],
+        }
+    }
+}
+
 /// A command's name, arguments and one-line description, for the command
-/// panel and `list_commands`.
+/// panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommandInfo {
     pub name: &'static str,
-    pub args: &'static str,
+    pub args: &'static [Arg],
     pub description: &'static str,
 }
+
+const DIRECTIONS: Arg = Arg::Words(&["left", "right", "up", "down"]);
 
 /// Every command, in the order the command panel lists them.
 pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo {
         name: "focus",
-        args: "left|right|up|down|parent|child|mode toggle",
+        args: &[Arg::Words(&[
+            "left",
+            "right",
+            "up",
+            "down",
+            "parent",
+            "child",
+            "mode toggle",
+        ])],
         description: "Move focus by direction, to the parent or child container, or between tiled and floating windows.",
     },
     CommandInfo {
         name: "move",
-        args: "left|right|up|down",
+        args: &[DIRECTIONS],
         description: "Move the focused container.",
     },
     CommandInfo {
         name: "move container to workspace",
-        args: "<1-10>|next|prev|back-and-forth [follow]",
+        args: &[Arg::Workspace, Arg::Optional("follow")],
         description: "Move the focused container to a workspace; with `follow`, switch there too.",
     },
     CommandInfo {
         name: "move workspace to output",
-        args: "left|right|up|down",
+        args: &[DIRECTIONS],
         description: "Move the current workspace to the output in that direction.",
     },
     CommandInfo {
         name: "workspace",
-        args: "<1-10>|next|prev|back-and-forth",
+        args: &[Arg::Workspace],
         description: "Switch to a workspace.",
     },
     CommandInfo {
         name: "layout",
-        args: "splith|splitv|tabbed|stacked|toggle split",
+        args: &[Arg::Words(&[
+            "splith",
+            "splitv",
+            "tabbed",
+            "stacked",
+            "toggle split",
+        ])],
         description: "Change the layout of the focused container's parent.",
     },
     CommandInfo {
         name: "split",
-        args: "horizontal|vertical",
+        args: &[Arg::Words(&["horizontal", "vertical"])],
         description: "Open the next window beside the focused one in that direction.",
     },
     CommandInfo {
         name: "floating",
-        args: "enable|disable|toggle",
+        args: &[Arg::Words(&["enable", "disable", "toggle"])],
         description: "Make the focused window float, or tile it again.",
     },
     CommandInfo {
-        name: "fullscreen",
-        args: "toggle",
+        name: "fullscreen toggle",
+        args: &[],
         description: "Show the focused window over the whole output.",
     },
     CommandInfo {
         name: "kill",
-        args: "",
+        args: &[],
         description: "Close the focused window, or every window in the focused container.",
     },
     CommandInfo {
         name: "exec",
-        args: "<program>",
+        args: &[Arg::Text("program")],
         description: "Start a program.",
     },
     CommandInfo {
         name: "reload",
-        args: "",
+        args: &[],
         description: "Read the config file again.",
     },
     CommandInfo {
         name: "exit",
-        args: "",
+        args: &[],
         description: "End the session.",
     },
     CommandInfo {
         name: "mode",
-        args: "<name>",
+        args: &[Arg::Mode],
         description: "Switch to a key binding mode; `mode default` goes back.",
     },
     CommandInfo {
+        name: "runner",
+        args: &[],
+        description: "Open or close the application runner.",
+    },
+    CommandInfo {
+        name: "command-panel",
+        args: &[],
+        description: "Open or close the command panel.",
+    },
+    CommandInfo {
         name: "wifi-panel",
-        args: "",
+        args: &[],
         description: "Open or close the Wi-Fi quick panel.",
     },
     CommandInfo {
         name: "sound-panel",
-        args: "",
+        args: &[],
         description: "Open or close the sound quick panel.",
     },
     CommandInfo {
         name: "volume",
-        args: "up|down|mute toggle",
+        args: &[Arg::Words(&["up", "down", "mute toggle"])],
         description: "Change the output volume by `[sound] step`, or mute it.",
     },
     CommandInfo {
         name: "mic mute toggle",
-        args: "",
+        args: &[],
         description: "Mute or unmute the default microphone.",
-    },
-    CommandInfo {
-        name: "runner",
-        args: "",
-        description: "Opens or closes the application runner.",
     },
 ];
 
@@ -402,8 +459,19 @@ impl Command {
             ["mic", "mute", "toggle", rest @ ..] => end(rest, Self::Ui(UiAction::MicMuteToggle)),
             ["mic", ..] => Err("needs mute toggle".into()),
             ["runner", rest @ ..] => end(rest, Self::Runner),
+            ["command-panel", rest @ ..] => end(rest, Self::Ui(UiAction::CommandPanel)),
             [name, ..] => Err(format!("unknown command `{name}`")),
         }
+    }
+
+    /// Whether the command opens or closes a surface that takes the
+    /// keyboard: a panel or the runner.
+    pub fn opens_panel(&self) -> bool {
+        matches!(
+            self,
+            Self::Runner
+                | Self::Ui(UiAction::WifiPanel | UiAction::SoundPanel | UiAction::CommandPanel)
+        )
     }
 
     /// Runs the command on the tree. Returns what the compositor must do
@@ -569,6 +637,7 @@ mod tests {
             "volume mute toggle",
             "mic mute toggle",
             "runner",
+            "command-panel",
         ] {
             let cmds = parse(text).unwrap();
             assert_eq!(cmds.len(), 1, "{text}");
@@ -591,6 +660,51 @@ mod tests {
             let first = text.split(' ').next().unwrap();
             assert!(COMMANDS.iter().any(|c| c.name.starts_with(first)), "{text}");
         }
+    }
+
+    /// Every line the command panel can build parses, as one command.
+    #[test]
+    fn every_choice_in_the_registry_parses() {
+        let modes = vec!["default".to_owned(), "resize".to_owned()];
+        let mut count = 0;
+        for info in COMMANDS {
+            let mut lines = vec![info.name.to_owned()];
+            for arg in info.args {
+                let choices = match arg {
+                    Arg::Text(_) => vec!["foot -e htop".to_owned()],
+                    a => a.choices(&modes),
+                };
+                assert!(!choices.is_empty(), "{}", info.name);
+                lines = lines
+                    .iter()
+                    .flat_map(|l| {
+                        choices.iter().map(move |c| {
+                            if c.is_empty() {
+                                l.clone()
+                            } else {
+                                format!("{l} {c}")
+                            }
+                        })
+                    })
+                    .collect();
+            }
+            for line in lines {
+                let cmds = parse(&line).unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(cmds.len(), 1, "{line}");
+                count += 1;
+            }
+        }
+        assert!(count > 60, "{count}");
+    }
+
+    #[test]
+    fn panels_and_the_runner_open_surfaces() {
+        let opens = |t: &str| parse(t).unwrap()[0].opens_panel();
+        assert!(opens("runner"));
+        assert!(opens("wifi-panel"));
+        assert!(opens("command-panel"));
+        assert!(!opens("volume up"));
+        assert!(!opens("kill"));
     }
 
     #[test]

@@ -263,6 +263,26 @@ fn sound_config_ui_event_and_layer_focus() {
 }
 
 #[test]
+fn bindings_of_the_current_mode_with_mod_replaced() {
+    let (mut c, mut s) = (Connection::default(), state());
+    let reply = ask(&mut c, &mut s, r#"{"type":"get_bindings"}"#);
+    assert_eq!(reply["mode"], "default");
+    assert_eq!(reply["modes"][0], "default");
+    let bindings = reply["bindings"].as_array().unwrap();
+    assert!(bindings.contains(&json!({"keys": "Super+Shift+p", "command": "command-panel"})));
+    let config = Config::parse("[keys.modes.resize]\n\"Escape\" = \"mode default\"\n").unwrap();
+    let b = Bindings::new(&config, "resize");
+    assert_eq!(b.modes, ["default", "resize"]);
+    assert_eq!(
+        b.bindings,
+        [BindingInfo {
+            keys: "escape".into(),
+            command: "mode default".into()
+        }]
+    );
+}
+
+#[test]
 fn runner_config_has_the_terminal_and_the_bar_font() {
     let (mut c, mut s) = (Connection::default(), state());
     let reply = ask(&mut c, &mut s, r#"{"type":"get_runner_config"}"#);

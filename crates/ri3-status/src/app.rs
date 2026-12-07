@@ -16,7 +16,7 @@ use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
 use ri3_core::command::UiAction;
 use ri3_core::config::{Bar as BarConfig, Block, Position, Sound as SoundConfig};
-use ri3_core::ipc::Request;
+use ri3_core::ipc::{Bindings, Request};
 use ri3_core::theme::Theme;
 use serde_json::Value;
 use tracing::{debug, info, warn};
@@ -24,6 +24,7 @@ use tracing::{debug, info, warn};
 use crate::blocks::{self, Level};
 use crate::ipc::{Client, Incoming};
 use crate::model::{Model, Refresh, click_command, scroll_command};
+use crate::panels::commands::{self, Commands, Outcome};
 use crate::panels::{self, Change, Kind, Metrics, Open, Panels, Place};
 use crate::{sound, wifi};
 
@@ -46,7 +47,13 @@ pub enum Message {
     WifiPanel(panels::wifi::Msg),
     Key(panels::Key),
     /// A surface of this program lost the keyboard.
-    KeyboardLost,
+    KeyboardLost(IcedId),
+    /// A click on shown row `i` of the command panel.
+    CommandClick(usize),
+    /// The wheel over the command panel's rows, in rows down.
+    CommandScroll(i32),
+    /// Send a line from the command panel, after its surface is gone.
+    RunLine(String),
     /// The sound restart command ended.
     SoundRestarted(Result<(), String>),
     /// The time the sound has to come back after a restart is up.
@@ -78,7 +85,17 @@ fn blocking<T: Send + 'static>(
 struct PanelSurface {
     id: IcedId,
     output: String,
+    /// The command panel's surface, or the quick panels'.
+    commands: bool,
+    width: u32,
     height: u32,
+}
+
+/// An output's size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Size {
+    width: i32,
+    height: i32,
 }
 
 pub struct Bar {
@@ -91,8 +108,8 @@ pub struct Bar {
     model: Model,
     /// What each threaded block in `[bar] blocks` shows; `None` hides it.
     blocks: Vec<Option<blocks::Output>>,
-    /// Every output's width, by name.
-    outputs: BTreeMap<String, i32>,
+    /// Every output's size, by name.
+    outputs: BTreeMap<String, Size>,
     /// The bar on each output, by output name, while `[bar]` is enabled.
     surfaces: BTreeMap<String, IcedId>,
     sound: sound::State,
@@ -103,6 +120,8 @@ pub struct Bar {
     panel: Option<PanelSurface>,
     sound_panel: panels::sound::Panel,
     wifi_panel: panels::wifi::Panel,
+    /// The command panel's list, while it is open.
+    commands: Option<Commands>,
 }
 
 pub fn run() -> Result<(), String> {
@@ -153,7 +172,7 @@ pub fn run() -> Result<(), String> {
 /// Keys and keyboard focus, from any surface. Keys go to the surface the
 /// pointer last clicked, not always the panel, so the panel takes them
 /// from here.
-fn input_event(event: iced::Event, _: iced::event::Status, _: IcedId) -> Option<Message> {
+fn input_event(event: iced::Event, _: iced::event::Status, id: IcedId) -> Option<Message> {
     use iced::keyboard::Event as K;
     use iced::window::Event as W;
     match event {
@@ -166,7 +185,7 @@ fn input_event(event: iced::Event, _: iced::event::Status, _: IcedId) -> Option<
         // `Focused` also comes from pointer clicks, and not when a panel
         // gets the keyboard as it maps; only `Unfocused` is a real
         // keyboard leave.
-        iced::Event::Window(W::Unfocused) => Some(Message::KeyboardLost),
+        iced::Event::Window(W::Unfocused) => Some(Message::KeyboardLost(id)),
         _ => None,
     }
 }
@@ -186,8 +205,8 @@ fn sound_config(client: &mut Client) -> SoundConfig {
         })
 }
 
-/// Output names and widths.
-fn outputs(client: &mut Client) -> Result<BTreeMap<String, i32>, String> {
+/// Output names and sizes.
+fn outputs(client: &mut Client) -> Result<BTreeMap<String, Size>, String> {
     let value = client.request(&Request::GetOutputs)?;
     Ok(value
         .as_array()
@@ -195,10 +214,16 @@ fn outputs(client: &mut Client) -> Result<BTreeMap<String, i32>, String> {
         .unwrap_or_default())
 }
 
-fn output_entry(o: &Value) -> Option<(String, i32)> {
+fn output_entry(o: &Value) -> Option<(String, Size)> {
     let name = o["name"].as_str()?.to_owned();
-    let width = o["rect"]["width"].as_i64().unwrap_or(0);
-    Some((name, i32::try_from(width).unwrap_or(0)))
+    let dim = |k: &str| i32::try_from(o["rect"][k].as_i64().unwrap_or(0)).unwrap_or(0);
+    Some((
+        name,
+        Size {
+            width: dim("width"),
+            height: dim("height"),
+        },
+    ))
 }
 
 /// The layer-shell settings of the bar on `output`.
@@ -248,12 +273,28 @@ fn panel_settings(output: &str, place: Place, height: u32) -> NewLayerShellSetti
     }
 }
 
+/// The command panel's layer-shell settings: placed like the runner, at
+/// the top of the output, a fifth of its height down.
+fn commands_settings(output: &str, size: Size, width: u32, height: u32) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((width, height)),
+        layer: Layer::Overlay,
+        anchor: Anchor::Top,
+        exclusive_zone: Some(0),
+        margin: Some((size.height / 5, 0, 0, 0)),
+        keyboard_interactivity: KeyboardInteractivity::OnDemand,
+        output_option: OutputOption::OutputName(output.to_owned()),
+        events_transparent: false,
+        namespace: Some("ri3-commands".into()),
+    }
+}
+
 impl Bar {
     fn new(
         client: Client,
         config: BarConfig,
         sound_config: SoundConfig,
-        outputs: BTreeMap<String, i32>,
+        outputs: BTreeMap<String, Size>,
     ) -> (Self, Task<Message>) {
         let mut bar = Self {
             font: font(&config),
@@ -273,6 +314,7 @@ impl Bar {
             panel: None,
             sound_panel: panels::sound::Panel::default(),
             wifi_panel: panels::wifi::Panel::default(),
+            commands: None,
         };
         bar.refresh(Refresh {
             workspaces: true,
@@ -461,15 +503,40 @@ impl Bar {
                 Task::none()
             }
             Message::Key(key) => self.key(&key),
-            Message::KeyboardLost => {
+            Message::KeyboardLost(id) => {
                 debug!("keyboard lost");
                 // Only a panel ever has the keyboard: ri3 gives it to the
-                // panel when it maps. Losing it is a click outside.
-                if self.panel.is_none() {
+                // panel when it maps. Losing it is a click outside. A
+                // surface already removed, such as the command panel's
+                // when a quick panel takes its place, does not count.
+                let ours = self.panel.as_ref().is_some_and(|p| p.id == id)
+                    || self.surfaces.values().any(|&s| s == id);
+                if self.panel.is_none() || !ours {
                     return Task::none();
                 }
                 let change = self.panels.focus_lost(self.panel_busy());
                 self.apply(change)
+            }
+            Message::CommandClick(row) => match &mut self.commands {
+                Some(c) => {
+                    let outcome = c.click(row);
+                    self.command_outcome(outcome)
+                }
+                None => Task::none(),
+            },
+            Message::CommandScroll(rows) => {
+                if let Some(c) = &mut self.commands {
+                    c.scroll(rows);
+                }
+                Task::none()
+            }
+            Message::RunLine(line) => {
+                info!("command panel: `{line}`");
+                match self.client.command(&line) {
+                    Ok(()) => remember(&line),
+                    Err(e) => warn!("`{line}`: {e}"),
+                }
+                Task::none()
             }
             Message::Ipc(Incoming::Lost(e)) => {
                 // ri3 restarts the bar, or the session is over.
@@ -504,6 +571,13 @@ impl Bar {
                 }
                 out.close
             }
+            Kind::Commands => {
+                let Some(c) = &mut self.commands else {
+                    return Task::none();
+                };
+                let outcome = c.key(key);
+                return self.command_outcome(outcome);
+            }
         };
         if close {
             let change = self.panels.close();
@@ -517,8 +591,47 @@ impl Bar {
         match self.panels.open.as_ref().map(|o| o.kind) {
             Some(Kind::Sound) => self.sound_panel.busy(),
             Some(Kind::Wifi) => self.wifi_panel.busy(&self.wifi),
-            None => false,
+            Some(Kind::Commands) | None => false,
         }
+    }
+
+    /// Carries out what a key or click in the command panel asks.
+    fn command_outcome(&mut self, outcome: Outcome) -> Task<Message> {
+        let line = match outcome {
+            Outcome::None => return Task::none(),
+            Outcome::Close => return self.close_commands(),
+            Outcome::Run(line) => line,
+        };
+        if commands::normalize(&line).as_deref() == Some("command-panel") {
+            // From inside the panel, `command-panel` closes it.
+            return self.close_commands();
+        }
+        if commands::opens_panel(&line) {
+            // The surface goes first, so the new one gets the keyboard.
+            return self
+                .close_commands()
+                .chain(Task::done(Message::RunLine(line)));
+        }
+        info!("command panel: `{line}`");
+        match self.client.command(&line) {
+            Ok(()) => {
+                remember(&line);
+                self.close_commands()
+            }
+            Err(e) => {
+                // The panel stays open with the error.
+                warn!("`{line}`: {e}");
+                if let Some(c) = &mut self.commands {
+                    c.error = Some(e);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    fn close_commands(&mut self) -> Task<Message> {
+        let change = self.panels.close();
+        self.apply(change)
     }
 
     fn sound_command(&mut self, c: sound::Command) {
@@ -560,6 +673,7 @@ impl Bar {
     }
 
     fn close_panel(&mut self) -> Task<Message> {
+        self.commands = None;
         self.sound_panel = panels::sound::Panel::default();
         self.wifi_panel = panels::wifi::Panel::default();
         if let Some(c) = &self.sound_control {
@@ -589,10 +703,18 @@ impl Bar {
         if open.kind == Kind::Wifi {
             self.wifi_request(wifi::Request::Scan);
         }
+        let size = self.outputs.get(&open.output).copied().unwrap_or_default();
+        let is_commands = open.kind == Kind::Commands;
+        self.commands = is_commands.then(|| self.load_commands());
+        let width = if is_commands {
+            ri3_ui::list_view::width(u32::try_from(size.width).unwrap_or(0))
+        } else {
+            panels::WIDTH
+        };
         let place = self.place(open);
-        let height = self.panel_height(open.kind);
+        let height = self.panel_height(open.kind, width);
         match &mut self.panel {
-            Some(p) if p.output == open.output => {
+            Some(p) if p.output == open.output && !is_commands && !p.commands => {
                 p.height = height;
                 let id = p.id;
                 Task::batch([
@@ -616,14 +738,18 @@ impl Bar {
                 self.panel = Some(PanelSurface {
                     id,
                     output: open.output.clone(),
+                    commands: is_commands,
+                    width,
                     height,
                 });
+                let settings = if is_commands {
+                    commands_settings(&open.output, size, width, height)
+                } else {
+                    panel_settings(&open.output, place, height)
+                };
                 Task::batch([
                     remove.unwrap_or_else(Task::none),
-                    Task::done(Message::NewLayerShell {
-                        settings: panel_settings(&open.output, place, height),
-                        id,
-                    }),
+                    Task::done(Message::NewLayerShell { settings, id }),
                 ])
             }
         }
@@ -634,13 +760,16 @@ impl Bar {
         let Some(kind) = self.panels.open.as_ref().map(|o| o.kind) else {
             return Task::none();
         };
-        let height = self.panel_height(kind);
+        let Some(width) = self.panel.as_ref().map(|p| p.width) else {
+            return Task::none();
+        };
+        let height = self.panel_height(kind, width);
         match &mut self.panel {
             Some(p) if p.height != height => {
                 p.height = height;
                 Task::done(Message::SizeChange {
                     id: p.id,
-                    size: (panels::WIDTH, height),
+                    size: (p.width, height),
                 })
             }
             _ => Task::none(),
@@ -651,9 +780,39 @@ impl Bar {
         Metrics::new(self.font, self.size())
     }
 
-    fn panel_height(&self, kind: Kind) -> u32 {
+    /// The command panel's look on a surface `width` pixels wide.
+    fn look(&self, width: u32) -> ri3_ui::list_view::Look<'_> {
+        ri3_ui::list_view::Look {
+            theme: &self.theme,
+            font: self.font,
+            size: self.size(),
+            width,
+        }
+    }
+
+    /// The command panel's list, with the bindings and history read now,
+    /// so a reloaded config shows at once.
+    fn load_commands(&mut self) -> Commands {
+        let bindings = self
+            .client
+            .request(&Request::GetBindings)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .unwrap_or_else(|e| {
+                warn!("bindings: {e}");
+                Bindings::default()
+            });
+        let recent = ri3_ui::history::path(commands::HISTORY)
+            .map(|p| ri3_ui::history::read(&p))
+            .unwrap_or_default();
+        Commands::new(&bindings, &recent)
+    }
+
+    fn panel_height(&self, kind: Kind, width: u32) -> u32 {
         let m = self.metrics();
         match kind {
+            Kind::Commands => self.commands.as_ref().map_or(0, |c| {
+                self.look(width).height(c.rows().len(), c.error.is_some())
+            }),
             Kind::Sound => {
                 self.sound_panel
                     .height(&self.sound, &self.theme, &m, self.sound_config.step)
@@ -684,7 +843,7 @@ impl Bar {
             .iter()
             .position(|b| Kind::of(b) == Some(open.kind))
             .and_then(|i| Some((edges[i]?, widths[i]? + 2.0 * panels::BLOCK_PAD)));
-        let width = self.outputs.get(&open.output).copied().unwrap_or(0);
+        let width = self.outputs.get(&open.output).map_or(0, |s| s.width);
         panels::place(bar, block, width)
     }
 
@@ -738,6 +897,10 @@ impl Bar {
             UiAction::VolumeDown => sound::Command::Down,
             UiAction::VolumeMuteToggle => sound::Command::MuteToggle,
             UiAction::MicMuteToggle => sound::Command::MicMuteToggle,
+            UiAction::CommandPanel => {
+                let change = self.panels.command(Kind::Commands, &output);
+                return self.apply(change);
+            }
         };
         self.sound_command(command);
         Task::none()
@@ -938,6 +1101,9 @@ impl Bar {
     }
 
     fn panel_view(&self) -> Element<'_, Message> {
+        if let (Some(c), Some(p)) = (&self.commands, &self.panel) {
+            return self.commands_view(c, p.width);
+        }
         let m = self.metrics();
         let content = match self.panels.open.as_ref().map(|o| o.kind) {
             Some(Kind::Sound) => self
@@ -948,9 +1114,47 @@ impl Bar {
                 .wifi_panel
                 .view(&self.wifi, &self.theme, &m)
                 .map(Message::WifiPanel),
-            None => iced::widget::Space::new().into(),
+            Some(Kind::Commands) | None => iced::widget::Space::new().into(),
         };
         panels::frame(&self.theme, content)
+    }
+
+    fn commands_view(&self, c: &Commands, width: u32) -> Element<'_, Message> {
+        use ri3_ui::list_view::{Content, Row, View};
+        let rows = c
+            .rows()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (content, selected))| {
+                // A message row is clickable only as `Run "…"`.
+                let clickable = selected || matches!(content, Content::Item { .. });
+                Row {
+                    content,
+                    selected,
+                    on_click: clickable.then_some(Message::CommandClick(i)),
+                }
+            })
+            .collect();
+        let view = View {
+            prefix: c.prefix(),
+            query: c.query().to_owned(),
+            error: c.error.clone(),
+            rows,
+        };
+        self.look(width).view(view, Message::CommandScroll)
+    }
+}
+
+/// Puts `line` at the top of the command panel's history.
+fn remember(line: &str) {
+    let Some(path) = ri3_ui::history::path(commands::HISTORY) else {
+        warn!("history: neither XDG_STATE_HOME nor HOME is set");
+        return;
+    };
+    let keep = |l: &str| ri3_core::command::parse(l).is_ok();
+    let new = ri3_ui::history::pushed(&ri3_ui::history::read(&path), line, keep);
+    if let Err(e) = ri3_ui::history::write(&path, &new) {
+        warn!("history {}: {e}", path.display());
     }
 }
 

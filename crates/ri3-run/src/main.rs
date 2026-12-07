@@ -4,7 +4,6 @@
 
 mod app;
 mod apps;
-mod history;
 mod ipc;
 mod start;
 

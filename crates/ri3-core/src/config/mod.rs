@@ -95,6 +95,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Mod+Ctrl+Shift+Right", "move container to workspace next"),
     ("Mod+Ctrl+Shift+Left", "move container to workspace prev"),
     ("Mod+d", "runner"),
+    ("Mod+Shift+p", "command-panel"),
 ];
 
 /// Top-level sections the spec defines that are not built yet.

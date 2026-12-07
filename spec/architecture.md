@@ -97,15 +97,16 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   `RI3_SOCK`.
 - Clients send commands and get the result.
 - Clients can read the tree, workspaces, outputs, the bar config
-  (`get_bar_config`), the sound config (`get_sound_config`) and the
-  runner config (`get_runner_config`) as JSON.
+  (`get_bar_config`), the sound config (`get_sound_config`), the
+  runner config (`get_runner_config`) and the current mode's key
+  bindings with the mode names (`get_bindings`) as JSON.
   The tree's root has `layer_focus`: the namespace of the layer surface
   with the keyboard. Clients can subscribe to events: window
   opened, closed, focused or retitled; workspace created (`init`),
   gone (`empty`), moved to another output (`move`) or focused; mode
   changed; config reloaded; output plugged in or out (`output`); `[bar]`
-  changed on reload (`bar`); a quick panel or sound command for
-  `ri3-status` (`ui`, with the focused output). The message formats are
+  changed on reload (`bar`); a quick panel, command panel or sound
+  command for `ri3-status` (`ui`, with the focused output). The message formats are
   documented in
   `ri3-core/src/ipc/mod.rs`.
 - A `ri3msg` command-line tool sends commands and prints replies.

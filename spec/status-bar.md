@@ -179,5 +179,5 @@ Both quick panels open from the bar, from their block:
   stays open while a connection is in progress, a password field has
   text, or a slider is dragged.
 - **Commands without `ri3-status`:** `ri3` passes the panel and sound
-  commands to `ri3-status` as `ui` events. With no `ri3-status` running
+  commands, and `command-panel`, to `ri3-status` as `ui` events. With no `ri3-status` running
   they fail with `no ri3-status is running`.

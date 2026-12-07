@@ -23,6 +23,15 @@ terminal = "foot"        # runs apps marked Terminal=true: `foot htop`
 key binding or a script; `ri3-run --list` shows what the runner lists.
 All options: [`spec/panels.md`](spec/panels.md#application-runner).
 
+## Command panel
+
+`Mod+Shift+p` lists every `ri3` command with its description and key
+binding. Type to filter, `Enter` to run; a command with arguments asks
+for them next (`workspace` › `2`), `Backspace` goes back a step.
+Recently run commands come first, and an error from `ri3` is shown in
+the panel. Typing `wifi` and `Enter` opens the Wi-Fi panel. All of it:
+[`spec/panels.md`](spec/panels.md#command-panel).
+
 ## Status bar
 
 `ri3` starts its own bar, `ri3-status`, on every output. With no

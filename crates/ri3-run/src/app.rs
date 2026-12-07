@@ -4,39 +4,25 @@
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use iced::alignment::Vertical;
-use iced::mouse::ScrollDelta;
-use iced::widget::{Column, Space, container, mouse_area, row, text};
-use iced::{Background, Border, Element, Length, Task};
+use iced::{Element, Task};
 use iced_layershell::reexport::{
     Anchor, IcedId, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption,
 };
 use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
 use ri3_core::ipc::{Request, RunnerConfig};
-use ri3_core::theme::{Rgba, Theme};
+use ri3_core::theme::Theme;
 use ri3_ui::Key;
 use ri3_ui::list::{Action, Candidate, List};
+use ri3_ui::list_view::{self, Content, Look, Row, View};
 use tracing::{info, warn};
 
 use crate::apps::{self, App};
 use crate::ipc::Client;
-use crate::{history, start};
+use crate::start;
 
 /// The layer surface's namespace.
 const NAMESPACE: &str = "ri3-runner";
-/// Width, unless the output is narrower.
-const WIDTH: u32 = 600;
-/// Rows shown at most.
-const ROWS: usize = 10;
-/// Space around the content.
-const PAD: f32 = 8.0;
-/// Space around the separator line under the query.
-const SEPARATOR: f32 = 9.0;
-/// Space inside a row, left and right.
-const ROW_PAD: f32 = 6.0;
-/// Space between a row's name and its description.
-const GAP: f32 = 16.0;
 
 /// When the process started, for the time to the first frame.
 static STARTED: OnceLock<Instant> = OnceLock::new();
@@ -70,8 +56,6 @@ struct Runner {
     theme: Theme,
     font: iced::Font,
     size: f32,
-    /// One row's height.
-    row: f32,
     width: u32,
     id: IcedId,
     height: u32,
@@ -88,8 +72,8 @@ pub fn run() -> Result<(), String> {
         std::process::exit(0);
     })?;
     let apps = apps::load(&apps::dirs(), &apps::Env::current());
-    let recent = history::path()
-        .map(|p| history::read(&p))
+    let recent = ri3_ui::history::path(start::HISTORY)
+        .map(|p| ri3_ui::history::read(&p))
         .unwrap_or_default();
     // The boot function must be `Fn`; it runs once.
     let boot = Mutex::new(Some((client, config, output, apps, recent)));
@@ -172,11 +156,6 @@ fn candidates(apps: &[App], recent: &[String]) -> Vec<Candidate> {
         .collect()
 }
 
-/// The runner's width on an output `output` pixels wide.
-fn width(output: u32) -> u32 {
-    WIDTH.min(output.saturating_sub(32)).max(1)
-}
-
 impl Runner {
     fn new(
         client: Client,
@@ -187,7 +166,7 @@ impl Runner {
     ) -> (Self, Task<Message>) {
         let font = font(&config.font.family);
         let size = config.font.pixels();
-        let list = List::new(candidates(&apps, recent), ROWS);
+        let list = List::new(candidates(&apps, recent), list_view::ROWS);
         let mut runner = Self {
             client,
             apps,
@@ -196,8 +175,7 @@ impl Runner {
             theme: Theme::default(),
             font,
             size,
-            row: (size * 1.3 + 10.0).ceil(),
-            width: width(output.width),
+            width: list_view::width(output.width),
             id: IcedId::unique(),
             height: 0,
             drawn: std::cell::Cell::new(false),
@@ -224,10 +202,17 @@ impl Runner {
         self.list.shown().max(1)
     }
 
+    fn look(&self) -> Look<'_> {
+        Look {
+            theme: &self.theme,
+            font: self.font,
+            size: self.size,
+            width: self.width,
+        }
+    }
+
     fn content_height(&self) -> u32 {
-        let error = if self.error.is_some() { self.row } else { 0.0 };
-        let rows = self.rows() as f32 * self.row;
-        (2.0 * PAD + self.row + error + SEPARATOR + rows).ceil() as u32
+        self.look().height(self.rows(), self.error.is_some())
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -290,183 +275,50 @@ impl Runner {
         }
     }
 
-    fn label<'a>(&self, content: impl text::IntoFragment<'a>, c: Rgba) -> text::Text<'a> {
-        text(content)
-            .font(self.font)
-            .size(self.size)
-            .color(ri3_ui::color(c))
-            .wrapping(text::Wrapping::None)
-    }
-
-    /// A row of `self.row` pixels, its content centred vertically.
-    fn line<'a>(
-        &self,
-        content: impl Into<Element<'a, Message>>,
-    ) -> container::Container<'a, Message> {
-        container(content)
-            .height(Length::Fixed(self.row))
-            .width(Length::Fill)
-            .align_y(Vertical::Center)
-    }
-
     fn view(&self, _: IcedId) -> Element<'_, Message> {
         if !self.drawn.replace(true)
             && let Some(start) = STARTED.get()
         {
             info!("first frame after {} ms", start.elapsed().as_millis());
         }
-        let t = &self.theme;
-        let mut content = Column::new().push(self.query_field());
-        if let Some(e) = &self.error {
-            content = content.push(self.line(self.label(e.clone(), t.urgent)));
-        }
-        content = content.push(separator(t));
-        content = content.push(mouse_area(self.rows_view()).on_scroll(|d| {
-            Message::Scroll(match d {
-                ScrollDelta::Lines { y, .. } => -y.signum() as i32,
-                ScrollDelta::Pixels { y, .. } => -(y / 20.0) as i32,
-            })
-        }));
-        let (bg, edge) = (ri3_ui::color(t.background), ri3_ui::color(t.surface));
-        container(content)
-            .padding(PAD)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(bg)),
-                border: Border {
-                    color: edge,
-                    width: 1.0,
-                    radius: 0.0.into(),
-                },
-                ..container::Style::default()
-            })
-            .into()
-    }
-
-    /// The query, drawn by the runner, with the cursor at its end.
-    fn query_field(&self) -> Element<'_, Message> {
-        let t = &self.theme;
-        let field = row![
-            self.label(self.list.query(), t.text),
-            self.label("▏", t.accent)
-        ];
-        let (bg, edge) = (ri3_ui::color(t.surface), ri3_ui::color(t.accent));
-        self.line(
-            container(field)
-                .padding([2, 6])
-                .width(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(bg)),
-                    border: Border {
-                        color: edge,
-                        width: 1.0,
-                        radius: 4.0.into(),
-                    },
-                    ..container::Style::default()
-                }),
-        )
-        .into()
-    }
-
-    fn rows_view(&self) -> Element<'_, Message> {
-        let t = &self.theme;
-        if self.list.matches().is_empty() {
+        let rows = if self.list.matches().is_empty() {
             let query = self.list.query().trim();
-            let shown = if query.is_empty() {
-                self.label("No match", t.text_muted)
+            let (text, selected) = if query.is_empty() {
+                ("No match".to_owned(), false)
             } else {
-                let room = self.text_width();
-                let run = format!("Run \"{query}\"");
-                self.label(
-                    ri3_ui::text::ellipsize(&run, self.font, self.size, room).into_owned(),
-                    t.background,
-                )
+                (format!("Run \"{query}\""), true)
             };
-            let selected = !query.is_empty();
-            return self.row_frame(shown, selected, 0);
-        }
-        let rows = self
-            .list
-            .visible()
-            .enumerate()
-            .map(|(i, (app, selected))| self.app_row(&self.apps[app], selected, i));
-        Column::with_children(rows).into()
-    }
-
-    /// The room for text in a row.
-    fn text_width(&self) -> f32 {
-        self.width as f32 - 2.0 * PAD - 2.0 * ROW_PAD - 2.0
-    }
-
-    /// `Name`, then `GenericName` (or `Comment`) muted, each cut with "…".
-    fn app_row(&self, app: &App, selected: bool, i: usize) -> Element<'_, Message> {
-        let t = &self.theme;
-        let room = self.text_width();
-        let (font, size) = (self.font, self.size);
-        let (name_color, desc_color) = if selected {
-            (t.background, t.background)
+            vec![Row {
+                content: Content::Message(text),
+                selected,
+                on_click: selected.then_some(Message::Click(0)),
+            }]
         } else {
-            (t.text, t.text_muted)
+            self.list
+                .visible()
+                .enumerate()
+                .map(|(i, (app, selected))| {
+                    let app = &self.apps[app];
+                    Row {
+                        content: Content::Item {
+                            name: app.name.clone(),
+                            description: app.description().map(str::to_owned),
+                            key: None,
+                        },
+                        selected,
+                        on_click: Some(Message::Click(i)),
+                    }
+                })
+                .collect()
         };
-        let content: Element<'_, Message> = match app.description() {
-            None => self
-                .label(
-                    ri3_ui::text::ellipsize(&app.name, font, size, room).into_owned(),
-                    name_color,
-                )
-                .into(),
-            Some(desc) => {
-                let name = ri3_ui::text::ellipsize(&app.name, font, size, room / 2.0).into_owned();
-                let used = ri3_ui::text::width(&name, font, size).max(room * 0.4);
-                let rest = (room - used - GAP).max(0.0);
-                let desc = ri3_ui::text::ellipsize(desc, font, size, rest).into_owned();
-                row![
-                    container(self.label(name, name_color)).width(Length::Fixed(used + GAP)),
-                    self.label(desc, desc_color),
-                ]
-                .into()
-            }
+        let view = View {
+            prefix: None,
+            query: self.list.query().to_owned(),
+            error: self.error.clone(),
+            rows,
         };
-        self.row_frame(content, selected, i)
+        self.look().view(view, Message::Scroll)
     }
-
-    /// A row: `accent` when selected; a click starts it.
-    fn row_frame<'a>(
-        &self,
-        content: impl Into<Element<'a, Message>>,
-        selected: bool,
-        i: usize,
-    ) -> Element<'a, Message> {
-        let bg = ri3_ui::color(self.theme.accent);
-        let frame = container(content)
-            .height(Length::Fixed(self.row))
-            .width(Length::Fill)
-            .align_y(Vertical::Center)
-            .padding([0.0, ROW_PAD])
-            .style(move |_| container::Style {
-                background: selected.then_some(Background::Color(bg)),
-                border: Border::default().rounded(4),
-                ..container::Style::default()
-            });
-        mouse_area(frame).on_press(Message::Click(i)).into()
-    }
-}
-
-fn separator<'a>(theme: &Theme) -> Element<'a, Message> {
-    let line = ri3_ui::color(theme.surface);
-    container(
-        container(Space::new())
-            .height(Length::Fixed(1.0))
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(line)),
-                ..container::Style::default()
-            }),
-    )
-    .height(Length::Fixed(SEPARATOR))
-    .align_y(Vertical::Center)
-    .into()
 }
 
 /// The font; `sans` with a warning when the family is not installed.
@@ -483,14 +335,6 @@ fn font(family: &str) -> iced::Font {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn width_fits_the_output() {
-        assert_eq!(width(1920), 600);
-        assert_eq!(width(632), 600);
-        assert_eq!(width(500), 468);
-        assert_eq!(width(0), 1);
-    }
 
     #[test]
     fn candidates_match_name_generic_name_keywords_and_program() {

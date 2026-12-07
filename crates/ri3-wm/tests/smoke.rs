@@ -235,12 +235,45 @@ fn panel_commands_open_a_panel_that_takes_the_keyboard() {
 }
 
 #[test]
+fn command_panel_opens_replaces_and_gives_way() {
+    let bar = std::path::Path::new(env!("CARGO_BIN_EXE_ri3")).with_file_name("ri3-status");
+    if !bar.is_file() || ri3_run().is_none() {
+        eprintln!("skipped: ri3-status or ri3-run is not built");
+        return;
+    }
+    let ri3 = Ri3::start("command-panel", "[bar]\nenabled = false\n");
+    ri3.wait_for(|| ri3.msg(&["command-panel"]).status.success());
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-commands");
+    assert_eq!(ri3.usable(), area(0, 1080));
+    // Again closes it.
+    assert_eq!(ri3.json(&["command-panel"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == Value::Null);
+    // A quick panel takes its place, and it takes the quick panel's.
+    assert_eq!(ri3.json(&["command-panel"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-commands");
+    assert_eq!(ri3.json(&["sound-panel"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-panel");
+    assert_eq!(ri3.json(&["command-panel"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-commands");
+    // The runner takes the keyboard, and the command panel closes.
+    assert_eq!(ri3.json(&["runner"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-runner");
+    assert_eq!(ri3.json(&["runner"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == Value::Null);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(layer_focus(&ri3), Value::Null);
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
+#[test]
 fn panel_commands_fail_without_ri3_status() {
     let ri3 = Ri3::start("no-panels", "[bar]\ncommand = \"sleep 600\"\n");
-    let out = ri3.msg(&["wifi-panel"]);
-    assert_eq!(out.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no ri3-status is running"), "{stderr}");
+    for panel in ["wifi-panel", "command-panel"] {
+        let out = ri3.msg(&[panel]);
+        assert_eq!(out.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("no ri3-status is running"), "{stderr}");
+    }
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
 }
 

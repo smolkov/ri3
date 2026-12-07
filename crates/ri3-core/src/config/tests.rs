@@ -443,6 +443,11 @@ fn runner_terminal_and_mod_d() {
             .iter()
             .any(|b| b.combo.to_string() == "Super+d" && b.text == "runner")
     );
+    assert!(
+        c.bindings(DEFAULT_MODE)
+            .iter()
+            .any(|b| b.combo.to_string() == "Super+Shift+p" && b.text == "command-panel")
+    );
     let c = Config::parse("[runner]\nterminal = \"alacritty -e\"\n").unwrap();
     assert_eq!(c.runner.terminal, "alacritty -e");
     assert_eq!(

@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::command::UiAction;
-use crate::config::{Bar, Font, Runner, Sound};
+use crate::config::{Bar, Config, Font, Runner, Sound};
 use crate::geometry::Rect;
 use crate::tree::{Layout, NodeId, NodeKind, Tree, WindowId};
 
@@ -82,6 +82,7 @@ pub enum Request {
     GetBarConfig,
     GetSoundConfig,
     GetRunnerConfig,
+    GetBindings,
     Subscribe { events: Vec<EventKind> },
 }
 
@@ -123,6 +124,52 @@ impl Default for RunnerConfig {
             terminal: Runner::default().terminal,
             font: Font::default(),
         }
+    }
+}
+
+/// What `get_bindings` gives the command panel: the current mode, every
+/// mode's name (`default` first), and the current mode's bindings with
+/// `Mod` written as the modifier it stands for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bindings {
+    pub mode: String,
+    pub modes: Vec<String>,
+    pub bindings: Vec<BindingInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BindingInfo {
+    /// Such as `Super+Shift+p`.
+    pub keys: String,
+    /// The command text as written in the config.
+    pub command: String,
+}
+
+impl Bindings {
+    pub fn new(config: &Config, mode: &str) -> Self {
+        let mut modes: Vec<String> = config.modes.keys().cloned().collect();
+        if let Some(i) = modes.iter().position(|m| m == crate::config::DEFAULT_MODE) {
+            let default = modes.remove(i);
+            modes.insert(0, default);
+        }
+        Self {
+            mode: mode.to_owned(),
+            modes,
+            bindings: config
+                .bindings(mode)
+                .iter()
+                .map(|b| BindingInfo {
+                    keys: b.combo.to_string(),
+                    command: b.text.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl Default for Bindings {
+    fn default() -> Self {
+        Self::new(&Config::default(), crate::config::DEFAULT_MODE)
     }
 }
 
@@ -201,6 +248,10 @@ pub trait Handler {
     fn runner(&self) -> Runner {
         Runner::default()
     }
+    /// The current mode's bindings and the mode names.
+    fn bindings(&self) -> Bindings {
+        Bindings::default()
+    }
     /// The namespace of the layer surface that has the keyboard.
     fn layer_focus(&self) -> Option<String> {
         None
@@ -268,6 +319,7 @@ impl Connection {
                 font: handler.bar().font,
             })
             .unwrap_or(Value::Null),
+            Request::GetBindings => serde_json::to_value(handler.bindings()).unwrap_or(Value::Null),
             Request::Subscribe { events } => {
                 self.subscribed.extend(events);
                 json!({"ok": true})

@@ -1,5 +1,5 @@
-//! A filtered list with a query field: the runner's, and later the
-//! command panel's and the theme panel's (`spec/panels.md`).
+//! A filtered list with a query field: the runner's and the command
+//! panel's, and later the theme panel's (`spec/panels.md`).
 //!
 //! The query is matched fuzzily and smart-case against each candidate's
 //! fields; every word of it must match. Recent candidates come first.
@@ -72,6 +72,10 @@ impl List {
                 recent: c.recent,
             })
             .collect();
+        // A match at the start of a field scores higher, so `workspace`
+        // finds `workspace` before `move container to workspace`.
+        let mut config = Config::DEFAULT;
+        config.prefer_prefix = true;
         let mut list = Self {
             candidates,
             query: String::new(),
@@ -79,7 +83,7 @@ impl List {
             selected: 0,
             first: 0,
             rows: rows.max(1),
-            matcher: Matcher::new(Config::DEFAULT),
+            matcher: Matcher::new(config),
         };
         list.filter();
         list
@@ -87,6 +91,11 @@ impl List {
 
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    /// Replaces the query, as if it had been typed.
+    pub fn set_query(&mut self, query: &str) {
+        self.edit(|q| query.clone_into(q));
     }
 
     /// The matches, in the order shown, as indices into the candidates.
@@ -317,6 +326,19 @@ mod tests {
     }
 
     #[test]
+    fn a_match_at_the_start_counts_more() {
+        let mut l = List::new(
+            vec![
+                app("move container to workspace", "", None),
+                app("workspace", "", None),
+            ],
+            10,
+        );
+        type_(&mut l, "workspace");
+        assert_eq!(l.matches(), [1, 0]);
+    }
+
+    #[test]
     fn smart_case() {
         let mut l = List::new(vec![app("Alpha", "", None), app("alpha", "", None)], 10);
         type_(&mut l, "A");
@@ -345,6 +367,8 @@ mod tests {
         assert_eq!(l.query(), "");
         l.key(&Key::Backspace);
         assert_eq!(l.query(), "");
+        l.set_query("web");
+        assert_eq!(l.matches(), [0]);
     }
 
     #[test]

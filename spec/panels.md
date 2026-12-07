@@ -88,28 +88,82 @@ terminal = "foot"     # put before a Terminal=true program; default "foot"
 
 ## Command panel
 
-- Opened with `Super+Shift+P` by default, or by the `command-panel`
-  command. The key can be rebound in the config.
-- Lists every `ri3` command, with its description and its key binding,
-  if any. The list is built from the command registry, so a new command
-  appears in the panel without extra work.
-- Typing filters the list by fuzzy match on name and description.
-  Recently run commands are listed first.
-- Arrow keys move the selection. `Enter` runs the selected command;
-  `Escape` closes the panel.
-- A command that needs arguments asks for them in the panel before it
-  runs, offering choices where they are known, such as workspace names
-  or `left`, `right`, `up`, `down`.
-- If a command fails, the panel stays open and shows the error.
-- **Opening other panels:** commands that open a panel or window, such
-  as `wifi-panel`, `sound-panel`, `theme-panel` or `settings`, are
-  listed like any other command. Running one closes the command panel
-  first, then opens the other panel, which takes keyboard focus. So
-  `Super+Shift+P`, typing `wifi` and pressing `Enter` opens the Wi-Fi
-  quick panel without the mouse.
-- Opens on the focused output, above all windows, and takes keyboard
-  focus. Built with iced and `iced_layershell`. See
-  [UI toolkit](architecture.md#ui-toolkit).
+Part of `ri3-status`, built in
+[RFC 0005](../rfcs/0005-command-panel.md).
+
+```
+┌────────────────────────────────────────────────────────┐
+│ workspace › ▏                                          │
+├────────────────────────────────────────────────────────┤
+│ 1                                             Super+1  │  ← selected
+│ 2                                             Super+2  │
+└────────────────────────────────────────────────────────┘
+```
+
+**Opening and closing**
+
+- The `command-panel` command opens it on the focused output, or closes
+  it; bound to `Mod+Shift+p` by default. `ri3` passes it to
+  `ri3-status` as a `ui` event, like the quick panels' commands, so it
+  works with `[bar] enabled = false` and fails with
+  `no ri3-status is running` without `ri3-status`.
+- One panel at a time: it replaces an open quick panel, and
+  `wifi-panel` or `sound-panel` replaces it. Hovering over a bar block
+  does not.
+- A layer surface, namespace `ri3-commands`, placed and sized like the
+  [runner](#application-runner), in the bar's font, with the keyboard.
+- Closes on `Escape`, after running a command, and when it loses the
+  keyboard (a click outside, or the runner opening).
+
+**Rows**
+
+- With an empty query: recently run command lines, then every command
+  from the command registry in its order, so a new command appears
+  without extra work.
+- A row shows the command, its description in `text-muted`, and on the
+  right the key bound to it in the current mode, read with
+  `get_bindings` each time the panel opens. A row and a binding match
+  when both parse to the same command, so spacing and aliases do not
+  matter; a binding to a chain matches none. A command that takes
+  arguments shows a key only when the rest needs no choice.
+- Typing filters as the runner does: every word must match the name
+  (counts double) or the description; recent lines first, then by
+  score, a match at the start of the name counting more, then in
+  registry order. The keys are the runner's.
+
+**Arguments**
+
+- `Enter` on a command that takes arguments asks for them, one step
+  each: the command and the words chosen so far stand muted before the
+  query as `name ›`, and the rows are the step's choices, each with
+  the key bound to the line it completes.
+- Choices: directions and other fixed words; `1` to `10`, `next`,
+  `prev` and `back-and-forth` for workspaces; `default` and the
+  config's modes for `mode`; `(no follow)` and `follow` for
+  `move container to workspace`. `exec` takes the program as typed,
+  showing `Type the program` until something is typed.
+- `Enter` on a choice goes to the next step, or runs the line after the
+  last. A query that matches no choice is used as the word itself
+  (`Run "workspace 11"`).
+- `Backspace` with an empty query goes back one step; from the first,
+  back to the list with the query it had.
+
+**Running**
+
+- The panel sends the line to `ri3`. On success it closes and puts the
+  line at the top of `$XDG_STATE_HOME/ri3/command-history` (default
+  `~/.local/state`; at most 20, lines that no longer parse dropped). On
+  an error it stays open on the same step, with `ri3`'s error in
+  `urgent` under the query.
+- A line that opens a surface with the keyboard (`runner`,
+  `wifi-panel`, `sound-panel`) is sent after the panel has closed, so
+  the new surface gets the keyboard; its error is only logged. So
+  `Super+Shift+P`, `wifi`, `Enter` opens the Wi-Fi panel without the
+  mouse. `command-panel` from the panel closes it.
+- Commands act on the window focused before the panel opened: the panel
+  takes the keyboard, not the tree's focus.
+- A query that matches no command offers `Run "<query>"`, which sends
+  the query to `ri3` as typed, chains with `;` included.
 
 ## Theme panel
 
