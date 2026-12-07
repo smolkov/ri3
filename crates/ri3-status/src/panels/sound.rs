@@ -10,7 +10,7 @@ use iced_audio::{Gesture, HSlider, Normal};
 use ri3_core::theme::Theme;
 
 use super::{Key, Metrics, color, height, label, row as panel_row, selected_row, separator};
-use crate::sound::{App, Device, Request, State, step_volume};
+use ri3_services::sound::{App, Device, Request, State, step_volume};
 
 /// The panel lists at most this many apps.
 pub const MAX_APPS: usize = 5;
@@ -50,6 +50,8 @@ pub enum Msg {
     Scroll(f32),
     /// *Restart sound*, shown when there is no sound.
     Restart,
+    /// *All settings…*: the Sound page of the settings window.
+    AllSettings,
 }
 
 /// Where *Restart sound* is.
@@ -204,6 +206,7 @@ impl Panel {
     pub fn update(&mut self, msg: Msg, state: &State, volume_step: u8) -> Outcome {
         let request = match msg {
             Msg::Restart => return self.restart(),
+            Msg::AllSettings => return Outcome::default(),
             Msg::Gesture(_, Gesture::GestureStart) => {
                 self.dragging = true;
                 None
@@ -461,6 +464,19 @@ impl Panel {
                 );
             }
         }
+        items.push(separator(theme));
+        seps += 1;
+        push_row(
+            &mut items,
+            panel_row(
+                m,
+                flat(
+                    theme,
+                    label(m, "All settings…", theme.accent),
+                    Msg::AllSettings,
+                ),
+            ),
+        );
         (items, rows, seps)
     }
 }
@@ -671,6 +687,7 @@ mod tests {
             description: name.to_uppercase(),
             volume,
             muted: false,
+            ..Device::default()
         };
         State {
             connected: true,
@@ -684,8 +701,10 @@ mod tests {
                     name: format!("app{i}"),
                     volume: 100,
                     muted: false,
+                    ..App::default()
                 })
                 .collect(),
+            ..State::default()
         }
     }
 

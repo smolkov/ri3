@@ -26,7 +26,7 @@ use crate::ipc::{Client, Incoming};
 use crate::model::{Model, Refresh, click_command, scroll_command};
 use crate::panels::commands::{self, Commands, Outcome};
 use crate::panels::{self, Change, Kind, Metrics, Open, Panels, Place};
-use crate::{sound, wifi};
+use ri3_services::{sound, wifi};
 
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
@@ -450,9 +450,17 @@ impl Bar {
             Message::Wifi(update) => {
                 match update {
                     wifi::Update::Ready(c) => self.wifi_control = Some(c),
-                    wifi::Update::State(s) => self.wifi = s,
+                    wifi::Update::State(s) => self.wifi = *s,
                 }
                 Task::none()
+            }
+            Message::SoundPanel(panels::sound::Msg::AllSettings) => {
+                self.run("settings sound");
+                self.close_panel()
+            }
+            Message::WifiPanel(panels::wifi::Msg::AllSettings) => {
+                self.run("settings wifi");
+                self.close_panel()
             }
             Message::SoundPanel(msg) => {
                 let out = self

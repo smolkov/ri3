@@ -8,6 +8,7 @@ use iced::{Alignment, Element, Length, Subscription, Task};
 use ri3_core::command::SettingsPage;
 use ri3_core::config::Config;
 use ri3_core::theme::Theme;
+use ri3_services::{bluetooth, sound, wifi};
 use tracing::{info, warn};
 
 use crate::config_file::{ConfigFile, Edit};
@@ -25,6 +26,14 @@ pub enum Message {
     Input(pages::input::Message),
     Display(pages::display::Message),
     Keys(pages::keys::Message),
+    Wifi(pages::wifi::Message),
+    WifiService(wifi::Update),
+    Sound(pages::sound::Message),
+    SoundService(sound::Update),
+    Bluetooth(pages::bluetooth::Message),
+    BluetoothService(bluetooth::Update),
+    /// A second passed: countdowns, scans and other timers.
+    Tick,
     /// The window manager asked the window to close.
     CloseRequested,
     /// Close the error banner.
@@ -41,6 +50,15 @@ struct Settings {
     input: pages::input::Input,
     display: pages::display::Display,
     keys: pages::keys::Keys,
+    wifi: pages::wifi::Wifi,
+    wifi_state: wifi::State,
+    wifi_control: Option<wifi::Control>,
+    sound: pages::sound::Sound,
+    sound_state: sound::State,
+    sound_control: Option<sound::Control>,
+    bluetooth: pages::bluetooth::Bluetooth,
+    bluetooth_state: bluetooth::State,
+    bluetooth_control: Option<bluetooth::Control>,
     /// Why the last change was not made.
     error: Option<String>,
     theme: Theme,
@@ -87,6 +105,15 @@ pub fn run(page: Option<SettingsPage>) -> Result<(), String> {
                 input,
                 display,
                 keys: pages::keys::Keys::default(),
+                wifi: pages::wifi::Wifi::default(),
+                wifi_state: wifi::State::default(),
+                wifi_control: None,
+                sound: pages::sound::Sound::default(),
+                sound_state: sound::State::default(),
+                sound_control: None,
+                bluetooth: pages::bluetooth::Bluetooth::default(),
+                bluetooth_state: bluetooth::State::default(),
+                bluetooth_control: None,
                 error: None,
                 theme: Theme::default(),
             }
@@ -117,6 +144,8 @@ impl Settings {
             Message::CloseRequested => {
                 let change = self.display.closing();
                 self.apply(change);
+                let r = self.bluetooth.left();
+                self.bluetooth_requests(r);
                 return iced::exit();
             }
             Message::Dismiss => self.error = None,
@@ -186,6 +215,86 @@ impl Settings {
                 // Commands change the displays; show them as they are now.
                 self.refresh_outputs();
             }
+            Message::Wifi(m) => {
+                let requests = self.wifi.update(m, &self.wifi_state);
+                self.wifi_requests(requests);
+            }
+            Message::WifiService(wifi::Update::Ready(c)) => {
+                self.wifi_control = Some(c);
+                if self.page == Page::Wifi {
+                    let requests = self.wifi.shown();
+                    self.wifi_requests(requests);
+                }
+            }
+            Message::WifiService(wifi::Update::State(s)) => self.wifi_state = *s,
+            Message::Sound(m) => {
+                let config = self.config.clone().unwrap_or_default();
+                let out = self.sound.update(m, &self.sound_state, &config);
+                self.sound_requests(out.requests);
+                self.apply(out.change);
+                if out.restart {
+                    return blocking(sound::restart, |r| {
+                        Message::Sound(pages::sound::Message::Restarted(r))
+                    });
+                }
+            }
+            Message::SoundService(sound::Update::Ready(c)) => {
+                if self.page == Page::Sound {
+                    c.send(sound::Request::Meter(true));
+                }
+                self.sound_control = Some(c);
+            }
+            Message::SoundService(sound::Update::State(s)) => {
+                self.sound.changed(&self.sound_state, &s);
+                self.sound_state = s;
+                let follow = self.bluetooth.follow_sound(&self.sound_state);
+                self.sound_requests(follow);
+            }
+            Message::Bluetooth(m) => {
+                let out = self
+                    .bluetooth
+                    .update(m, &self.bluetooth_state, &self.sound_state);
+                self.bluetooth_out(out);
+            }
+            Message::BluetoothService(bluetooth::Update::Ready(c)) => {
+                self.bluetooth_control = Some(c);
+            }
+            Message::BluetoothService(bluetooth::Update::State(s)) => {
+                self.bluetooth_state = *s;
+                let follow = self
+                    .bluetooth
+                    .changed(&self.bluetooth_state, &self.sound_state);
+                self.sound_requests(follow);
+            }
+            Message::SoundService(sound::Update::Level(l)) => self.sound.level = l,
+            Message::Tick => {
+                if self.display.is_pending() {
+                    let change = self.display.update(
+                        pages::display::Message::Tick,
+                        self.config.as_ref().unwrap_or(&Config::default()),
+                    );
+                    self.apply(change);
+                }
+                if self.page == Page::Wifi {
+                    let requests = self
+                        .wifi
+                        .update(pages::wifi::Message::Tick, &self.wifi_state);
+                    self.wifi_requests(requests);
+                }
+                if self.page == Page::Bluetooth {
+                    let out = self.bluetooth.update(
+                        pages::bluetooth::Message::Tick,
+                        &self.bluetooth_state,
+                        &self.sound_state,
+                    );
+                    self.bluetooth_out(out);
+                }
+                if self.page == Page::Sound {
+                    let config = Config::default();
+                    self.sound
+                        .update(pages::sound::Message::Tick, &self.sound_state, &config);
+                }
+            }
             Message::Input(m) => {
                 let Ok(config) = &self.config else {
                     return Task::none();
@@ -201,27 +310,78 @@ impl Settings {
         let mut subs = vec![
             Subscription::run(ipc::events).map(Message::Event),
             iced::window::close_requests().map(|_| Message::CloseRequested),
+            Subscription::run(wifi::stream).map(Message::WifiService),
+            Subscription::run(sound::stream).map(Message::SoundService),
+            Subscription::run(bluetooth::stream).map(Message::BluetoothService),
         ];
-        if self.display.is_pending() {
-            subs.push(
-                Subscription::run(ticks).map(|()| Message::Display(pages::display::Message::Tick)),
-            );
+        if self.display.is_pending()
+            || matches!(self.page, Page::Wifi | Page::Bluetooth | Page::Sound)
+        {
+            subs.push(Subscription::run(ticks).map(|()| Message::Tick));
         }
         Subscription::batch(subs)
     }
 
     fn show(&mut self, page: Page) {
+        if (self.page == Page::Sound) != (page == Page::Sound) {
+            // The level meter runs only while the page is shown.
+            self.sound_requests(vec![sound::Request::Meter(page == Page::Sound)]);
+        }
+        if self.page == Page::Bluetooth && page != Page::Bluetooth {
+            let r = self.bluetooth.left();
+            self.bluetooth_requests(r);
+        }
+        if page != Page::Sound {
+            self.sound.focus_card = None;
+        }
         self.page = page;
         match page {
             Page::Input => self.refresh_devices(),
             Page::Display => self.refresh_outputs(),
-            Page::Power | Page::Keys => {}
+            Page::Wifi => {
+                let requests = self.wifi.shown();
+                self.wifi_requests(requests);
+            }
+            Page::Power | Page::Keys | Page::Sound | Page::Bluetooth => {}
         }
         if page != Page::Keys && self.keys.is_recording() {
             let change =
                 self.keys
                     .update(pages::keys::Message::StopRecording, &Config::default(), "");
             self.apply(change);
+        }
+    }
+
+    fn wifi_requests(&mut self, requests: Vec<wifi::Request>) {
+        if let Some(c) = &self.wifi_control {
+            for r in requests {
+                c.send(r);
+            }
+        }
+    }
+
+    fn bluetooth_requests(&mut self, requests: Vec<bluetooth::Request>) {
+        if let Some(c) = &self.bluetooth_control {
+            for r in requests {
+                c.send(r);
+            }
+        }
+    }
+
+    fn bluetooth_out(&mut self, out: pages::bluetooth::Out) {
+        self.bluetooth_requests(out.bluetooth);
+        self.sound_requests(out.sound);
+        if let Some(card) = out.sound_page {
+            self.show(Page::Sound);
+            self.sound.focus_card = card;
+        }
+    }
+
+    fn sound_requests(&mut self, requests: Vec<sound::Request>) {
+        if let Some(c) = &self.sound_control {
+            for r in requests {
+                c.send(r);
+            }
         }
     }
 
@@ -327,6 +487,15 @@ impl Settings {
                 Page::Power => self.power.view(config).map(Message::Power),
                 Page::Input => self.input.view(config).map(Message::Input),
                 Page::Display => self.display.view().map(Message::Display),
+                Page::Wifi => self.wifi.view(&self.wifi_state).map(Message::Wifi),
+                Page::Bluetooth => self
+                    .bluetooth
+                    .view(&self.bluetooth_state, &self.sound_state)
+                    .map(Message::Bluetooth),
+                Page::Sound => self
+                    .sound
+                    .view(&self.sound_state, config)
+                    .map(Message::Sound),
                 Page::Keys => self
                     .keys
                     .view(config, &self.file.read().unwrap_or_default())
@@ -363,4 +532,17 @@ fn ticks() -> impl iced::futures::Stream<Item = ()> {
             }
         }
     })
+}
+
+/// Runs `f` on a thread of its own and delivers its result as a message,
+/// so a slow call never freezes the window.
+fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+    msg: impl Fn(T) -> Message + Send + 'static,
+) -> Task<Message> {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    Task::perform(rx, move |r| r.ok().map(&msg)).and_then(Task::done)
 }

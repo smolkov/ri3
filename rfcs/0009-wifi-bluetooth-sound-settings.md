@@ -1,7 +1,7 @@
 # Wi-Fi, Bluetooth and Sound settings
 
 - RFC: 0009
-- Status: draft
+- Status: done
 - Spec: [settings](../spec/settings.md) (Wi-Fi, Bluetooth and Sound
   pages), [Wi-Fi](../spec/wifi.md), [Bluetooth](../spec/bluetooth.md),
   [sound](../spec/sound.md)
@@ -147,7 +147,7 @@ and give "not built yet" before.
 ## Implementation plan
 
 1. **`ri3-services` and the Wi-Fi page**
-   - Status: todo
+   - Status: done
    - Files: `crates/ri3-services/` (from `ri3-status/src/wifi/nm.rs`
      and `sound/pulse.rs`), `ri3-status/src/`,
      `ri3-settings/src/pages/wifi.rs`
@@ -155,13 +155,13 @@ and give "not built yet" before.
      Wi-Fi page; *All settings…* of the Wi-Fi panel.
    - Tests: unit tests of the connection settings; existing tests.
 2. **Sound page**
-   - Status: todo
+   - Status: done
    - Files: `ri3-services/src/pulse.rs`, `ri3-settings/src/pages/sound.rs`
    - Result: devices, default, volume, balance, ports, profiles, codec,
      apps, meter, test sound; *All settings…* of the sound panel.
    - Tests: unit tests of balance and channel maps; manual.
 3. **Bluetooth page**
-   - Status: todo
+   - Status: done
    - Files: `ri3-services/src/bluez.rs`,
      `ri3-settings/src/pages/bluetooth.rs`
    - Result: adapter, visibility, devices, scan, the pairing view with
@@ -173,3 +173,31 @@ and give "not built yet" before.
 Answered with RFC 0008: the shared crate is `ri3-services`; Bluetooth
 requests while the window is closed are refused until a later RFC puts
 the pairing agent in `ri3-status`.
+
+## Notes from building
+
+- `ri3-services` has no UI code: each client's `stream()` gives a
+  `futures` channel receiver that iced subscribes to; the backend stops
+  when it is dropped. The quick panels and blocks of `ri3-status` use
+  the moved clients unchanged.
+- The pairing agent is served without zbus's object server: a thread
+  reads the agent's method calls as messages, and the worker replies
+  when the user answers, so a question waits without blocking anything.
+  It is registered while the window is open, whichever page is shown.
+- Changing a saved network reads its secrets (`GetSecrets`) and sends
+  them back with `Update`, so a password NetworkManager stores is kept.
+- The password field of a network has *Cancel* instead of `Escape`.
+- Prepare and choose are one view: the pairing hints stay above the
+  list of devices found.
+- The Sound page's controls are those of the default device, the one
+  the radio buttons mark.
+- The codec of a Bluetooth card is chosen with its profile, since
+  PipeWire offers a profile per codec; the codec in use is shown.
+- Recording apps leave out level meters (streams that record peaks),
+  ours and pavucontrol's.
+- Left for later, in `todo.md`: *Switch automatically when an app uses
+  the microphone*, the phone switches, airplane mode, *Details*.
+- Tried live against NetworkManager, BlueZ and PipeWire: each page
+  opens, reads its service and runs without errors. Joining networks,
+  pairing devices, balance, the test sound and moving apps still need
+  the manual tests above.

@@ -13,6 +13,7 @@ iced_audio = { version = "0.17", default-features = false, features = ["h_slider
 iced_layershell = { version = "0.19", default-features = false }
 libpulse-binding = "2"
 ri3-core.workspace = true
+ri3-services = { path = "../ri3-services" }
 ri3-ui = { path = "../ri3-ui" }
 serde_json.workspace = true
 tracing.workspace = true

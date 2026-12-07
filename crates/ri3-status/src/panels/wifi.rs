@@ -8,7 +8,7 @@ use iced::{Background, Border, Element, Length};
 use ri3_core::theme::Theme;
 
 use super::{Key, Metrics, color, height, label, row as panel_row, selected_row, separator};
-use crate::wifi::{Link, Network, Request, State, band, bars_text, link_text, rows};
+use ri3_services::wifi::{Link, Network, Request, State, band, bars_text, link_text, rows};
 
 #[derive(Clone, Debug)]
 pub enum Msg {
@@ -16,6 +16,8 @@ pub enum Msg {
     /// A click on a network's row.
     Row(String),
     Scan,
+    /// *All settings…*: the Wi-Fi page of the settings window.
+    AllSettings,
 }
 
 /// The panel's own state; the networks are in [`State`].
@@ -85,6 +87,7 @@ impl Panel {
         match msg {
             Msg::Enable(on) => vec![Request::Enable(on)],
             Msg::Scan => vec![Request::Scan],
+            Msg::AllSettings => Vec::new(),
             Msg::Row(ssid) => {
                 if let Some(i) = rows(state).iter().position(|n| n.ssid == ssid) {
                     self.selected = i;
@@ -278,7 +281,22 @@ impl Panel {
                 border: Border::default().rounded(4),
                 ..button::Style::default()
             });
-        push(&mut items, panel_row(m, scan));
+        let all = button(label(m, "All settings…", theme.accent))
+            .padding([2, 6])
+            .on_press(Msg::AllSettings)
+            .style(move |_, status| button::Style {
+                background: matches!(status, button::Status::Hovered)
+                    .then_some(Background::Color(hover)),
+                border: Border::default().rounded(4),
+                ..button::Style::default()
+            });
+        push(
+            &mut items,
+            panel_row(
+                m,
+                row![scan, iced::widget::Space::new().width(Length::Fill), all],
+            ),
+        );
         (items, count, seps)
     }
 
@@ -370,7 +388,7 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wifi::Current;
+    use ri3_services::wifi::Current;
 
     fn state() -> State {
         let net = |ssid: &str, strength, secured, saved| Network {
@@ -379,6 +397,7 @@ mod tests {
             secured,
             saved,
             frequency: 5180,
+            ..Network::default()
         };
         State {
             available: true,
@@ -390,6 +409,7 @@ mod tests {
                 strength: 90,
                 frequency: 5180,
                 address: Some("192.168.1.23".into()),
+                ..Current::default()
             }),
             networks: vec![
                 net("home", 90, true, true),

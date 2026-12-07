@@ -33,9 +33,12 @@ marked **(proposal)**.
   decided in [RFC 0003](../rfcs/0003-quick-panels.md)), so changes made
   elsewhere arrive as server events.
 
-Built so far ([RFC 0003](../rfcs/0003-quick-panels.md)): the volume
-block, the sound commands and the quick panel without the Bluetooth row
-and *All settings…*. The Sound page comes later.
+Built so far ([RFC 0003](../rfcs/0003-quick-panels.md),
+[RFC 0009](../rfcs/0009-wifi-bluetooth-sound-settings.md)): the volume
+block, the sound commands, the quick panel without the Bluetooth row,
+and the Sound page of the [settings window](settings.md). The sound
+client is in the `ri3-services` crate, shared by `ri3-status` and
+`ri3-settings`.
 
 ```toml
 [sound]
@@ -122,8 +125,7 @@ opening the Sound page of the settings window.
   seconds after the command ended, the panel shows "Still no sound after
   a restart" with *Try again*; if the command fails, "Restart failed"
   and its reason. The sound backend keeps trying to connect every 2
-  seconds, so it finds a server started later. *All settings…* comes
-  with the Sound page.
+  seconds, so it finds a server started later.
 - **No default device in the list:** when the default input is not a
   microphone (such as an output's monitor, which the list leaves out),
   the input shows "▾ Choose a microphone" to pick one; the same for

@@ -1,0 +1,16 @@
+[package]
+name = "ri3-services"
+description = "Clients of the system services ri3 shows: NetworkManager, BlueZ and the sound server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futures-channel = "0.3"
+libpulse-binding = "2"
+tracing.workspace = true
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[lints]
+workspace = true

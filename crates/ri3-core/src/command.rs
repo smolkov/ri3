@@ -96,10 +96,13 @@ pub enum SettingsPage {
     Mouse,
     Touchpad,
     Power,
+    Wifi,
+    Bluetooth,
+    Sound,
 }
 
 impl SettingsPage {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Display,
         Self::Keys,
         Self::Input,
@@ -107,15 +110,27 @@ impl SettingsPage {
         Self::Mouse,
         Self::Touchpad,
         Self::Power,
+        Self::Wifi,
+        Self::Bluetooth,
+        Self::Sound,
     ];
 
     /// The page names, as `settings <page>` takes them.
     pub const NAMES: &[&str] = &[
-        "display", "keys", "input", "keyboard", "mouse", "touchpad", "power",
+        "display",
+        "keys",
+        "input",
+        "keyboard",
+        "mouse",
+        "touchpad",
+        "power",
+        "wifi",
+        "bluetooth",
+        "sound",
     ];
 
     /// Pages the spec has that are not built yet.
-    pub const LATER: &[&str] = &["appearance", "network", "wifi", "bluetooth", "sound"];
+    pub const LATER: &[&str] = &["appearance", "network"];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -126,6 +141,9 @@ impl SettingsPage {
             Self::Mouse => "mouse",
             Self::Touchpad => "touchpad",
             Self::Power => "power",
+            Self::Wifi => "wifi",
+            Self::Bluetooth => "bluetooth",
+            Self::Sound => "sound",
         }
     }
 
@@ -490,6 +508,21 @@ pub const COMMANDS: &[CommandInfo] = &[
         name: "settings power",
         args: &[],
         description: "Open the power settings: when to lock and turn the screens off.",
+    },
+    CommandInfo {
+        name: "settings wifi",
+        args: &[],
+        description: "Open the Wi-Fi settings: networks, hidden and saved networks.",
+    },
+    CommandInfo {
+        name: "settings bluetooth",
+        args: &[],
+        description: "Open the Bluetooth settings: pair headphones, speakers, keyboards.",
+    },
+    CommandInfo {
+        name: "settings sound",
+        args: &[],
+        description: "Open the sound settings: devices, volume, balance, apps.",
     },
     CommandInfo {
         name: "keyboard-layout",
@@ -1178,9 +1211,9 @@ mod tests {
             vec![Effect::Settings(Some(SettingsPage::Mouse))]
         );
         assert!(
-            err("settings wifi").contains("not built yet"),
+            err("settings network").contains("not built yet"),
             "{}",
-            err("settings wifi")
+            err("settings network")
         );
         assert!(err("settings colours").contains("unknown settings page"));
         assert!(err("settings keys now").contains("unexpected `now`"));

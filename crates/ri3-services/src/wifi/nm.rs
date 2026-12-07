@@ -6,19 +6,25 @@ use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
-use iced::futures::channel::mpsc::UnboundedSender;
+use futures_channel::mpsc::UnboundedSender;
 use tracing::{debug, info, warn};
 use zbus::blocking::{Connection, MessageIterator, Proxy};
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
-use super::{Current, Failure, Link, Network, Request, State, Update};
+use super::{
+    Adapter, Current, Failure, Join, Link, Metered, Network, Request, Saved, Security, Setting,
+    State, Update, connection_settings,
+};
 
 const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+/// `NM_802_11_AP_SEC_KEY_MGMT_802_1X` in the WPA and RSN flags.
+const KEY_MGMT_802_1X: u32 = 0x200;
 const DEVICE_TYPE_WIFI: u32 = 2;
 /// NetworkManager's `Connectivity` when the internet is reachable.
 const CONNECTIVITY_FULL: u32 = 4;
@@ -52,7 +58,7 @@ pub fn run(me: &Sender<Msg>, inbox: &Receiver<Msg>, out: &UnboundedSender<Update
         Ok(c) => c,
         Err(e) => {
             info!("wifi: no system bus: {e}");
-            let _ = out.unbounded_send(Update::State(State::default()));
+            let _ = out.unbounded_send(Update::State(Box::default()));
             return;
         }
     };
@@ -64,6 +70,8 @@ pub fn run(me: &Sender<Msg>, inbox: &Receiver<Msg>, out: &UnboundedSender<Update
         out: out.clone(),
         state: State::default(),
         saved: None,
+        saved_list: Vec::new(),
+        chosen: None,
         added: None,
         progress: false,
     };
@@ -149,6 +157,9 @@ struct Worker {
     /// Saved Wi-Fi connections: name to settings path. Read again when
     /// the settings change.
     saved: Option<HashMap<String, OwnedObjectPath>>,
+    saved_list: Vec<Saved>,
+    /// The adapter picked on the page, by path; the first one if unset.
+    chosen: Option<String>,
     /// A connection this program added for a new network; it is removed
     /// again if connecting fails, so a wrong password is not kept.
     added: Option<OwnedObjectPath>,
@@ -181,17 +192,30 @@ impl Worker {
         self.proxy(ObjectPath::from_static_str_unchecked(NM_PATH), NM)
     }
 
-    /// The first Wi-Fi device.
-    fn device(&self) -> zbus::Result<Option<Device>> {
+    /// Every Wi-Fi device, with its interface name.
+    fn devices(&self) -> zbus::Result<Vec<(Device, String)>> {
         let devices: Vec<OwnedObjectPath> = self.nm()?.call("GetDevices", &())?;
+        let mut out = Vec::new();
         for path in devices {
             let d = self.proxy(&*path, DEVICE)?;
             if d.get_property::<u32>("DeviceType")? == DEVICE_TYPE_WIFI {
                 let state = d.get_property::<u32>("State")?;
-                return Ok(Some(Device { path, state }));
+                let name = d.get_property::<String>("Interface").unwrap_or_default();
+                out.push((Device { path, state }, name));
             }
         }
-        Ok(None)
+        Ok(out)
+    }
+
+    /// The Wi-Fi device shown: the chosen one, else the first.
+    fn device(&self) -> zbus::Result<Option<Device>> {
+        let mut all = self.devices()?;
+        let pick = self
+            .chosen
+            .as_ref()
+            .and_then(|c| all.iter().position(|(d, _)| d.path.as_str() == c))
+            .unwrap_or(0);
+        Ok((pick < all.len()).then(|| all.swap_remove(pick).0))
     }
 
     fn refresh(&mut self) {
@@ -205,23 +229,39 @@ impl Worker {
         let state = State {
             connecting: self.state.connecting.clone(),
             failure: self.state.failure.clone(),
+            error: self.state.error.clone(),
             ..state
         };
         if state != self.state {
             self.state = state;
-            let _ = self.out.unbounded_send(Update::State(self.state.clone()));
+            let _ = self
+                .out
+                .unbounded_send(Update::State(Box::new(self.state.clone())));
         }
     }
 
     fn read(&mut self) -> zbus::Result<State> {
         let nm = self.nm()?;
+        let adapters: Vec<Adapter> = self
+            .devices()?
+            .into_iter()
+            .map(|(d, name)| Adapter {
+                path: d.path.as_str().to_owned(),
+                name,
+            })
+            .collect();
         let Some(device) = self.device()? else {
-            return Ok(State::default());
+            return Ok(State {
+                service: true,
+                ..State::default()
+            });
         };
         let enabled = nm.get_property::<bool>("WirelessEnabled")?;
         let internet = nm.get_property::<u32>("Connectivity")? == CONNECTIVITY_FULL;
         if self.saved.is_none() {
-            self.saved = Some(self.read_saved()?);
+            let (by_name, list) = self.read_saved()?;
+            self.saved = Some(by_name);
+            self.saved_list = list;
         }
         let saved = self
             .saved
@@ -230,6 +270,7 @@ impl Worker {
         let saved = saved.unwrap_or_default();
         let wireless = self.proxy(&*device.path, WIRELESS)?;
         let active: OwnedObjectPath = wireless.get_property("ActiveAccessPoint")?;
+        let bitrate: u32 = wireless.get_property("Bitrate").unwrap_or(0);
         let points: Vec<OwnedObjectPath> = wireless.call("GetAllAccessPoints", &())?;
         let mut networks: Vec<Network> = Vec::new();
         let mut current = None;
@@ -243,6 +284,9 @@ impl Worker {
                     strength: ap.strength,
                     frequency: ap.frequency,
                     address: None,
+                    secured: ap.secured,
+                    enterprise: ap.enterprise,
+                    bitrate,
                 });
             }
             match networks.iter_mut().find(|n| n.ssid == ap.ssid) {
@@ -266,6 +310,11 @@ impl Worker {
         }
         Ok(State {
             available: true,
+            service: true,
+            adapter: device.path.as_str().to_owned(),
+            adapters,
+            saved: self.saved_list.clone(),
+            error: None,
             enabled,
             link,
             current: current.filter(|_| link != Link::Disconnected),
@@ -287,6 +336,7 @@ impl Worker {
             strength: ap.get_property("Strength")?,
             // PRIVACY, or any WPA or RSN flag.
             secured: flags & 1 != 0 || wpa != 0 || rsn != 0,
+            enterprise: (wpa | rsn) & KEY_MGMT_802_1X != 0,
             saved: false,
             frequency: ap.get_property("Frequency")?,
         })
@@ -306,16 +356,18 @@ impl Worker {
             .and_then(|v| String::try_from(v.clone()).ok()))
     }
 
-    /// Saved Wi-Fi connections by network name.
-    fn read_saved(&self) -> zbus::Result<HashMap<String, OwnedObjectPath>> {
+    /// Saved Wi-Fi connections by network name, and as a list, last used
+    /// first.
+    fn read_saved(&self) -> zbus::Result<(HashMap<String, OwnedObjectPath>, Vec<Saved>)> {
         let settings = self.proxy(
             ObjectPath::from_static_str_unchecked(SETTINGS_PATH),
             "org.freedesktop.NetworkManager.Settings",
         )?;
         let list: Vec<OwnedObjectPath> = settings.call("ListConnections", &())?;
         let mut out = HashMap::new();
+        let mut saved = Vec::new();
         for path in list {
-            let conn = self.proxy(&*path, "org.freedesktop.NetworkManager.Settings.Connection")?;
+            let conn = self.proxy(&*path, CONNECTION)?;
             let Ok(s) =
                 conn.call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &())
             else {
@@ -325,15 +377,81 @@ impl Worker {
                 .get("802-11-wireless")
                 .and_then(|w| w.get("ssid"))
                 .and_then(|v| Vec::<u8>::try_from(v.clone()).ok());
-            if let Some(ssid) = ssid {
-                out.insert(String::from_utf8_lossy(&ssid).into_owned(), path);
-            }
+            let Some(ssid) = ssid else {
+                continue;
+            };
+            let ssid = String::from_utf8_lossy(&ssid).into_owned();
+            let c = s.get("connection");
+            let get = |key: &str| c.and_then(|c| c.get(key)).cloned();
+            saved.push(Saved {
+                path: path.as_str().to_owned(),
+                id: get("id")
+                    .and_then(|v| String::try_from(v).ok())
+                    .unwrap_or_else(|| ssid.clone()),
+                ssid: ssid.clone(),
+                timestamp: get("timestamp")
+                    .and_then(|v| u64::try_from(v).ok())
+                    .unwrap_or(0),
+                autoconnect: get("autoconnect")
+                    .and_then(|v| bool::try_from(v).ok())
+                    .unwrap_or(true),
+                priority: get("autoconnect-priority")
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0),
+                metered: Metered::from_value(
+                    get("metered")
+                        .and_then(|v| i32::try_from(v).ok())
+                        .unwrap_or(-1),
+                ),
+            });
+            out.insert(ssid, path);
         }
-        Ok(out)
+        saved.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then(a.id.cmp(&b.id)));
+        Ok((out, saved))
     }
 
     fn request(&mut self, r: Request) {
+        if !matches!(r, Request::Scan) {
+            self.state.error = None;
+        }
+        let what = match &r {
+            Request::Enable(_) => "turning Wi-Fi on or off",
+            Request::Connect { .. } | Request::Join(_) => "connecting",
+            Request::Disconnect => "disconnecting",
+            Request::Scan => "scanning",
+            Request::Adapter(_) => "picking the adapter",
+            Request::Autoconnect(..) | Request::Priority(..) | Request::SetMetered(..) => {
+                "changing the network"
+            }
+            Request::Forget(_) => "forgetting the network",
+        };
         let result = match r {
+            Request::Adapter(path) => {
+                self.chosen = Some(path);
+                Ok(())
+            }
+            Request::Autoconnect(path, on) => {
+                self.update_saved(&path, "autoconnect", OwnedValue::from(on))
+            }
+            Request::Priority(path, p) => {
+                self.update_saved(&path, "autoconnect-priority", OwnedValue::from(p))
+            }
+            Request::SetMetered(path, m) => {
+                self.update_saved(&path, "metered", OwnedValue::from(m.value()))
+            }
+            Request::Forget(path) => self.forget(&path),
+            Request::Join(join) => {
+                self.state.failure = None;
+                self.state.connecting = Some(join.ssid.clone());
+                self.progress = false;
+                let ssid = join.ssid.clone();
+                let r = self.add_and_activate(&join);
+                if r.is_err() {
+                    self.state.connecting = None;
+                    self.state.failure = Some((ssid, Failure::Other));
+                }
+                r
+            }
             Request::Enable(on) => self
                 .nm()
                 .and_then(|nm| Ok(nm.set_property("WirelessEnabled", on)?)),
@@ -352,8 +470,53 @@ impl Worker {
             }
         };
         if let Err(e) = result {
-            warn!("wifi: {e}");
+            if too_soon(&e) {
+                debug!("wifi: {what}: {e}");
+            } else {
+                warn!("wifi: {what}: {e}");
+                self.state.error = Some(if denied(&e) {
+                    "Not allowed".to_owned()
+                } else {
+                    format!("Failed {what}: {}", short(&e))
+                });
+            }
         }
+    }
+
+    /// Sets `connection.<key>` of a saved connection, keeping its other
+    /// settings and the secrets NetworkManager stores.
+    fn update_saved(&mut self, path: &str, key: &str, value: OwnedValue) -> zbus::Result<()> {
+        let conn = self.proxy(ObjectPath::try_from(path)?, CONNECTION)?;
+        let mut settings: HashMap<String, HashMap<String, OwnedValue>> =
+            conn.call("GetSettings", &())?;
+        for group in ["802-11-wireless-security", "802-1x"] {
+            if !settings.contains_key(group) {
+                continue;
+            }
+            // Secrets kept by an agent are not NetworkManager's to give;
+            // the update leaves them alone.
+            if let Ok(secrets) = conn
+                .call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSecrets", &(group,))
+            {
+                for (g, values) in secrets {
+                    settings.entry(g).or_default().extend(values);
+                }
+            }
+        }
+        settings
+            .entry("connection".to_owned())
+            .or_default()
+            .insert(key.to_owned(), value);
+        conn.call::<_, _, ()>("Update", &(settings,))?;
+        self.saved = None;
+        Ok(())
+    }
+
+    fn forget(&mut self, path: &str) -> zbus::Result<()> {
+        self.proxy(ObjectPath::try_from(path)?, CONNECTION)?
+            .call::<_, _, ()>("Delete", &())?;
+        self.saved = None;
+        Ok(())
     }
 
     fn scan(&self) -> zbus::Result<()> {
@@ -394,22 +557,33 @@ impl Worker {
                 nm.call("ActivateConnection", &(conn, &device.path, &point))?;
             return Ok(());
         }
-        info!("wifi: connecting to new network {ssid}");
-        let mut settings: HashMap<&str, HashMap<&str, Value<'_>>> = HashMap::new();
-        settings.insert(
-            "802-11-wireless",
-            HashMap::from([("ssid", Value::from(ssid.as_bytes().to_vec()))]),
-        );
-        if let Some(psk) = password {
-            settings.insert(
-                "802-11-wireless-security",
-                HashMap::from([
-                    ("key-mgmt", Value::from("wpa-psk")),
-                    ("psk", Value::from(psk)),
-                ]),
-            );
-        }
-        let (conn, _active): (OwnedObjectPath, OwnedObjectPath) = nm.call(
+        self.add_and_activate(&Join {
+            ssid: ssid.to_owned(),
+            hidden: false,
+            security: password.map_or(Security::Open, |p| Security::Personal(p.to_owned())),
+        })
+    }
+
+    /// Adds a connection for a network that is not saved and joins it.
+    /// It is removed again if joining fails.
+    fn add_and_activate(&mut self, join: &Join) -> zbus::Result<()> {
+        let Some(device) = self.device()? else {
+            return Ok(());
+        };
+        let point = if join.hidden {
+            None
+        } else {
+            self.access_point_path(&device.path, &join.ssid)?
+        };
+        let point = point
+            .unwrap_or_else(|| OwnedObjectPath::from(ObjectPath::from_static_str_unchecked("/")));
+        info!("wifi: connecting to new network {}", join.ssid);
+        let groups = connection_settings(join);
+        let settings: HashMap<&str, HashMap<&str, Value<'_>>> = groups
+            .iter()
+            .map(|(group, values)| (*group, values.iter().map(|(k, v)| (*k, value(v))).collect()))
+            .collect();
+        let (conn, _active): (OwnedObjectPath, OwnedObjectPath) = self.nm()?.call(
             "AddAndActivateConnection",
             &(settings, &device.path, &point),
         )?;
@@ -458,7 +632,7 @@ impl Worker {
                 self.state.failure = Some((ssid, failure));
                 if let Some(conn) = self.added.take() {
                     let deleted = self
-                        .proxy(&*conn, "org.freedesktop.NetworkManager.Settings.Connection")
+                        .proxy(&*conn, CONNECTION)
                         .and_then(|c| c.call::<_, _, ()>("Delete", &()));
                     if let Err(e) = deleted {
                         debug!("wifi: removing the failed connection: {e}");
@@ -468,5 +642,42 @@ impl Worker {
             }
             _ => {}
         }
+    }
+}
+
+/// A setting as D-Bus sends it.
+fn value(s: &Setting) -> Value<'_> {
+    match s {
+        Setting::Str(v) => Value::from(v.as_str()),
+        Setting::Bytes(v) => Value::from(v.clone()),
+        Setting::Bool(v) => Value::from(*v),
+        Setting::Strs(v) => Value::from(v.clone()),
+    }
+}
+
+/// The D-Bus error name of a method error.
+fn error_name(e: &zbus::Error) -> &str {
+    match e {
+        zbus::Error::MethodError(name, _, _) => name.as_str(),
+        _ => "",
+    }
+}
+
+/// Polkit or NetworkManager refused: the user may not change this.
+fn denied(e: &zbus::Error) -> bool {
+    let name = error_name(e);
+    name.ends_with("PermissionDenied") || name.ends_with("NotAuthorized")
+}
+
+/// A scan NetworkManager refuses as too soon after the last one.
+fn too_soon(e: &zbus::Error) -> bool {
+    error_name(e).ends_with("Device.NotAllowed")
+}
+
+/// The message of an error without its D-Bus name.
+fn short(e: &zbus::Error) -> String {
+    match e {
+        zbus::Error::MethodError(_, Some(m), _) => m.clone(),
+        other => other.to_string(),
     }
 }

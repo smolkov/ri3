@@ -26,9 +26,11 @@ marked **(proposal)**.
   [RFC 0003](../rfcs/0003-quick-panels.md)). `iwd` is the alternative
   for systems without NetworkManager, not built.
 
-Built so far ([RFC 0003](../rfcs/0003-quick-panels.md)): the network
-block and the quick panel without airplane mode and *All settings…*.
-Hidden networks and the Wi-Fi window come later.
+Built so far ([RFC 0003](../rfcs/0003-quick-panels.md),
+[RFC 0009](../rfcs/0009-wifi-bluetooth-sound-settings.md)): the network
+block, the quick panel without airplane mode, and the Wi-Fi page of the
+[settings window](settings.md) with hidden, enterprise and saved
+networks. The NetworkManager client is in the `ri3-services` crate.
 
 - The panel scans when it opens. A new secured network is joined with
   the typed password as WPA-PSK; if joining fails, the connection made

@@ -2973,11 +2973,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ri3-services"
+version = "0.1.0"
+dependencies = [
+ "futures-channel",
+ "libpulse-binding",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "ri3-settings"
 version = "0.1.0"
 dependencies = [
  "iced",
  "ri3-core",
+ "ri3-services",
  "ri3-ui",
  "serde",
  "serde_json",
@@ -2996,6 +3007,7 @@ dependencies = [
  "iced_layershell",
  "libpulse-binding",
  "ri3-core",
+ "ri3-services",
  "ri3-ui",
  "serde_json",
  "tracing",

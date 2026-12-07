@@ -30,4 +30,12 @@ marked **(proposal)**.
   `bluetooth connect <device>`, `bluetooth disconnect <device>`.
 - Calls run off the UI loop, so a slow scan or pairing never freezes
   the window.
-- **(proposal)** Talks to BlueZ over D-Bus.
+- Talks to BlueZ over D-Bus, through the `ri3-services` crate. While
+  the settings window is open it is BlueZ's default pairing agent, so
+  the prompts of devices that pair appear on its Bluetooth page; with
+  the window closed, BlueZ refuses such requests.
+
+Built so far ([RFC 0009](../rfcs/0009-wifi-bluetooth-sound-settings.md)):
+the Bluetooth page with pairing. The bar's Bluetooth block, the
+`bluetooth` commands, sending files and the pairing popup in
+`ri3-status` come later.

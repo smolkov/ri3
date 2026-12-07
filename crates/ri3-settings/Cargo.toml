@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 iced.workspace = true
 ri3-core.workspace = true
+ri3-services = { path = "../ri3-services" }
 ri3-ui = { path = "../ri3-ui" }
 serde.workspace = true
 serde_json.workspace = true

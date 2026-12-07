@@ -1,9 +1,12 @@
 //! The pages of the settings window and what they share.
 
+pub mod bluetooth;
 pub mod display;
 pub mod input;
 pub mod keys;
 pub mod power;
+pub mod sound;
+pub mod wifi;
 mod xkb;
 
 use iced::widget::{column, container, row, text};
@@ -33,11 +36,22 @@ pub enum Page {
     Keys,
     Input,
     Power,
+    Wifi,
+    Bluetooth,
+    Sound,
 }
 
 impl Page {
     /// The pages built so far.
-    pub const BUILT: &[Self] = &[Self::Display, Self::Keys, Self::Input, Self::Power];
+    pub const BUILT: &[Self] = &[
+        Self::Display,
+        Self::Keys,
+        Self::Input,
+        Self::Power,
+        Self::Wifi,
+        Self::Bluetooth,
+        Self::Sound,
+    ];
 
     pub const fn title(self) -> &'static str {
         match self {
@@ -45,6 +59,9 @@ impl Page {
             Self::Keys => "Keys",
             Self::Input => "Input",
             Self::Power => "Power",
+            Self::Wifi => "Wi-Fi",
+            Self::Bluetooth => "Bluetooth",
+            Self::Sound => "Sound",
         }
     }
 
@@ -56,6 +73,9 @@ impl Page {
             S::Input | S::Keyboard | S::Mouse | S::Touchpad => Some(Self::Input),
             S::Display => Some(Self::Display),
             S::Keys => Some(Self::Keys),
+            S::Wifi => Some(Self::Wifi),
+            S::Sound => Some(Self::Sound),
+            S::Bluetooth => Some(Self::Bluetooth),
         }
     }
 }

@@ -16,7 +16,8 @@ marked **(proposal)**.
 - The command registry has `settings` and one entry per built page
   (`settings display`, `settings keys`, `settings input`,
   `settings keyboard`, `settings mouse`, `settings touchpad`,
-  `settings power`), each with its own description, so the command
+  `settings power`, `settings wifi`, `settings bluetooth`,
+  `settings sound`), each with its own description, so the command
   panel finds a page by name or by what it sets, such as "resolution",
   and the Keys page describes a binding to one. A page not built yet
   is not listed; `settings <page>` on it says it is not built yet.
@@ -436,8 +437,8 @@ marked **(proposal)**.
   - **Current connection:** network name, signal bars, band (2.4, 5 or
     6 GHz), security, IP address and link speed, and the state:
     *Connected*, *Connecting…*, *No internet* or *Disconnected*.
-    Buttons: *Disconnect*, *Details* (the connection details of the
-    Network page) and **(proposal)** *Share*, which shows a QR code
+    Buttons: *Disconnect*, **(later)** *Details* (the connection details
+    of the Network page) and **(proposal)** *Share*, which shows a QR code
     other devices scan to join, and the password after a click.
   - **Available networks:** every network from the last scan,
     strongest first, saved ones before unsaved ones of the same
@@ -446,8 +447,8 @@ marked **(proposal)**.
     one row.
     - Clicking an open or saved network connects to it. Clicking a
       secured network that isn't saved opens a password field in its
-      row, with a button that shows the typed text. `Enter` connects;
-      `Escape` cancels.
+      row, with a switch that shows the typed text. `Enter` or *Connect*
+      connects; *Cancel* closes the field.
     - **Enterprise networks** (WPA2/WPA3 Enterprise) ask for the method
       (*PEAP* or *TTLS*), the user name and password, and optionally a
       CA certificate file. **(later)** *TLS* with a user certificate.
@@ -465,15 +466,18 @@ marked **(proposal)**.
     - *Priority*: networks with a higher one are joined first when
       several are in range.
     - *Metered*: *Yes*, *No* or *Automatic*.
-    - *Details*: the connection details of the Network page.
+    - **(later)** *Details*: the connection details of the Network page.
     - *Forget*, after a confirmation.
+    - Changing a saved network keeps the password NetworkManager
+      stores for it. A change polkit refuses shows *Not allowed*.
   - **Hotspot (proposal):** shares this computer's other connection as
     a Wi-Fi network, with a name, a password (generated, can be
     changed) and the band. Turning it on disconnects from Wi-Fi, after
     a confirmation.
-  - **Airplane mode:** the same switch as on the Network page.
-  - **No adapter:** the page shows "No Wi-Fi adapter" and a link to the
-    Network page.
+  - **Airplane mode (later):** the same switch as on the Network page.
+  - **No adapter:** the page shows "No Wi-Fi adapter" and **(later)** a
+    link to the Network page. Without NetworkManager it shows
+    "NetworkManager is not running".
   - **Wi-Fi off:** the lists are empty and show "Wi-Fi is off" with a
     button to turn it on.
 - **Bluetooth page:** the [Bluetooth management UI](bluetooth.md).
@@ -481,9 +485,11 @@ marked **(proposal)**.
   - **Top:** a switch turns Bluetooth on and off. With more than one
     adapter, a drop-down picks the one the page shows.
   - **This computer:** its name as other devices see it, editable.
-    **Visible to other devices:** on only while the page is shown
-    **(proposal)**, so the computer is not left discoverable; a note
-    says so.
+    **Visible to other devices:** on only while the page is shown, so
+    the computer is not left discoverable; a note says so. It is asked
+    for 3 minutes at a time and asked again every 2 minutes, so a window
+    that dies leaves it visible 3 minutes at most. Leaving the page or
+    closing the window turns it off.
   - **My devices:** paired devices, connected ones first, then by name.
     Each row shows the type icon (headphones, keyboard, mouse, phone,
     …), the name, *Connected* or *Not connected*, and the battery level
@@ -507,6 +513,8 @@ marked **(proposal)**.
       pairing or connect button*; *Phones: open Bluetooth settings on
       the phone*. Bluetooth is turned on if it was off, and the
       computer is visible to other devices while the view is open.
+      The hint stays above the list of the next stage, so prepare and
+      choose are one view.
     - **Choose:** scanning starts at once and lists nearby devices that
       are not paired yet, as they are found.
       - Each row shows the type icon, the name, the signal strength as
@@ -548,9 +556,10 @@ marked **(proposal)**.
           output, and for a headset with a microphone also the default
           input, as the [Sound page](sound.md#bluetooth-audio) does.
         - *Sound quality*: *High quality* (A2DP, no microphone) or
-          *Headset* (HFP, with microphone, lower quality), and *Switch
-          automatically when an app uses the microphone*, on by
-          default.
+          *Headset* (HFP, with microphone, lower quality), for devices
+          with a microphone. **(later)** *Switch automatically when an
+          app uses the microphone*; WirePlumber's own setting applies
+          until then.
         - *Test sound* plays a short sound on it, left then right.
         - The codec in use (SBC, AAC, aptX, LDAC …) is shown.
       - **Keyboards:** a test field to type in. Its layout follows the
@@ -559,7 +568,8 @@ marked **(proposal)**.
         pointer moves, and its row on the Input page lights up.
       - **Phones:** what the phone offers, such as *Audio from the
         phone* (the computer plays the phone's sound) or *Internet*
-        (tethering), each with a switch where the system supports it.
+        (tethering). **(later)** A switch for each where the system
+        supports it.
       - **Every device:** its name, editable, and *Connect
         automatically* (trusted), on by default.
       - *Done* closes the view and shows the device in *My devices*;
@@ -579,8 +589,9 @@ marked **(proposal)**.
     `ri3-status`, which always runs, holds the BlueZ pairing agent and
     shows them as a popup with *Accept* and *Reject*; unanswered after
     30 seconds, a request is rejected.
-  - **Airplane mode:** the same switch as on the Network page.
-  - **No adapter:** the page shows "No Bluetooth adapter". The page
+  - **Airplane mode (later):** the same switch as on the Network page.
+  - **No adapter:** the page shows "No Bluetooth adapter"; without
+    BlueZ, "Bluetooth service is not running". The page
     stays in the list, so the window does not change shape when a
     USB adapter is plugged in.
   - **(later)** Sending and receiving files.
@@ -592,8 +603,9 @@ marked **(proposal)**.
       headphones, HDMI and DisplayPort audio, USB and Bluetooth
       devices), each with its icon and name. A radio button marks the
       default; picking another makes it the default and moves the
-      playing apps to it. Monitors of outputs are not listed.
-    - **Volume:** a slider for the selected device, 0 to 100 %, with
+      playing apps to it. Monitors of outputs are not listed. The
+      controls below are those of the default device.
+    - **Volume:** a slider for the default device, 0 to 100 %, with
       the percentage, and a mute button. `volume up`, `volume down`
       and scrolling move it by `[sound] step`.
     - **Above 100 % (proposal):** a switch *Allow louder than 100 %*

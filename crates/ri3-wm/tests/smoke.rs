@@ -606,7 +606,7 @@ fn settings_requests_without_the_window() {
     assert_eq!(ri3.json(&["keyboard-layout", "0"]), json!({"ok": true}));
     let out = ri3.msg(&["keyboard-layout", "5"]);
     assert!(!out.status.success(), "{out:?}");
-    let out = ri3.msg(&["settings", "wifi"]);
+    let out = ri3.msg(&["settings", "network"]);
     assert!(
         String::from_utf8_lossy(&out.stdout).contains("not built yet"),
         "{out:?}"

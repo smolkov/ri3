@@ -17,7 +17,7 @@ predictable for everyone involved.
 | [0006](0006-lock-screen.md) | Lock screen | done |
 | [0007](0007-outputs-and-input.md) | Outputs and input devices | done |
 | [0008](0008-settings-window.md) | Settings window | done |
-| [0009](0009-wifi-bluetooth-sound-settings.md) | Wi-Fi, Bluetooth and Sound settings | draft |
+| [0009](0009-wifi-bluetooth-sound-settings.md) | Wi-Fi, Bluetooth and Sound settings | done |
 
 
 

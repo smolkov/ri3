@@ -1,7 +1,7 @@
 //! `network`: the Wi-Fi state, from the Wi-Fi backend.
 
 use super::{Level, Output};
-use crate::wifi::{Link, State, bars_text};
+use ri3_services::wifi::{Link, State, bars_text};
 
 /// `▂▄▆█ HomeNet` when connected, `connecting…`, `disconnected` or
 /// `Wi-Fi off` (muted). Hidden without NetworkManager or a Wi-Fi adapter.
@@ -26,7 +26,7 @@ pub fn text(state: &State) -> Option<Output> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wifi::Current;
+    use ri3_services::wifi::Current;
 
     #[test]
     fn texts() {

@@ -1,7 +1,7 @@
 //! `volume`: the default output's volume, from the sound backend.
 
 use super::{Level, Output};
-use crate::sound::State;
+use ri3_services::sound::State;
 
 /// `VOL 62%`, or `VOL muted` (muted); `VOL –` (muted) without a sound
 /// server or output device, so the panel can still be opened to fix it.
@@ -25,7 +25,7 @@ pub fn text(state: &State) -> Option<Output> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sound::Device;
+    use ri3_services::sound::Device;
 
     #[test]
     fn texts() {

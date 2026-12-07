@@ -19,6 +19,7 @@ ri3/
     ├── ri3-run/         application runner
     ├── ri3-lock/        lock screen
     ├── ri3-settings/    settings window
+    ├── ri3-services/    clients of NetworkManager, BlueZ and the sound server
     └── ri3-agent/       AI agent (later)
 ```
 

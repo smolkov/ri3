@@ -7,8 +7,6 @@ mod blocks;
 mod ipc;
 mod model;
 mod panels;
-mod sound;
-mod wifi;
 
 use std::process::ExitCode;
 

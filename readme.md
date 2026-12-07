@@ -95,7 +95,7 @@ of `[keyboard] layout`.
 
 `Mod+comma` or `ri3msg settings` opens `ri3-settings`;
 `ri3msg settings display` (or `keys`, `input`, `keyboard`, `mouse`,
-`touchpad`, `power`) opens it on one page. Each is also in the command
+`touchpad`, `power`, `wifi`, `bluetooth`, `sound`) opens it on one page. Each is also in the command
 panel (`Mod+Shift+p`): type "settings" or what you want to change, such
 as "resolution" or "touchpad". It writes the config file,
 keeping its comments, and reloads `ri3`:
@@ -108,6 +108,21 @@ keeping its comments, and reloads `ri3`:
 - **Input:** keyboards, mice and touchpads, all or one device at a time:
   layouts, repeat, speed, scrolling, tapping.
 - **Power:** when to lock and turn the screens off, the lock program.
+- **Wi-Fi:** networks in range, hidden and enterprise (PEAP, TTLS)
+  networks, saved networks: connect automatically, priority, metered,
+  forget. Needs NetworkManager.
+- **Bluetooth:** pair headphones, speakers, keyboards, mice and phones,
+  with PIN and code prompts; a paired headset becomes the sound device.
+  Needs BlueZ. While the window is open it answers pairing requests.
+- **Sound:** default output and input, volume, balance, ports, a test
+  sound per channel, the microphone level, card profiles and Bluetooth
+  codecs, apps that play or record and where they go. Needs PipeWire
+  (or PulseAudio).
+
+The Wi-Fi and sound quick panels have *All settings…* for these pages.
+Only the Keys, Display, Input, Power pages and the volume step write
+the config; Wi-Fi, Bluetooth and sound settings are kept by their
+services, so other tools see them.
 
 `ri3msg -t get_config` prints the path of the config file. All of it:
 [`spec/settings.md`](spec/settings.md).
