@@ -8,8 +8,8 @@ marked **(proposal)**.
 
 `ri3-tool` is a command-line program that keeps the user's desktop
 configuration safe and portable. It sets `ri3` up on a machine:
-writes a default config and makes `ri3` a session the login screen
-offers. It backs up the `ri3` config, its
+writes a default config, or turns an i3 or sway config into one, and
+makes `ri3` a session the login screen offers. It backs up the `ri3` config, its
 themes and the configs of the tools around it (terminal, editor,
 other window managers) into a git repository, shows what changed, puts
 an old state back, sets up a new machine from a backup, and finds and
@@ -19,8 +19,8 @@ GitLab.
 
 ## Goals and limits
 
-- **One command per job.** `init`, `backup`, `diff`, `restore`,
-  `setup`, `doctor`. A
+- **One command per job.** `init`, `import`, `backup`, `diff`,
+  `restore`, `setup`, `doctor`. A
   user who knows none of git can use them; a user who knows git can
   open the repository and work in it.
 - **Plain git.** The backup is an ordinary git repository with the
@@ -178,6 +178,7 @@ user. They are never written into the config or the repository.
 | Command | Does |
 |---------|------|
 | `ri3-tool init` | Write a default config, install and activate the `ri3` session, create the backup repository. |
+| `ri3-tool import i3\|sway [<path>]` | Turn an i3 or sway config into a `ri3` config. |
 | `ri3-tool backup [-m <text>]` | Copy the listed files into the repository and commit. |
 | `ri3-tool status` | List files changed since the last backup, added or gone. |
 | `ri3-tool diff [<rev>] [<path>…]` | Show the changes of the live files against a backup. |
@@ -219,8 +220,9 @@ again at any time and only does what is missing.
      nothing.
    - An existing config is never changed. `--force` writes a new one
      after moving the old one to `config.<date>.bak` next to it.
-   - An i3 or sway config, when there is one, is named in the output as
-     a source for key bindings to copy by hand.
+   - When an i3 or sway config is found, `init` asks whether to
+     [import](#import) it instead; yes writes the imported config in
+     place of the default one.
 2. **User files**, under `$HOME`:
    `$XDG_CONFIG_HOME/xdg-desktop-portal/ri3-portals.conf`, so screen
    sharing and file dialogs work, and the shell completion as
@@ -249,6 +251,78 @@ again at any time and only does what is missing.
 Options: `--dry-run` shows the steps and the files with their content,
 and changes nothing; `--yes` skips the question (sudo may still ask for
 the password); `--force`, `--no-system`, `--no-backup` as above.
+
+### import
+
+Turns an i3 or sway config into a `ri3` config, so a user can switch
+without writing it again.
+
+- **Source.** `import i3` reads the first of `~/.config/i3/config`,
+  `~/.i3/config`; `import sway` reads `~/.config/sway/config`. A
+  `<path>` reads that file. `include` lines (i3 4.20 and sway) are
+  followed, relative to the file, with globs; a loop of includes is an
+  error.
+- **Reading.** Lines are joined at a trailing `\`, comments dropped,
+  and `set $name value` replaces `$name` everywhere after it, as i3
+  does. `set_from_resource` takes its fallback value.
+- **Mapping.**
+
+  | i3 / sway | `ri3` |
+  |-----------|-------|
+  | `set $mod Mod4` used in bindings | `[keys] mod`: `Mod4` is `Super`, `Mod1` is `Alt`; the bindings use `Mod`. |
+  | `bindsym <keys> <command>` | `[keys.bindings]`. Modifiers renamed: `Mod4` `Super`, `Mod1` `Alt`, `Control`/`Ctrl` `Ctrl`, `Shift`. `--release`, `--locked` and the other flags are dropped with a note. |
+  | `bindcode` | Turned into the key symbol of the code in the user's current XKB layout; else reported. |
+  | `mode "<name>" { … }` | `[keys.modes.<name>]`. `mode "default"` stays. |
+  | `exec <cmd>` | `[[startup]]` with `command`. `--no-startup-id` dropped. |
+  | `exec_always <cmd>` | `[[startup]]` with `on-reload = true`. |
+  | `workspace <n> output <out>…` | `[workspace] output`, the first output named. |
+  | `focus_wrapping` | `focus.wrap`. |
+  | `font pango:<font>` | `[theme] font`. |
+  | `client.focused` and the other `client.*` colours | `[theme.windows]`: border, title and title text of focused, unfocused and urgent. |
+  | `default_border pixel <n>` | `[theme.windows] border-width`. |
+  | sway `output <name> mode\|scale\|pos\|transform\|disable` | `[output."<name>"]`. `bg` is reported (no background yet). |
+  | sway `input <id> <setting>` | `[input."<name>"]` for the settings `ri3` has; `type:` identifiers kept; `xkb_layout`, `xkb_variant`, `xkb_options`, `repeat_delay`, `repeat_rate` go to `[keyboard]`. |
+  | `bar { … }` | Dropped with a note: `ri3` has its own bar. A `status_command` is named, as a program the user may want in the bar later. |
+
+- **Commands** in bindings and `exec` lines are checked with the
+  command parser of `ri3-core`:
+  - one `ri3` knows is copied as it is;
+  - known spellings are rewritten: `workspace number 3` to
+    `workspace 3`, `move container to workspace number 3` to
+    `move container to workspace 3`, `exec --no-startup-id x` to
+    `exec x`, `reload`/`restart` to `reload`, `exit` and
+    `exec i3-msg exit` / `swaymsg exit` to `exit`;
+  - `i3-msg` and `swaymsg` in `exec` become `ri3msg`;
+  - a binding whose command `ri3` does not have is written commented
+    out, with the reason.
+- **Not converted**, reported with their line: window rules
+  (`for_window`, `assign`, `no_focus`) and criteria such as
+  `[class="Firefox"] focus`, until `ri3` has window rules; gaps,
+  `smart_borders`, `floating_modifier`, `popup_during_fullscreen`,
+  `default_orientation`, `workspace_layout`; sway `seat`, `swaybg`,
+  `output * bg`, and anything else `ri3` has no setting for.
+- **Where the result goes.**
+  - No `ri3` config yet: written to `$XDG_CONFIG_HOME/ri3/config`.
+  - A config exists: the import is written to `config.imported` next
+    to it, and the diff against the current one shown. `--replace`
+    puts it in place of the config, after a [backup](#backup) when a
+    repository exists, else after moving the old one to
+    `config.<date>.bak`.
+  - `--stdout` prints it instead, and `--dry-run` prints only the
+    report.
+- **The file written** starts with a comment naming the source file
+  and the date. Each converted entry has the source line as a comment
+  (`# i3:42 bindsym $mod+Return exec alacritty`), so the user can
+  follow what came from where. Bindings `ri3` has by default and that
+  the source did not set stay as defaults.
+- **Checked** with the checks of `reload` before it is written. A
+  result that fails is not written: the report names the entry and
+  the reason. With the session running and the config replaced, `ri3`
+  is sent `reload`.
+- **Report**, at the end: counts of converted, rewritten, commented
+  out and dropped entries, then each one that was not converted as
+  `<file>:<line>: <what>: <why>`. `--json` prints it as a list.
+- The i3 or sway config is only read, never changed.
 
 ### System files
 
@@ -429,8 +503,6 @@ which branch to start from. Settings that differ per machine, such as
 
 ## Open questions
 
-- Does "other window managers" mean only backing up their configs (the
-  `wm` set), or also importing an i3 or sway config into `ri3`?
 - One branch per machine, or one branch with a per-host include file?
 - Should `setup` run the system and activate steps of `init` too, so a
   new machine is ready in one command?
