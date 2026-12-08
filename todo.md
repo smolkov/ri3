@@ -27,6 +27,10 @@ by area.
       completion (RFC 0011)
 - [x] Installation: from source for all users, a Debian package, built
       and published by a release tag (RFC 0012)
+- [ ] Notices (reload result, startup errors, `notify`) and the session
+      dialog on `Mod+Shift+e` (RFC 0013, draft)
+- [ ] Notification server (`org.freedesktop.Notifications`) in
+      `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
 
 ## Manual tests
 
