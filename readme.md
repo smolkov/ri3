@@ -94,12 +94,17 @@ of `[keyboard] layout`.
 ## Settings window
 
 `Mod+comma` or `ri3msg settings` opens `ri3-settings`;
-`ri3msg settings display` (or `keys`, `input`, `keyboard`, `mouse`,
-`touchpad`, `power`, `wifi`, `bluetooth`, `sound`) opens it on one page. Each is also in the command
+`ri3msg settings appearance` (or `display`, `keys`, `input`, `keyboard`,
+`mouse`, `touchpad`, `power`, `wifi`, `bluetooth`, `sound`) opens it on
+one page. Each is also in the command
 panel (`Mod+Shift+p`): type "settings" or what you want to change, such
 as "resolution" or "touchpad". It writes the config file,
 keeping its comments, and reloads `ri3`:
 
+- **Appearance:** every theme as a small picture, click to use it; the
+  light and dark themes; duplicate, rename and delete theme files; edit
+  the colours with a live preview; overrides for borders, the bar,
+  panels and the lock screen.
 - **Display:** drag the displays into place; resolution, refresh rate,
   scale, rotation, on and off, primary. A change that could leave the
   screen unreadable goes back after 15 seconds unless kept.
@@ -120,12 +125,52 @@ keeping its comments, and reloads `ri3`:
   (or PulseAudio).
 
 The Wi-Fi and sound quick panels have *All settings…* for these pages.
-Only the Keys, Display, Input, Power pages and the volume step write
-the config; Wi-Fi, Bluetooth and sound settings are kept by their
+Only the Appearance, Keys, Display, Input, Power pages and the volume
+step write the config; Wi-Fi, Bluetooth and sound settings are kept by their
 services, so other tools see them.
 
 `ri3msg -t get_config` prints the path of the config file. All of it:
 [`spec/settings.md`](spec/settings.md).
+
+## Themes
+
+One theme colours window borders and title bars, the bar, every panel,
+the lock screen and the settings window; changing it changes them all
+at once, without restarting anything.
+
+```toml
+[theme]
+name  = "nord"              # built in, or themes/<name>.toml
+light = "flexoki-light"     # what `theme toggle` switches between
+dark  = "nord"
+font  = "Inter 10"          # every UI; `[bar] font` still wins for the bar
+
+[theme.palette]             # the config wins over the theme
+accent = "#81a1c1"
+
+[theme.windows]
+border-width = 3
+```
+
+- `Mod+Shift+t` opens the theme panel: the arrow keys preview each
+  theme on the desktop, `Enter` keeps it, `Escape` goes back.
+- `ri3msg theme nord` applies a theme until the next `reload`;
+  `theme nord save` writes it to the config. `theme next`, `theme prev`
+  and `theme toggle` step through them; `theme list` prints them.
+- Built in: `ri3-dark` (default), `ri3-light`, `atom-one-dark`,
+  `flexoki-dark`, `flexoki-light`, `material-oceanic`, `monokai`,
+  `nightfox`, `nord`, `one-light`, `solarized-dark`, `tokyo-night`.
+  A file `~/.config/ri3/themes/<name>.toml` holds the same
+  `[theme.palette]` and override tables and adds a theme.
+- GTK and portal apps follow light or dark through `gsettings`
+  (`org.gnome.desktop.interface color-scheme`), when it is installed.
+
+The built-in schemes are after their authors' work: Atom One Dark and
+One Light (GitHub, MIT), Flexoki (Steph Ango, MIT), Material Theme
+Oceanic (Mattia Astorino, MIT), Monokai (Wimer Hazenberg), Nightfox
+(EdenEast, MIT), Nord (Arctic Ice Studio and Sven Greb, MIT), Solarized
+(Ethan Schoonover, MIT) and Tokyo Night (enkia, MIT). All of it:
+[`spec/theme.md`](spec/theme.md).
 
 ## Status bar
 

@@ -7,7 +7,7 @@ use iced::widget::{button, column, container, row, rule, scrollable, text};
 use iced::{Alignment, Element, Length, Subscription, Task};
 use ri3_core::command::SettingsPage;
 use ri3_core::config::Config;
-use ri3_core::theme::Theme;
+use ri3_core::theme::Resolved;
 use ri3_services::{bluetooth, sound, wifi};
 use tracing::{info, warn};
 
@@ -21,6 +21,9 @@ const APP_ID: &str = "ri3-settings";
 #[derive(Debug, Clone)]
 pub enum Message {
     Show(Page),
+    /// `ri3` applied a theme.
+    Theme(Resolved),
+    Appearance(pages::appearance::Message),
     Event(Incoming),
     Power(pages::power::Message),
     Input(pages::input::Message),
@@ -61,7 +64,9 @@ struct Settings {
     bluetooth_control: Option<bluetooth::Control>,
     /// Why the last change was not made.
     error: Option<String>,
-    theme: Theme,
+    /// The theme in use; the window draws with its panels' colours.
+    theme: Resolved,
+    appearance: pages::appearance::Appearance,
 }
 
 pub fn run(page: Option<SettingsPage>) -> Result<(), String> {
@@ -79,16 +84,23 @@ pub fn run(page: Option<SettingsPage>) -> Result<(), String> {
         Ok(d) => input.set_devices(d),
         Err(e) => warn!("input devices: {e}"),
     }
+    let mut appearance = pages::appearance::Appearance::default();
+    match client.themes() {
+        Ok(t) => appearance.set_themes(t),
+        Err(e) => warn!("themes: {e}"),
+    }
     let mut display = pages::display::Display::default();
     match client.outputs() {
         Ok(o) => display.set_outputs(o),
         Err(e) => warn!("displays: {e}"),
     }
     // The boot function must be `Fn`; it runs once.
-    let boot = Mutex::new(Some((client, file, config, page, input, display)));
+    let boot = Mutex::new(Some((
+        client, file, config, page, input, display, appearance,
+    )));
     iced::application(
         move || {
-            let (client, file, config, page, input, display) = boot
+            let (client, file, config, page, input, display, appearance) = boot
                 .lock()
                 .ok()
                 .and_then(|mut b| b.take())
@@ -115,14 +127,15 @@ pub fn run(page: Option<SettingsPage>) -> Result<(), String> {
                 bluetooth_state: bluetooth::State::default(),
                 bluetooth_control: None,
                 error: None,
-                theme: Theme::default(),
+                theme: ri3_ui::theme::current(),
+                appearance,
             }
         },
         Settings::update,
-        Settings::view,
+        Settings::root,
     )
     .title("ri3 settings")
-    .theme(|s: &Settings| ri3_ui::iced_theme(&s.theme))
+    .theme(|s: &Settings| ri3_ui::iced_theme(&s.theme.panels))
     .subscription(Settings::subscription)
     .exit_on_close_request(false)
     .window(iced::window::Settings {
@@ -141,6 +154,23 @@ impl Settings {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Show(page) => self.show(page),
+            Message::Theme(t) => {
+                self.theme = t;
+                self.refresh_themes();
+            }
+            Message::Appearance(m) => {
+                let Ok(config) = &self.config else {
+                    return Task::none();
+                };
+                let dir = ri3_core::theme::dir(&self.file.path);
+                let change = self
+                    .appearance
+                    .update(m, config, &self.theme, dir.as_deref());
+                // The list changes only through a theme command or a
+                // reload, whose events refresh it; asking `ri3` here would
+                // block on every slider step.
+                self.apply(change);
+            }
             Message::CloseRequested => {
                 let change = self.display.closing();
                 self.apply(change);
@@ -168,6 +198,7 @@ impl Settings {
                     self.config = self.file.load();
                     self.refresh_devices();
                     self.refresh_outputs();
+                    self.refresh_themes();
                 }
                 Some("output") => self.refresh_outputs(),
                 Some("keys") => {
@@ -309,6 +340,7 @@ impl Settings {
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
             Subscription::run(ipc::events).map(Message::Event),
+            Subscription::run(ri3_ui::theme::stream).map(Message::Theme),
             iced::window::close_requests().map(|_| Message::CloseRequested),
             Subscription::run(wifi::stream).map(Message::WifiService),
             Subscription::run(sound::stream).map(Message::SoundService),
@@ -342,6 +374,7 @@ impl Settings {
                 let requests = self.wifi.shown();
                 self.wifi_requests(requests);
             }
+            Page::Appearance => self.refresh_themes(),
             Page::Power | Page::Keys | Page::Sound | Page::Bluetooth => {}
         }
         if page != Page::Keys && self.keys.is_recording() {
@@ -382,6 +415,13 @@ impl Settings {
             for r in requests {
                 c.send(r);
             }
+        }
+    }
+
+    fn refresh_themes(&mut self) {
+        match self.client.themes() {
+            Ok(t) => self.appearance.set_themes(t),
+            Err(e) => warn!("themes: {e}"),
         }
     }
 
@@ -439,6 +479,11 @@ impl Settings {
         }
     }
 
+    /// The view on the theme's background ([`ri3_ui::backdrop`]).
+    fn root(&self) -> Element<'_, Message> {
+        ri3_ui::backdrop(self.view(), self.theme.panels.background)
+    }
+
     fn view(&self) -> Element<'_, Message> {
         let list = Page::BUILT.iter().fold(column![].spacing(2), |col, &p| {
             let style = if p == self.page {
@@ -484,6 +529,10 @@ impl Settings {
             .spacing(8)
             .into(),
             Ok(config) => match self.page {
+                Page::Appearance => self
+                    .appearance
+                    .view(config, &self.theme)
+                    .map(Message::Appearance),
                 Page::Power => self.power.view(config).map(Message::Power),
                 Page::Input => self.input.view(config).map(Message::Input),
                 Page::Display => self.display.view().map(Message::Display),

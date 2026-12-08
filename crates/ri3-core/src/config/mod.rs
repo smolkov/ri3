@@ -5,7 +5,8 @@
 //! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`,
 //! the `[bar]` of RFC 0002, the `[sound]` of RFC 0003, the `[runner]`
 //! of RFC 0004, the `[lock]` and `[idle]` of RFC 0006, and the
-//! `[output]`, `[input]` and `[workspace] output` of RFC 0007.
+//! `[output]`, `[input]` and `[workspace] output` of RFC 0007, and the
+//! `[theme]` of RFC 0010.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -18,6 +19,7 @@ use serde::Deserialize;
 use toml::Spanned;
 
 pub mod bar;
+pub mod edit;
 pub mod input;
 pub mod lock;
 pub mod outputs;
@@ -59,6 +61,7 @@ impl Default for Runner {
 
 use crate::command::{self, Command};
 use crate::keys::{KeyCombo, Modifiers};
+use crate::theme::{self, RawTheme, ThemeConfig};
 use crate::tree::{TreeOptions, WORKSPACES};
 use bar::RawBar;
 
@@ -103,12 +106,13 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Mod+Ctrl+Shift+Left", "move container to workspace prev"),
     ("Mod+d", "runner"),
     ("Mod+Shift+p", "command-panel"),
+    ("Mod+Shift+t", "theme-panel"),
     ("Mod+Ctrl+l", "lock"),
     ("Mod+comma", "settings"),
 ];
 
 /// Top-level sections the spec defines that are not built yet.
-const LATER_SECTIONS: &[&str] = &["theme", "agent", "startup-options"];
+const LATER_SECTIONS: &[&str] = &["agent", "startup-options"];
 
 pub const DEFAULT_MODE: &str = "default";
 
@@ -171,6 +175,7 @@ pub struct Config {
     pub outputs: Vec<OutputRule>,
     /// `[input."<match>"]` tables.
     pub inputs: Vec<InputRule>,
+    pub theme: ThemeConfig,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -217,7 +222,7 @@ struct RawConfig {
     runner: RawRunner,
     lock: lock::RawLock,
     idle: lock::RawIdle,
-    theme: Option<toml::Value>,
+    theme: RawTheme,
     agent: Option<toml::Value>,
     startup_options: Option<toml::Value>,
 }
@@ -305,16 +310,33 @@ impl Config {
         Some(base.join("ri3").join("config"))
     }
 
-    /// Loads `path`. A missing file gives the defaults.
+    /// Loads `path`. A missing file gives the defaults. The theme is
+    /// looked up in the `themes/` directory next to it.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(ConfigError {
-                line: None,
-                message: format!("cannot read {}: {e}", path.display()),
-            }),
-        }
+        let config = match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => {
+                return Err(ConfigError {
+                    line: None,
+                    message: format!("cannot read {}: {e}", path.display()),
+                });
+            }
+        };
+        config.check_theme(theme::dir(path).as_deref())?;
+        Ok(config)
+    }
+
+    /// Whether the config's theme loads from the built-in themes or
+    /// `dir`; [`Config::parse`] cannot read theme files.
+    pub fn check_theme(&self, dir: Option<&Path>) -> Result<(), ConfigError> {
+        self.theme
+            .resolve(None, dir)
+            .map(|_| ())
+            .map_err(|message| ConfigError {
+                line: self.theme.name_line,
+                message,
+            })
     }
 
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
@@ -460,7 +482,8 @@ impl Config {
             workspace_outputs: outputs::build_workspace_outputs(raw.workspace.output, at)?,
             ..defaults
         };
-        let bar = raw.bar.build(text, &mut warnings)?;
+        let theme = raw.theme.build(text, &mut warnings)?;
+        let bar = raw.bar.build(text, &theme.font, &mut warnings)?;
         let sound = match raw.sound.step {
             None => Sound::default(),
             Some(step) => match u8::try_from(*step.get_ref()) {
@@ -494,11 +517,7 @@ impl Config {
         let idle = raw.idle.build(at)?;
         let outputs = outputs::build_outputs(raw.output, at, |s| line_of(text, s), &mut warnings)?;
         let inputs = input::build_inputs(raw.input, at, &mut warnings)?;
-        let later = [
-            raw.theme.is_some(),
-            raw.agent.is_some(),
-            raw.startup_options.is_some(),
-        ];
+        let later = [raw.agent.is_some(), raw.startup_options.is_some()];
         for (name, set) in LATER_SECTIONS.iter().zip(later) {
             if set {
                 warnings.push(format!("`[{name}]` is not supported yet and is ignored"));
@@ -518,6 +537,7 @@ impl Config {
             idle,
             outputs,
             inputs,
+            theme,
             warnings,
         })
     }
@@ -637,7 +657,7 @@ fn merge(
 }
 
 /// The 1-based line of a byte span's start.
-fn line_of(text: &str, span: &Range<usize>) -> usize {
+pub(crate) fn line_of(text: &str, span: &Range<usize>) -> usize {
     text[..span.start.min(text.len())].matches('\n').count() + 1
 }
 

@@ -1,0 +1,11 @@
+# nightfox: After Nightfox by EdenEast (MIT).
+
+[theme.palette]
+background = "#192330"
+surface    = "#29394f"
+text       = "#cdcecf"
+text-muted = "#aeafb0"
+accent     = "#719cd6"
+urgent     = "#c94f6d"
+warning    = "#dbc074"
+success    = "#81b29a"

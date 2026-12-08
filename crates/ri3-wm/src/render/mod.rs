@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use ri3_core::geometry::Rect;
-use ri3_core::theme::{Rgba, Theme};
+use ri3_core::theme::Rgba;
 use ri3_core::tree::{NodeId, OutputLayout, TitleState};
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
@@ -124,7 +124,7 @@ impl Ri3 {
             return self.lock_elements(renderer, output);
         }
         let scale = output.current_scale().fractional_scale();
-        let theme = Theme::default();
+        let windows = self.theme.windows;
         let mut elements = Vec::new();
         let origin = self
             .space
@@ -150,9 +150,9 @@ impl Ri3 {
             let loc = Point::from((c.x, c.y)) - window.geometry().loc;
             elements.extend(window_elements(window, renderer, loc, scale));
             let border = if frame.focused {
-                theme.focused_border()
+                windows.focused_border
             } else {
-                theme.unfocused_border()
+                windows.unfocused_border
             };
             let (outer, inner) = (physical(local(frame.rect), scale), physical(c, scale));
             for (i, strip) in border_strips(outer, inner).into_iter().enumerate() {
@@ -165,8 +165,8 @@ impl Ri3 {
         // Title bars: see the colour table in `spec/theme.md`.
         for bar in &layout.title_bars {
             let (fg, bg) = match bar.state {
-                TitleState::Focused => (theme.background, theme.accent),
-                TitleState::Active | TitleState::Inactive => (theme.text_muted, theme.surface),
+                TitleState::Focused => (windows.focused_title_text, windows.focused_title),
+                TitleState::Active | TitleState::Inactive => (windows.title_text, windows.title),
             };
             let rect = local(bar.rect);
             let px = physical(rect, scale);

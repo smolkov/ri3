@@ -156,7 +156,13 @@ struct RawBlock {
 
 impl RawBar {
     /// Checks the section; `warnings` gets problems that still load.
-    pub(super) fn build(self, text: &str, warnings: &mut Vec<String>) -> Result<Bar, ConfigError> {
+    /// `font` is the theme's, which the bar takes when `font` is unset.
+    pub(super) fn build(
+        self,
+        text: &str,
+        font: &Font,
+        warnings: &mut Vec<String>,
+    ) -> Result<Bar, ConfigError> {
         let at = |span: Range<usize>, message: String| ConfigError {
             line: Some(line_of(text, &span)),
             message,
@@ -180,7 +186,7 @@ impl RawBar {
             },
         };
         let font = match self.font {
-            None => d.font,
+            None => font.clone(),
             Some(f) => Font::parse(f.get_ref()).map_err(|m| at(f.span(), m))?,
         };
         if font.line_height() > height as f32 {

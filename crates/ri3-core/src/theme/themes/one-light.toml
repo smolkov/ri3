@@ -1,0 +1,11 @@
+# one-light: After Atom's One Light (MIT, GitHub Inc.).
+
+[theme.palette]
+background = "#fafafa"
+surface    = "#ebebec"
+text       = "#383a42"
+text-muted = "#62656f"
+accent     = "#4078f2"
+urgent     = "#e45649"
+warning    = "#c18401"
+success    = "#50a14f"

@@ -1,24 +1,100 @@
 # TODO
 
+Tasks and their status. `[x]` is done, `[ ]` is open. A milestone is
+built by its RFC ([`rfcs/`](rfcs/readme.md)); open tasks are grouped
+by area.
+
+## Milestones
+
+- [x] First implementation (RFC 0001)
+- [x] Status bar (RFC 0002)
+- [x] Quick panels (RFC 0003)
+- [x] Application runner (RFC 0004)
+- [x] Command panel (RFC 0005)
+- [x] Lock screen (RFC 0006)
+- [x] Outputs and input devices (RFC 0007)
+- [x] Settings window: Display, Keys, Input and Power pages (RFC 0008)
+- [x] Wi-Fi, Bluetooth and Sound settings (RFC 0009)
+- [x] Themes (RFC 0010)
+- [ ] Desktop background: `[background]` colour or image, on the
+      Appearance page (needs an RFC)
+- [ ] Network page, with airplane mode (needs an RFC)
+- [ ] Agent and agent panel (`spec/agent.md`, needs an RFC)
+
+## Manual tests
+
+- [ ] Look at the Appearance page and the theme panel on a real screen.
+- [ ] `gsettings` colour scheme follows `theme toggle` in a TTY session.
+- [ ] Wi-Fi: WPA2, hidden and enterprise networks.
+- [ ] Bluetooth: pair headphones, a headset, a speaker, a keyboard and a
+      phone.
+- [ ] Sound: balance and the test sound; moving apps; an HDMI profile.
+
 ## Settings window
 
-RFC 0008 and RFC 0009 are built. Left for later:
+- [ ] Display page: *Identify*.
+- [ ] Display page: adaptive sync (`adaptive-sync` loads but does
+      nothing).
+- [ ] Input page: keep or go back after turning off the last keyboard
+      or pointer.
+- [ ] Input page: a preview of a layout's keys.
+- [ ] Input page: per-device keyboard layouts.
+- [ ] Keys page: the cheat sheet (*Show all keys*).
+- [ ] Power page: battery, power mode, brightness, suspend and the other
+      `(proposal)` keys of `spec/settings.md`.
+- [ ] Appearance page: *Import* a theme file through a file dialog.
+- [ ] Appearance page: switch light and dark by the time of day or at
+      sunset.
 
-- Display page: *Identify*, adaptive sync.
-- Input page: keep or go back after turning off the last keyboard or
-  pointer; a preview of a layout's keys; per-device keyboard layouts.
-- Keys page: the cheat sheet (*Show all keys*).
-- Power page: battery, power mode, brightness, suspend and the other
-  `(proposal)` keys of `spec/settings.md`.
-- Appearance page.
-- Network page, with airplane mode and the Wi-Fi *Details* button.
-- Wi-Fi: *Share* and the hotspot.
-- Bluetooth: *Switch automatically when an app uses the microphone*,
-  the phone switches (audio from the phone, tethering), sending files,
-  the bar block and `bluetooth` commands, the pairing popup in
-  `ri3-status` for requests while the window is closed.
-- Sound: *Allow louder than 100 %* and *Switch to new devices*
-  (proposals).
-- Manual tests of RFC 0009: WPA2, hidden and enterprise networks;
-  pairing headphones, a headset, a speaker, a keyboard and a phone;
-  balance and the test sound; moving apps; an HDMI profile.
+## Performance
+
+- [x] Scrolling the settings window is slow on a large screen
+      (software drawing of the whole window): the UIs but the bar draw
+      with `wgpu`; `ri3` offers `linux-dmabuf`.
+- [ ] Check `wgpu` on a real screen: the settings window, the runner
+      and the lock screen, on the laptop with Intel and NVIDIA GPUs
+      (`RI3_LOG=info` shows the renderer chosen). A start in software
+      after a panic is logged as "the GPU renderer failed".
+- [ ] How much longer the runner takes to start with `wgpu` (it logs
+      its first frame).
+
+## Themes
+
+- [ ] Theme panel: preview when the mouse moves over a row.
+- [ ] `[theme.windows] title-bar = false` (loads with a warning).
+- [ ] Urgent borders: draw `urgent-border` (needs urgent windows).
+
+## Wi-Fi
+
+- [ ] The *Details* button (with the Network page).
+- [ ] *Share*: a QR code and the password.
+- [ ] Hotspot.
+
+## Bluetooth
+
+- [ ] *Switch automatically when an app uses the microphone*.
+- [ ] Phone switches: audio from the phone, tethering.
+- [ ] Sending files.
+- [ ] The bar's Bluetooth block.
+- [ ] `bluetooth on|off|toggle|connect|disconnect` commands.
+- [ ] Pairing popup in `ri3-status` for requests while the settings
+      window is closed.
+
+## Sound
+
+- [ ] *Allow louder than 100 %* (proposal).
+- [ ] *Switch to new devices* (proposal).
+
+## Config
+
+- [ ] `[[startup]]` `floating`, `restart`, `on-reload` and `delay`
+      (load with a warning).
+- [ ] `[startup-options]` (loads with a warning).
+
+## Tooling
+
+- [ ] `ci/check.sh` (format check and `clippy`) and `ci/test.sh`
+      (tests), which `AGENTS.md` names; the `ci/` directory is missing.
+- [ ] `ci/audit.sh`: the dependencies' advisories, licences and sources
+      with `cargo-deny`, and its `deny.toml`.
+- [ ] `dev/rfc-summary.sh`, which `rfcs/template.md` names.

@@ -1,5 +1,6 @@
 //! The pages of the settings window and what they share.
 
+pub mod appearance;
 pub mod bluetooth;
 pub mod display;
 pub mod input;
@@ -32,6 +33,7 @@ pub enum Change {
 /// The pages in the list, in the spec's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
+    Appearance,
     Display,
     Keys,
     Input,
@@ -44,6 +46,7 @@ pub enum Page {
 impl Page {
     /// The pages built so far.
     pub const BUILT: &[Self] = &[
+        Self::Appearance,
         Self::Display,
         Self::Keys,
         Self::Input,
@@ -55,6 +58,7 @@ impl Page {
 
     pub const fn title(self) -> &'static str {
         match self {
+            Self::Appearance => "Appearance",
             Self::Display => "Display",
             Self::Keys => "Keys",
             Self::Input => "Input",
@@ -69,6 +73,7 @@ impl Page {
     pub fn from_settings(page: ri3_core::command::SettingsPage) -> Option<Self> {
         use ri3_core::command::SettingsPage as S;
         match page {
+            S::Appearance => Some(Self::Appearance),
             S::Power => Some(Self::Power),
             S::Input | S::Keyboard | S::Mouse | S::Touchpad => Some(Self::Input),
             S::Display => Some(Self::Display),

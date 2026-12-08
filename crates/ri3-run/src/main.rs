@@ -17,6 +17,7 @@ const USAGE: &str = "usage: ri3-run [--launch ID | --list]
   --list       print the applications the runner lists: id and name";
 
 fn main() -> ExitCode {
+    ri3_ui::renderer::choose(ri3_ui::renderer::Renderer::Gpu);
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("RI3_LOG")
@@ -26,7 +27,7 @@ fn main() -> ExitCode {
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => app::run(),
+        [] => ri3_ui::renderer::run(app::run),
         ["--launch", id] => launch(id),
         ["--list"] => {
             list();

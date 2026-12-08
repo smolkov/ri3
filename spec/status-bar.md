@@ -46,7 +46,7 @@ urgent workspaces and the tray come later.
 enabled  = true             # false: no built-in bar (use waybar)
 position = "top"            # or "bottom"
 height   = 26               # pixels, 16 to 64
-font     = "sans 10"        # family and size in points
+font     = "sans 10"        # family and size in points; default `[theme] font`
 command  = "ri3-status"     # the bar program
 
 [[bar.blocks]]

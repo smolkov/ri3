@@ -96,6 +96,10 @@ pub enum Request {
     GetRunnerConfig,
     GetBindings,
     GetConfig,
+    /// The theme in use, resolved.
+    GetTheme,
+    /// Every theme, with the current one marked.
+    GetThemes,
     /// `on`: the next key combination is sent as a `keys` event instead
     /// of running its binding; `off` stops that.
     RecordKeys {
@@ -120,10 +124,11 @@ pub enum EventKind {
     Settings,
     Input,
     Keys,
+    Theme,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Window,
         Self::Workspace,
         Self::Mode,
@@ -135,11 +140,12 @@ impl EventKind {
         Self::Settings,
         Self::Input,
         Self::Keys,
+        Self::Theme,
     ];
 }
 
 /// What `get_runner_config` gives `ri3-run`: `[runner]`, and the font it
-/// draws with (the bar's, until `[theme] font` is built).
+/// draws with, `[theme] font`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunnerConfig {
     pub terminal: String,
@@ -202,7 +208,7 @@ impl Default for Bindings {
 }
 
 /// Something that happened, sent to subscribed clients.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     /// `change` is `new`, `close`, `focus` or `title`.
@@ -255,6 +261,10 @@ pub enum Event {
     Keys {
         keys: Option<String>,
     },
+    /// The theme in use changed; the same as `get_theme` gives.
+    Theme {
+        theme: Box<crate::theme::Resolved>,
+    },
 }
 
 impl Event {
@@ -271,6 +281,7 @@ impl Event {
             Self::Settings { .. } => EventKind::Settings,
             Self::Input { .. } => EventKind::Input,
             Self::Keys { .. } => EventKind::Keys,
+            Self::Theme { .. } => EventKind::Theme,
         }
     }
 
@@ -328,6 +339,18 @@ pub trait Handler {
     }
     /// The config file `ri3` reads, if any.
     fn config_path(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    /// The theme in use.
+    fn theme(&self) -> crate::theme::Resolved {
+        crate::theme::Resolved::default()
+    }
+    /// Every theme, the current one marked.
+    fn themes(&self) -> Vec<crate::theme::Entry> {
+        crate::theme::list(None)
+    }
+    /// Text the last command printed, such as `theme list`'s; taken once.
+    fn take_output(&mut self) -> Option<String> {
         None
     }
     /// Starts or stops recording a key combination.
@@ -393,7 +416,10 @@ impl Connection {
         };
         match request {
             Request::Command { command } => match handler.command(&command) {
-                Ok(()) => json!({"ok": true}),
+                Ok(()) => match handler.take_output() {
+                    Some(output) => json!({"ok": true, "output": output}),
+                    None => json!({"ok": true}),
+                },
                 Err(e) => json!({"ok": false, "error": e}),
             },
             Request::GetTree => {
@@ -409,11 +435,13 @@ impl Connection {
             Request::GetSoundConfig => serde_json::to_value(handler.sound()).unwrap_or(Value::Null),
             Request::GetRunnerConfig => serde_json::to_value(RunnerConfig {
                 terminal: handler.runner().terminal,
-                font: handler.bar().font,
+                font: handler.theme().font,
             })
             .unwrap_or(Value::Null),
             Request::GetBindings => serde_json::to_value(handler.bindings()).unwrap_or(Value::Null),
             Request::GetConfig => json!({"path": handler.config_path()}),
+            Request::GetTheme => serde_json::to_value(handler.theme()).unwrap_or(Value::Null),
+            Request::GetThemes => serde_json::to_value(handler.themes()).unwrap_or(Value::Null),
             Request::RecordKeys { on } => match handler.record_keys(on) {
                 Ok(()) => json!({"ok": true}),
                 Err(e) => json!({"ok": false, "error": e}),

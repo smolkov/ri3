@@ -1,0 +1,11 @@
+# atom-one-dark: After Atom's One Dark (MIT, GitHub Inc.).
+
+[theme.palette]
+background = "#282c34"
+surface    = "#323842"
+text       = "#abb2bf"
+text-muted = "#9198a3"
+accent     = "#61afef"
+urgent     = "#e06c75"
+warning    = "#e5c07b"
+success    = "#98c379"

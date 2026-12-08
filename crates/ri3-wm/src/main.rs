@@ -4,6 +4,7 @@ mod backend;
 mod bar;
 mod devices;
 mod displays;
+mod dmabuf;
 mod handlers;
 mod headless;
 mod idle;
@@ -17,6 +18,7 @@ mod runner;
 mod settings;
 mod startup;
 mod state;
+mod theme;
 mod winit;
 
 use std::path::PathBuf;

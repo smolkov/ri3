@@ -63,6 +63,7 @@ pub struct Ri3 {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub shm_state: ShmState,
+    pub dmabufs: crate::dmabuf::Dmabufs,
     /// Not read, but owns the `xdg-output` global, so it must live.
     #[allow(dead_code)]
     pub output_manager_state: OutputManagerState,
@@ -115,6 +116,12 @@ pub struct Ri3 {
     pub logind: crate::logind::Logind,
     pub displays: crate::displays::Displays,
     pub input_devices: crate::devices::InputDevices,
+    /// The theme everything is drawn with.
+    pub theme: ri3_core::theme::Resolved,
+    /// A theme applied by `theme <name>` until the next `reload`.
+    pub session_theme: Option<String>,
+    /// Text the last command printed, for the IPC reply.
+    pub command_output: Option<String>,
 }
 
 impl Ri3 {
@@ -151,6 +158,21 @@ impl Ri3 {
         )
         .map_err(|e| format!("keyboard layout `{}`: {e}", k.layout))?;
         seat.add_pointer();
+        let theme = config
+            .theme
+            .resolve(
+                None,
+                config_path
+                    .as_deref()
+                    .and_then(ri3_core::theme::dir)
+                    .as_deref(),
+            )
+            .unwrap_or_else(|e| {
+                warn!("theme: {e}");
+                ri3_core::theme::Resolved::default()
+            });
+        let mut tree_options = config.tree.clone();
+        tree_options.border_width = i32::try_from(theme.windows.border_width).unwrap_or(2);
 
         Ok(Self {
             display_handle,
@@ -161,6 +183,7 @@ impl Ri3 {
             compositor_state,
             xdg_shell_state,
             shm_state,
+            dmabufs: crate::dmabuf::Dmabufs::new(),
             output_manager_state,
             seat_state,
             data_device_state,
@@ -172,7 +195,7 @@ impl Ri3 {
             popups: PopupManager::default(),
             seat,
             space: Space::default(),
-            tree: Tree::new(config.tree.clone()),
+            tree: Tree::new(tree_options),
             config,
             config_path,
             mode: DEFAULT_MODE.to_owned(),
@@ -195,6 +218,9 @@ impl Ri3 {
             logind: crate::logind::Logind::default(),
             displays: crate::displays::Displays::default(),
             input_devices: crate::devices::InputDevices::default(),
+            theme,
+            session_theme: None,
+            command_output: None,
         })
     }
 
@@ -399,17 +425,8 @@ impl Ri3 {
                 self.stop_runner();
                 self.loop_signal.stop();
             }
-            Effect::Reload => {
-                let old_bar = self.config.bar.clone();
-                if let Err(e) = self.reload() {
-                    return Err(format!("reload: {e}; the old config stays"));
-                }
-                self.emit(&[Event::Reload]);
-                if self.config.bar != old_bar {
-                    self.emit(&[Event::Bar]);
-                    self.bar_config_changed(&old_bar);
-                }
-            }
+            Effect::Reload => self.reload_config()?,
+            Effect::Theme(t) => self.theme_command(&t)?,
             Effect::Mode(m) => {
                 if !self.config.modes.contains_key(&m) {
                     return Err(format!("no mode named `{m}`"));
@@ -469,6 +486,22 @@ impl Ri3 {
                 None
             }
         }
+    }
+
+    /// `reload`: reads the config again and tells everyone who follows
+    /// it. On error the old config stays.
+    pub fn reload_config(&mut self) -> Result<(), String> {
+        let old_bar = self.config.bar.clone();
+        if let Err(e) = self.reload() {
+            return Err(format!("reload: {e}; the old config stays"));
+        }
+        self.emit(&[Event::Reload]);
+        if self.config.bar != old_bar {
+            self.emit(&[Event::Bar]);
+            self.bar_config_changed(&old_bar);
+        }
+        self.reload_theme();
+        Ok(())
     }
 
     /// Reads the config file again. On error the old config stays.

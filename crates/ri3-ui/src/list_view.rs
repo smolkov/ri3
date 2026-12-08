@@ -48,6 +48,15 @@ pub enum Content {
     },
     /// A line of its own, such as `Run "…"`; muted unless selected.
     Message(String),
+    /// A name, a muted description, and a strip of colour squares on
+    /// the right: a theme's palette. `dim` greys out a row that cannot
+    /// be chosen.
+    Swatches {
+        name: String,
+        description: String,
+        colours: Vec<Rgba>,
+        dim: bool,
+    },
 }
 
 pub struct Row<M> {
@@ -210,6 +219,46 @@ impl Look<'_> {
                         .push(self.label(k, muted));
                 }
                 line.into()
+            }
+            Content::Swatches {
+                name,
+                description,
+                colours,
+                dim,
+            } => {
+                let side = (self.size * 0.9).round();
+                let strip = colours.len() as f32 * (side + 2.0);
+                let room = room - strip - GAP;
+                let name_colour = if dim && !r.selected { muted } else { main };
+                let name = self.cut(&name, room / 2.0);
+                let used = crate::text::width(&name, self.font, self.size).max(room * 0.4);
+                let desc = self.cut(&description, room - used - GAP);
+                let mut swatches = row![].spacing(2);
+                for c in colours {
+                    let (fill, edge) = (crate::color(c), crate::color(t.text_muted));
+                    swatches = swatches.push(
+                        container(Space::new())
+                            .width(Length::Fixed(side))
+                            .height(Length::Fixed(side))
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(fill)),
+                                border: Border {
+                                    color: edge,
+                                    width: 0.5,
+                                    radius: 2.0.into(),
+                                },
+                                ..container::Style::default()
+                            }),
+                    );
+                }
+                row![
+                    container(self.label(name, name_colour)).width(Length::Fixed(used + GAP)),
+                    self.label(desc, muted),
+                    Space::new().width(Length::Fill),
+                    swatches,
+                ]
+                .align_y(Vertical::Center)
+                .into()
             }
         };
         let bg = crate::color(t.accent);

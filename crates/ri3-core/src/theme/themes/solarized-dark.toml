@@ -1,0 +1,11 @@
+# solarized-dark: After Solarized by Ethan Schoonover (MIT), dark.
+
+[theme.palette]
+background = "#002b36"
+surface    = "#073642"
+text       = "#93a1a1"
+text-muted = "#839496"
+accent     = "#268bd2"
+urgent     = "#dc322f"
+warning    = "#b58900"
+success    = "#859900"

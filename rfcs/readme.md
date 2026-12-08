@@ -18,7 +18,7 @@ predictable for everyone involved.
 | [0007](0007-outputs-and-input.md) | Outputs and input devices | done |
 | [0008](0008-settings-window.md) | Settings window | done |
 | [0009](0009-wifi-bluetooth-sound-settings.md) | Wi-Fi, Bluetooth and Sound settings | done |
-| [0010](0010-themes.md) | Themes | draft |
+| [0010](0010-themes.md) | Themes | done |
 
 
 

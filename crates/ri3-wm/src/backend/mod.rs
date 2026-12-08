@@ -29,6 +29,31 @@ impl Backend {
         }
     }
 
+    /// Draws every screen anew, all of it: the background colour changed,
+    /// which damage tracking does not see.
+    pub fn redraw_all(&mut self) {
+        match self {
+            Self::None | Self::Headless => {}
+            Self::Winit(w) => {
+                w.damage_tracker =
+                    smithay::backend::renderer::damage::OutputDamageTracker::from_output(&w.output);
+                w.backend.window().request_redraw();
+            }
+            Self::Tty(t) => t.redraw_all(),
+        }
+    }
+
+    /// Imports a client's GPU buffer into the renderer; false when it
+    /// cannot be used (`linux-dmabuf`).
+    pub fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
+        use smithay::backend::renderer::ImportDma;
+        match self {
+            Self::None | Self::Headless => false,
+            Self::Winit(w) => w.backend.renderer().import_dmabuf(dmabuf, None).is_ok(),
+            Self::Tty(t) => t.import_dmabuf(dmabuf),
+        }
+    }
+
     /// Why the backend stopped ri3, if it gave up.
     pub fn failure(&self) -> Option<String> {
         match self {

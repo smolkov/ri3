@@ -9,6 +9,7 @@
 
 pub mod commands;
 pub mod sound;
+pub mod themes;
 pub mod wifi;
 
 use iced::alignment::Vertical;
@@ -28,12 +29,19 @@ pub enum Kind {
     Wifi,
     Sound,
     Commands,
+    Themes,
 }
 
 impl Kind {
     /// A quick panel, opened from a bar block.
     pub fn is_quick(self) -> bool {
-        self != Self::Commands
+        !self.is_list()
+    }
+
+    /// A list panel in the middle of the output, with a query field:
+    /// the command panel or the theme panel.
+    pub fn is_list(self) -> bool {
+        matches!(self, Self::Commands | Self::Themes)
     }
 
     /// The panel a bar block opens.

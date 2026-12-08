@@ -1,0 +1,11 @@
+# flexoki-dark: After Flexoki by Steph Ango (MIT), dark.
+
+[theme.palette]
+background = "#100f0f"
+surface    = "#1c1b1a"
+text       = "#cecdc3"
+text-muted = "#878580"
+accent     = "#4385be"
+urgent     = "#d14d41"
+warning    = "#d0a215"
+success    = "#879a39"

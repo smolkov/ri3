@@ -1,0 +1,11 @@
+# ri3-dark: ri3's own dark theme.
+
+[theme.palette]
+background = "#1c1f24"
+surface    = "#2a2e35"
+text       = "#d8dee9"
+text-muted = "#8a919c"
+accent     = "#5e9ee6"
+urgent     = "#e06c75"
+warning    = "#e5c07b"
+success    = "#98c379"

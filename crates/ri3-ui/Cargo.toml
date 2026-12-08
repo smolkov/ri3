@@ -10,6 +10,9 @@ rust-version.workspace = true
 iced.workspace = true
 nucleo-matcher = "0.3"
 ri3-core.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+wayland-client = "0.31"
 
 [lints]
 workspace = true

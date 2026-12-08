@@ -1,7 +1,7 @@
 # Themes
 
 - RFC: 0010
-- Status: draft
+- Status: done
 - Spec: [theme](../spec/theme.md), [theme panel](../spec/panels.md#theme-panel),
   [settings](../spec/settings.md) (Appearance page),
   [status bar](../spec/status-bar.md) (`font`),
@@ -296,54 +296,102 @@ None new. `toml_edit` moves from `ri3-settings` into `ri3-core`.
 ## Implementation plan
 
 1. **Theme model and config**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `theme.rs`, `themes/*.toml` (new),
      `config/theme.rs` (new), `config/mod.rs`, `readme.md` (credits)
    - Result: `[theme]` loads and is checked. Theme files and the list
      work. The twelve built-in themes exist. Nothing draws with them yet.
    - Tests: unit tests above.
 2. **Apply everywhere**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `ipc`, `ri3-wm` render and state, `ri3-ui`, and
      the apps of `ri3-status`, `ri3-run`, `ri3-lock` and `ri3-settings`
    - Result: the config's theme and font are used everywhere and follow
      `reload` live.
    - Tests: IPC tests and the smoke test.
 3. **Theme commands**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `command.rs`, `config/edit.rs` (moved), `ri3-wm`,
      `ri3-settings` imports
    - Result: `theme …` works, including `save`, and the commands are in
      the registry.
    - Tests: command parsing; `save` writes and reloads.
 4. **Theme panel**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status` `panels/theme.rs`, `ri3-core` `UiAction`, the
      default bindings
    - Result: `Super+Shift+T` previews, keeps and reverts themes.
    - Tests: panel tests.
 5. **Appearance page**
-   - Status: todo
+   - Status: done
    - Files: `ri3-settings` `pages/appearance.rs` and `preview.rs`
    - Result: the theme grid, light and dark, the management buttons, the
      colour editor and the overrides. `settings appearance` is built.
    - Tests: page tests.
 6. **Colour scheme for apps**
-   - Status: todo
+   - Status: done
    - Files: `ri3-wm`
    - Result: GTK and portal apps follow light or dark.
    - Tests: the command that would run, for each variant.
 
-## Open questions
+## Decisions
 
-- **Colour scheme for apps:** use `gsettings` as proposed, or serve
-  `org.freedesktop.impl.portal.Settings` from `ri3` itself? Serving it
-  works without GNOME's settings, but it needs a portal configuration
-  file to be installed.
-- **Font:** should `[theme] font` cover the bar too, as proposed, with
-  `[bar] font` as an override? Or should the bar keep only its own font?
-- **Background:** should the desktop background colour (a single
-  colour, no image) come in this RFC, as `[background] color` on the
-  Appearance page? Or should all of `[background]` wait for its own RFC?
-- **Light or dark:** should the variant be derived from luminance, as
-  proposed, or written by the theme as `variant = "light"`?
+The user answered the open questions on 2026-12-07, each as proposed:
+
+- **Colour scheme for apps:** set through `gsettings`.
+- **Font:** `[theme] font` covers every UI, and `[bar] font` overrides
+  it for the bar.
+- **Background:** left for an RFC of its own.
+- **Light or dark:** derived from the background's luminance; there is
+  no `variant` key.
+
+## Notes from building
+
+- **Palette values:** a palette value must be a colour. Role names are
+  for overrides only, so no role can refer to another, and there are no
+  loops to check.
+- **Unset roles:** a theme file that leaves out roles gets them from
+  `ri3-dark`.
+- **Built-in themes:** they are TOML files in `ri3-core/src/theme/themes/`,
+  read by the same parser as user theme files. A test checks each one
+  for contrast.
+- **Config tables:** they apply on top of whichever theme is shown, so
+  an accent changed in the config stays when the theme changes, as the
+  spec says.
+- **Errors:** `Config::parse` cannot read theme files, so
+  `Config::load` and the config writer check that the config's theme
+  loads. A missing or broken theme rejects the config with the line of
+  `name`.
+- **UIs following the theme:** `ri3-ui` has `theme::current()` (a
+  `get_theme` request at start) and `theme::stream()` (a connection
+  subscribed to `theme` events). The bar, the runner, the lock screen
+  and the settings window use both. The bar draws its own surfaces with
+  `[theme.bar]` and its panels with `[theme.panels]`.
+- **Theme panel:** it uses the command panel's surface and the shared
+  list. A new `Swatches` row shows the eight palette colours. A click
+  keeps a theme. Hovering does not preview yet.
+- **Redraw:** a new background colour is not damage, so a theme change
+  redraws every screen in full.
+- **Flicker after a theme change:** iced's tiny-skia renderer redraws
+  only what changed in a buffer, and it does not count a new window
+  background colour as a change for the older buffer. Empty areas kept
+  the old colour, and the window flickered between both. Every UI now
+  draws its background as a filled rectangle at its root
+  (`ri3_ui::backdrop`). A new colour is then a change like any other,
+  and every buffer is repainted in full.
+- **Colour scheme:** the first live test from a headless `ri3` ran
+  `gsettings` and changed the host's colour scheme. Only the session
+  from a TTY sets it now: at its start, and whenever the theme turns
+  light or dark.
+- **Appearance page:** its manage buttons act on the current theme,
+  since a click in the grid applies the theme.
+- **Left for later, in `todo.md`:**
+  - Import.
+  - Hover preview in the theme panel.
+  - `title-bar = false`.
+  - Drawing urgent borders.
+  - The desktop background.
+  - Switching light and dark by the time of day.
+- **Not checked by eye:** the headless `ri3` the tests use has no
+  screenshots. The page and the theme panel ran without errors, but
+  nobody has looked at them on screen yet.

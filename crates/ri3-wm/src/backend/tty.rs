@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use ri3_core::edid::{self, Identity};
 use ri3_core::outputs::Head;
-use ri3_core::theme::Theme;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::drm::compositor::FrameFlags;
@@ -107,6 +106,27 @@ struct Screen {
 }
 
 impl TtyData {
+    /// Imports a client's GPU buffer on the primary GPU.
+    pub fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
+        use smithay::backend::renderer::ImportDma;
+        let Some(node) = self.gpu.as_ref().map(|g| g.render_node) else {
+            return false;
+        };
+        match self.gpus.single_renderer(&node) {
+            Ok(mut r) => match r.import_dmabuf(dmabuf, None) {
+                Ok(_) => true,
+                Err(e) => {
+                    debug!("dmabuf import: {e}");
+                    false
+                }
+            },
+            Err(e) => {
+                debug!("dmabuf import: {e}");
+                false
+            }
+        }
+    }
+
     pub fn schedule_render(&self) {
         if !self.render_scheduled.replace(true) {
             self.handle.insert_idle(|state| {
@@ -116,6 +136,17 @@ impl TtyData {
                 });
             });
         }
+    }
+
+    /// Draws every screen anew, all of it.
+    pub fn redraw_all(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            for screen in gpu.screens.values_mut().filter(|s| !s.off) {
+                screen.surface.reset_buffers();
+                screen.redraw = true;
+            }
+        }
+        self.schedule_render();
     }
 
     /// Turns every screen off (DPMS) or on again.
@@ -224,6 +255,8 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
         render_scheduled: std::cell::Cell::new(false),
         screens_off: false,
     }));
+    // This is the user's session: apps follow its light or dark theme.
+    crate::theme::set_color_scheme(state.theme.variant);
 
     handle
         .insert_source(notifier, |event, (), state| {
@@ -297,6 +330,16 @@ impl TtyData {
         }
         match self.open_gpu(dev_id, render_node, path) {
             Ok(gpu) => {
+                let formats = self
+                    .gpus
+                    .single_renderer(&render_node)
+                    .map(|r| {
+                        smithay::backend::renderer::ImportDma::dmabuf_formats(&r)
+                            .into_iter()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                state.offer_dmabuf(Some(render_node.dev_id()), formats);
                 self.gpu = Some(gpu);
                 self.scan(state);
             }
@@ -367,6 +410,7 @@ impl TtyData {
         let Some(gpu) = self.gpu.take() else {
             return;
         };
+        state.withdraw_dmabuf();
         for screen in gpu.screens.into_values() {
             remove_screen(state, screen);
         }
@@ -698,7 +742,7 @@ impl TtyData {
         }
         elements.extend(state.output_elements(&mut renderer, &screen.output, &layout));
 
-        let background = color(Theme::default().background);
+        let background = color(state.theme.palette.background);
         let queued = match screen.surface.render_frame(
             &mut renderer,
             &elements,

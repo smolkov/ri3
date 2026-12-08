@@ -1,5 +1,5 @@
-//! A filtered list with a query field: the runner's and the command
-//! panel's, and later the theme panel's (`spec/panels.md`).
+//! A filtered list with a query field: the runner's, the command
+//! panel's and the theme panel's (`spec/panels.md`).
 //!
 //! The query is matched fuzzily and smart-case against each candidate's
 //! fields; every word of it must match. Recent candidates come first.
@@ -116,6 +116,20 @@ impl List {
             .skip(self.first)
             .take(self.rows)
             .map(|(i, &c)| (c, i == self.selected))
+    }
+
+    /// The selected candidate, by its index in the list given to
+    /// [`List::new`].
+    pub fn selected_candidate(&self) -> Option<usize> {
+        self.matches.get(self.selected).copied()
+    }
+
+    /// Selects `candidate` if it matches, and scrolls to it.
+    pub fn select(&mut self, candidate: usize) {
+        if let Some(i) = self.matches.iter().position(|&c| c == candidate) {
+            self.selected = i;
+            self.show_selected();
+        }
     }
 
     /// How many rows are shown.

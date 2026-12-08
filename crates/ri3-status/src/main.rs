@@ -11,6 +11,9 @@ mod panels;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // The bar draws in software (`spec/status-bar.md`): it is small,
+    // always shown and redrawn rarely, and starts without a GPU device.
+    ri3_ui::renderer::choose(ri3_ui::renderer::Renderer::Software);
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("RI3_LOG")

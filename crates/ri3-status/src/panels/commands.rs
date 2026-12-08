@@ -385,7 +385,9 @@ mod tests {
         p.rows()
             .into_iter()
             .map(|(c, _)| match c {
-                Content::Item { name, .. } | Content::Message(name) => name,
+                Content::Item { name, .. }
+                | Content::Message(name)
+                | Content::Swatches { name, .. } => name,
             })
             .collect()
     }
@@ -402,6 +404,19 @@ mod tests {
         let p = panel(&["workspace 2", "no such command", "kill"]);
         let n = names(&p);
         assert_eq!(&n[..4], ["workspace 2", "kill", "focus", "move"]);
+    }
+
+    #[test]
+    fn the_theme_panel_is_found_by_its_words() {
+        for q in ["theme-panel", "theme panel", "themes"] {
+            let mut p = panel(&[]);
+            type_(&mut p, q);
+            assert_eq!(
+                p.key(&Key::Enter),
+                Outcome::Run("theme-panel".into()),
+                "{q}"
+            );
+        }
     }
 
     #[test]

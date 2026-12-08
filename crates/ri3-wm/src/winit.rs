@@ -1,7 +1,6 @@
 //! The nested backend: `ri3` runs in a window of the current session.
 
 use ri3_core::outputs::Head;
-use ri3_core::theme::Theme;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
@@ -47,6 +46,18 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
     );
     output.set_preferred(mode);
     let damage_tracker = OutputDamageTracker::from_output(&output);
+    let mut backend = backend;
+    let (node, formats) = {
+        use smithay::backend::egl::EGLDevice;
+        use smithay::backend::renderer::ImportDma;
+        let renderer = backend.renderer();
+        let node = EGLDevice::device_for_display(renderer.egl_context().display())
+            .ok()
+            .and_then(|d| d.try_get_render_node().ok().flatten())
+            .map(|n| n.dev_id());
+        (node, renderer.dmabuf_formats().into_iter().collect())
+    };
+    state.offer_dmabuf(node, formats);
     state.backend = Backend::Winit(Box::new(WinitData {
         backend,
         output: output.clone(),
@@ -107,7 +118,7 @@ fn render(state: &mut Ri3) {
                     &mut framebuffer,
                     age,
                     &elements,
-                    color(Theme::default().background),
+                    color(state.theme.palette.background),
                 )
                 .map(|r| r.damage.cloned())
                 .map_err(|e| format!("{e:?}"))

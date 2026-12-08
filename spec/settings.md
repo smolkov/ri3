@@ -32,32 +32,40 @@ marked **(proposal)**.
     - Clicking a theme applies it everywhere at once and writes
       `[theme] name`, as `theme <name> save` does.
     - **Light and dark:** two drop-downs pick the themes `theme toggle`
-      switches between (`[theme] light` and `[theme] dark`), with a
-      button that toggles now. **(proposal)** A choice *Switch
+      switches between (`[theme] light` and `[theme] dark`), each
+      listing the themes of its kind, with a button that toggles now.
+      **(proposal, later)** A choice *Switch
       automatically*: *Never* (default), *At set times* (two times of
       day, `[theme] light-at` and `dark-at`), or *Sunset and sunrise*
       for a location typed in as latitude and longitude, so nothing is
       looked up over the network (`[theme] location`).
-    - **Manage themes:** *Duplicate* copies the selected theme to a new
-      file in `themes/` to edit it; *Rename* and *Delete* work on theme
-      files only, never on built-in themes. Deleting the current theme
-      asks first and switches to the default. *Import* copies a
-      `.toml` theme file chosen in a file dialog into `themes/`, after
-      checking that it loads. *Open folder* opens `themes/` in the file
-      manager.
+    - **Manage themes:** the buttons act on the current theme.
+      *Duplicate* copies its palette to a new file in `themes/`, named
+      `<name>-copy`, and applies the copy to edit it; *Rename* and
+      *Delete* work on theme files only, never on built-in themes.
+      Deleting asks first and switches to the default. **(later)**
+      *Import* copies a `.toml` theme file chosen in a file dialog into
+      `themes/`, after checking that it loads. *Open folder* opens
+      `themes/` with `xdg-open`, creating it if needed.
     - A button opens the [theme panel](panels.md#theme-panel) for a
       quick switch.
   - **Colours:**
-    - Edits the eight palette colours with a colour picker or a hex
-      field. A live preview shows borders, title bars, the bar, a
-      panel and the lock screen in the new colours; *Apply* applies
-      them everywhere, *Revert* goes back to the theme's colours.
+    - Edits the eight palette colours: clicking a colour opens its hex
+      field and sliders for hue, saturation and lightness. A preview
+      beside them shows a window's border and title bar, the bar and a
+      panel in the new colours; *Apply* applies them everywhere,
+      *Revert* goes back to the colours in use. A note warns when
+      `text` on `background` or `surface`, or `text-muted` on
+      `background`, has a contrast below 4.5:1; it does not stop
+      *Apply*.
     - Edited colours are written to `[theme.palette]` in the config,
       which wins over the theme file, as [Theme](theme.md) says. A
       changed colour is marked, with *Reset* to take the theme's.
-    - **Overrides:** a collapsed section for `[theme.windows]`,
-      `[theme.bar]`, `[theme.panels]` and `[theme.lock]`. Each value is
-      a palette role picked from a list, or its own colour.
+    - **Overrides:** a collapsed section for `[theme.windows]` (with
+      the border width as a slider), `[theme.bar]`, `[theme.panels]`
+      and `[theme.lock]`. Each value is *Default*, a palette role picked
+      from a list, or its own colour typed in.
+  - **Background (later):** with `[background]`, in an RFC of its own.
     - Warns when text and its background fall below 4.5:1 contrast,
       naming the pair and the part where it is used.
     - *Save as theme* writes the colours to `themes/<name>.toml`, makes

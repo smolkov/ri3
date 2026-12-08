@@ -175,14 +175,17 @@ A quick picker for themes, like the command panel.
   light or dark, and a strip of its eight palette colours. The current
   theme is marked and selected when the panel opens.
 - Typing filters the list by fuzzy match on the name.
-- **Live preview:** moving the selection with the arrow keys or the
-  mouse applies that theme at once to borders, the bar and the panel
-  itself, so the user sees it on the real desktop.
-- `Enter` keeps the selected theme and saves it to the config, like
-  `theme <name> save`. `Escape`, or clicking outside the panel, goes
-  back to the theme that was active before the panel opened.
+- **Live preview:** moving the selection with the arrow keys or by
+  typing applies that theme at once to borders, the bar and the panel
+  itself, so the user sees it on the real desktop. **(later)** The same
+  for the mouse moving over a row.
+- `Enter`, or a click on a row, keeps that theme and saves it to the
+  config, like `theme <name> save`. `Escape`, or clicking outside the
+  panel, goes back to the theme that was active before the panel
+  opened. The theme kept is marked ✓.
 - A theme that fails to load is shown greyed out with its error, and
   cannot be selected.
 - Opens on the focused output, above all windows, and takes keyboard
-  focus. Built with iced and `iced_layershell`, sharing the list
-  widget with the command panel and the runner.
+  focus. Built with iced and `iced_layershell` in `ri3-status`, beside
+  the command panel, sharing the list widget with it and the runner.
+  `theme-panel` again closes it.

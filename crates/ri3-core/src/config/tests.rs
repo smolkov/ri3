@@ -177,10 +177,10 @@ restart = true
 
 #[test]
 fn sections_not_built_yet_warn() {
-    let c = Config::parse("[theme]\nname = \"ri3-dark\"\n").unwrap();
+    let c = Config::parse("[agent]\nenabled = true\n").unwrap();
     assert_eq!(
         c.warnings,
-        ["`[theme]` is not supported yet and is ignored"]
+        ["`[agent]` is not supported yet and is ignored"]
     );
 }
 

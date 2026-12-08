@@ -6,7 +6,9 @@ pub mod history;
 pub mod key;
 pub mod list;
 pub mod list_view;
+pub mod renderer;
 pub mod text;
+pub mod theme;
 
 pub use key::Key;
 
@@ -17,6 +19,29 @@ use ri3_core::theme::{Rgba, Theme};
 pub fn color(c: Rgba) -> iced::Color {
     let [r, g, b, a] = c.to_f32();
     iced::Color { r, g, b, a }
+}
+
+/// `content` on a background of `bg` that fills the surface.
+///
+/// Every UI's root goes through this. iced's tiny-skia renderer repaints
+/// only what changed since a buffer was last drawn, and it does not count
+/// a new window background colour as a change for older buffers: after
+/// a theme change, empty areas of the second buffer keep the old colour,
+/// and the window flickers between both. A filled rectangle is compared
+/// like any other, so a new colour repaints every buffer in full.
+pub fn backdrop<'a, M: 'a>(
+    content: impl Into<iced::Element<'a, M>>,
+    bg: Rgba,
+) -> iced::Element<'a, M> {
+    let bg = color(bg);
+    iced::widget::container(content)
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+        .style(move |_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(bg)),
+            ..iced::widget::container::Style::default()
+        })
+        .into()
 }
 
 /// The iced theme for `theme`: `accent` is iced's primary colour and

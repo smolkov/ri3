@@ -53,6 +53,12 @@ impl Client {
         serde_json::from_value(reply).map_err(|e| format!("bad input devices from ri3: {e}"))
     }
 
+    /// Every theme, for the Appearance page.
+    pub fn themes(&mut self) -> Result<Vec<ri3_core::theme::Entry>, String> {
+        let reply = self.request(&Request::GetThemes)?;
+        serde_json::from_value(reply).map_err(|e| format!("bad themes from ri3: {e}"))
+    }
+
     /// The displays, for the Display page.
     pub fn outputs(&mut self) -> Result<Vec<crate::pages::display::Output>, String> {
         let reply = self.request(&Request::GetOutputs)?;

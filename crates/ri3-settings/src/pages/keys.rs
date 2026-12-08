@@ -1190,7 +1190,7 @@ mod tests {
         assert!(e.contains(&Edit::remove(&["keys", "modes", "resize"])));
         assert!(e.contains(&Edit::set(&["keys", "bindings", "Mod+r"], "mode size")));
         // The edits make a valid file.
-        let out = crate::config_file::apply(text, &e).unwrap();
+        let out = ri3_core::config::edit::apply(text, &e).unwrap();
         Config::parse(&out).unwrap();
     }
 

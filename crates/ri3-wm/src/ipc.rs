@@ -210,6 +210,18 @@ impl Handler for Ri3 {
         self.config_path.clone()
     }
 
+    fn theme(&self) -> ri3_core::theme::Resolved {
+        self.theme.clone()
+    }
+
+    fn themes(&self) -> Vec<ri3_core::theme::Entry> {
+        self.theme_list()
+    }
+
+    fn take_output(&mut self) -> Option<String> {
+        self.command_output.take()
+    }
+
     fn record_keys(&mut self, on: bool) -> Result<(), String> {
         if on && self.lock.is_locked() {
             return Err("the session is locked".into());

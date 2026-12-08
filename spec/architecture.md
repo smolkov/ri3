@@ -40,6 +40,11 @@ Protocols supported from the start:
 - `wlr-layer-shell`: bars, launchers, backgrounds, notifications.
 - `ext-session-lock`: lock screens.
 - `xdg-decoration`: windows draw no title bar of their own unless asked.
+- `linux-dmabuf`: clients that draw on the GPU hand over their buffers
+  without a copy. Offered with the formats the renderer imports, and
+  with the GPU that drives the screens as the main device. It is there
+  from the TTY once that GPU is open, and nested once the window is up;
+  a headless `ri3` has no renderer and does not offer it.
 - Xwayland: X11 applications.
 
 ## Parts
@@ -74,6 +79,24 @@ D-Bus replies arrive as messages and never block drawing.
 - **Audio controls** (sound settings): volume sliders and knobs from
   [`iced_audio`](https://github.com/iced-rs/iced_audio).
 
+**Renderer.** The settings window, the runner and the lock screen draw
+on the GPU with iced's `wgpu` renderer; the bar and the panels of
+`ri3-status` draw in software with `tiny-skia`: they are small, redrawn
+rarely, and start without opening a GPU. A software renderer redraws a
+whole window on each scroll step, which is slow for a large window on a
+large screen.
+
+- iced picks its renderer from `ICED_BACKEND` only, so each UI starts
+  itself again once at its start with the value it needs
+  (`ri3_ui::renderer`). A value set by the user wins.
+- A UI uses the GPU only when the compositor offers `linux-dmabuf`, and
+  then the integrated GPU (`WGPU_POWER_PREF=low`), which usually drives
+  the screens.
+- wgpu panics, instead of failing, when it cannot show on the
+  compositor, as with the other GPU of a laptop with two. A UI whose
+  renderer panics starts itself again in software; the lock screen then
+  takes over the lock it holds.
+
 All of these crates must use the same iced version (0.14 at the time of
 writing). Widgets and the theme shared by the UIs live in one crate, so
 the UIs look the same.
@@ -104,8 +127,11 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   settings (`get_inputs`), the bar config
   (`get_bar_config`), the sound config (`get_sound_config`), the
   runner config (`get_runner_config`), the current mode's key
-  bindings with the mode names (`get_bindings`) and the path of the
-  config file (`get_config`) as JSON. `record_keys` makes the next key
+  bindings with the mode names (`get_bindings`), the path of the
+  config file (`get_config`), the theme in use, resolved
+  (`get_theme`), and every theme with the current one marked
+  (`get_themes`) as JSON. A command that prints text, such as
+  `theme list`, has it in its reply as `output`. `record_keys` makes the next key
   combination a `keys` event instead of running its binding, for the
   settings window.
   The tree's root has `layer_focus`: the namespace of the layer surface
@@ -118,7 +144,8 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   command for `ri3-status` (`ui`, with the focused output); the session
   locked or unlocked (`lock`); the settings window asked to show a page
   (`settings`); an input device used (`input`); keys recorded
-  (`keys`). The message formats are
+  (`keys`); the theme in use changed (`theme`, with the theme as
+  `get_theme` gives it). The message formats are
   documented in
   `ri3-core/src/ipc/mod.rs`.
 - A `ri3msg` command-line tool sends commands and prints replies.

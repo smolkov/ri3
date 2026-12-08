@@ -5,6 +5,7 @@ mod app;
 mod config_file;
 mod ipc;
 mod pages;
+mod preview;
 
 use std::process::ExitCode;
 
@@ -18,6 +19,7 @@ const USAGE: &str = "usage: ri3-settings [--page PAGE]
                touchpad or power";
 
 fn main() -> ExitCode {
+    ri3_ui::renderer::choose(ri3_ui::renderer::Renderer::Gpu);
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("RI3_LOG")
@@ -27,9 +29,9 @@ fn main() -> ExitCode {
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => app::run(None),
+        [] => ri3_ui::renderer::run(|| app::run(None)),
         ["--page", name] => match SettingsPage::from_name(name) {
-            Some(page) => app::run(Some(page)),
+            Some(page) => ri3_ui::renderer::run(|| app::run(Some(page))),
             None => Err(format!("unknown page `{name}`\n\n{USAGE}")),
         },
         ["--version" | "-v"] => {

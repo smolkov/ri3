@@ -1,0 +1,11 @@
+# flexoki-light: After Flexoki by Steph Ango (MIT), light.
+
+[theme.palette]
+background = "#fffcf0"
+surface    = "#f2f0e5"
+text       = "#100f0f"
+text-muted = "#6f6e69"
+accent     = "#205ea6"
+urgent     = "#af3029"
+warning    = "#ad8301"
+success    = "#66800b"

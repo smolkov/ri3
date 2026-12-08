@@ -16,6 +16,7 @@ const USAGE: &str = "usage: ri3-lock
   compositor refuses the lock.";
 
 fn main() -> ExitCode {
+    ri3_ui::renderer::choose(ri3_ui::renderer::Renderer::Gpu);
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("RI3_LOG").unwrap_or_else(|_| {
@@ -40,7 +41,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    match app::run() {
+    match ri3_ui::renderer::run(app::run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("ri3-lock: {e}");

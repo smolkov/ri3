@@ -10,7 +10,6 @@ use iced::futures::{SinkExt, Stream, StreamExt};
 use iced::widget::{Space, column, container, text};
 use iced::{Background, Border, Element, Length, Subscription, Task};
 use iced_sessionlock::to_session_message;
-use ri3_core::ipc::{Request, socket_path};
 use ri3_core::theme::{Rgba, Theme};
 use ri3_ui::key::Key;
 use tracing::{info, warn};
@@ -28,6 +27,8 @@ pub enum Message {
     Key(Key, bool),
     Tick,
     Checked(Result<(), String>),
+    /// `ri3` applied a theme.
+    Theme(ri3_core::theme::Resolved),
 }
 
 struct Lock {
@@ -42,7 +43,9 @@ struct Lock {
 
 pub fn run() -> Result<(), String> {
     let user = auth::user()?;
-    let (font, size) = bar_font();
+    let resolved = ri3_ui::theme::current();
+    let (font, size) = theme_font(&resolved.font);
+    let theme = resolved.lock;
     info!("locked for {user}; PAM service `{}`", auth::service());
     let boot = Mutex::new(Some(user));
     iced_sessionlock::application(
@@ -55,14 +58,14 @@ pub fn run() -> Result<(), String> {
             Lock {
                 field: Field::default(),
                 user,
-                theme: Theme::default(),
+                theme,
                 font,
                 size,
                 now: now(),
             }
         },
         Lock::update,
-        Lock::view,
+        Lock::root,
     )
     .theme(|l: &Lock| ri3_ui::iced_theme(&l.theme))
     .style(|l: &Lock, _: &iced::Theme| iced::theme::Style {
@@ -73,6 +76,7 @@ pub fn run() -> Result<(), String> {
         Subscription::batch([
             iced::event::listen_with(input_event),
             Subscription::run(ticks).map(|()| Message::Tick),
+            Subscription::run(ri3_ui::theme::stream).map(Message::Theme),
         ])
     })
     .default_font(font)
@@ -80,37 +84,15 @@ pub fn run() -> Result<(), String> {
     .map_err(|e| format!("cannot lock: {e}"))
 }
 
-/// The bar's font, until `[theme] font` is built; sans without `ri3`.
-fn bar_font() -> (iced::Font, f32) {
-    let config = socket_path()
-        .and_then(|p| std::os::unix::net::UnixStream::connect(p).ok())
-        .and_then(|s| request(s, &Request::GetBarConfig).ok())
-        .and_then(|v| serde_json::from_value::<ri3_core::config::Bar>(v).ok())
-        .unwrap_or_default();
-    let font = ri3_ui::font(&config.font.family);
-    if ri3_ui::text::installed(font) {
-        (font, config.font.pixels())
+/// `[theme] font`; sans when it is not installed.
+fn theme_font(font: &ri3_core::config::Font) -> (iced::Font, f32) {
+    let f = ri3_ui::font(&font.family);
+    if ri3_ui::text::installed(f) {
+        (f, font.pixels())
     } else {
-        warn!("font `{}` is not installed; using sans", config.font.family);
-        (ri3_ui::font("sans"), config.font.pixels())
+        warn!("font `{}` is not installed; using sans", font.family);
+        (ri3_ui::font("sans"), font.pixels())
     }
-}
-
-fn request(
-    stream: std::os::unix::net::UnixStream,
-    request: &Request,
-) -> Result<serde_json::Value, String> {
-    use std::io::{BufRead, BufReader, Write};
-    let mut line = serde_json::to_string(request).map_err(|e| e.to_string())?;
-    line.push('\n');
-    (&stream)
-        .write_all(line.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let mut reply = String::new();
-    BufReader::new(&stream)
-        .read_line(&mut reply)
-        .map_err(|e| e.to_string())?;
-    serde_json::from_str(&reply).map_err(|e| e.to_string())
 }
 
 fn input_event(event: iced::Event, _: iced::event::Status, _: iced::window::Id) -> Option<Message> {
@@ -155,6 +137,10 @@ fn now() -> (String, String) {
 impl Lock {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Theme(t) => {
+                self.theme = t.lock;
+                Task::none()
+            }
             Message::Key(key, shift) => match self.field.key(&key, shift) {
                 Outcome::None => Task::none(),
                 Outcome::Check(password) => {
@@ -188,6 +174,11 @@ impl Lock {
 
     fn label<'a>(&self, s: impl text::IntoFragment<'a>, size: f32, c: Rgba) -> text::Text<'a> {
         text(s).font(self.font).size(size).color(ri3_ui::color(c))
+    }
+
+    /// The view on the theme's background ([`ri3_ui::backdrop`]).
+    fn root(&self, window: iced::window::Id) -> Element<'_, Message> {
+        ri3_ui::backdrop(self.view(window), self.theme.background)
     }
 
     fn view(&self, _window: iced::window::Id) -> Element<'_, Message> {

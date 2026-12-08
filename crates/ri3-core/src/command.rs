@@ -51,6 +51,66 @@ pub enum Command {
     Settings(Option<SettingsPage>),
     /// Switches the keyboard layout of `[keyboard] layout`.
     KeyboardLayout(LayoutSwitch),
+    /// `theme …` (`spec/theme.md`).
+    Theme(ThemeCommand),
+}
+
+/// What a `theme` command does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThemeCommand {
+    /// Apply a theme for this session; with `save`, also write
+    /// `[theme] name`.
+    Set {
+        name: String,
+        save: bool,
+    },
+    Next,
+    Prev,
+    /// Between `[theme] light` and `[theme] dark`.
+    Toggle,
+    /// The themes, one per line, the current one marked.
+    List,
+}
+
+impl ThemeCommand {
+    fn parse(words: &[&str]) -> Result<Self, String> {
+        match words {
+            ["next"] => Ok(Self::Next),
+            ["prev"] => Ok(Self::Prev),
+            ["toggle"] => Ok(Self::Toggle),
+            ["list"] => Ok(Self::List),
+            [name, rest @ ..] => {
+                let save = match rest {
+                    [] => false,
+                    ["save"] => true,
+                    [w, ..] => {
+                        return Err(format!("unexpected `{w}`; only `save` may follow the name"));
+                    }
+                };
+                if !crate::theme::valid_name(name) {
+                    return Err(format!("`{name}` is not a theme name"));
+                }
+                Ok(Self::Set {
+                    name: (*name).to_owned(),
+                    save,
+                })
+            }
+            [] => Err("needs a theme name, next, prev, toggle or list".into()),
+        }
+    }
+}
+
+impl fmt::Display for ThemeCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Set { name, save: false } => f.write_str(name),
+            Self::Set { name, save: true } => write!(f, "{name} save"),
+            Self::Next => f.write_str("next"),
+            Self::Prev => f.write_str("prev"),
+            Self::Toggle => f.write_str("toggle"),
+            Self::List => f.write_str("list"),
+        }
+    }
 }
 
 /// Which keyboard layout `keyboard-layout` switches to.
@@ -89,6 +149,7 @@ impl fmt::Display for LayoutSwitch {
 /// `mouse` and `touchpad` open the Input page with that kind selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsPage {
+    Appearance,
     Display,
     Keys,
     Input,
@@ -102,7 +163,8 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
+        Self::Appearance,
         Self::Display,
         Self::Keys,
         Self::Input,
@@ -117,6 +179,7 @@ impl SettingsPage {
 
     /// The page names, as `settings <page>` takes them.
     pub const NAMES: &[&str] = &[
+        "appearance",
         "display",
         "keys",
         "input",
@@ -130,10 +193,11 @@ impl SettingsPage {
     ];
 
     /// Pages the spec has that are not built yet.
-    pub const LATER: &[&str] = &["appearance", "network"];
+    pub const LATER: &[&str] = &["network"];
 
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Appearance => "appearance",
             Self::Display => "display",
             Self::Keys => "keys",
             Self::Input => "input",
@@ -248,10 +312,11 @@ pub enum UiAction {
     VolumeMuteToggle,
     MicMuteToggle,
     CommandPanel,
+    ThemePanel,
 }
 
 impl UiAction {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::WifiPanel,
         Self::SoundPanel,
         Self::VolumeUp,
@@ -259,6 +324,7 @@ impl UiAction {
         Self::VolumeMuteToggle,
         Self::MicMuteToggle,
         Self::CommandPanel,
+        Self::ThemePanel,
     ];
 
     /// The command text, which is also the `action` of the `ui` event.
@@ -271,6 +337,7 @@ impl UiAction {
             Self::VolumeMuteToggle => "volume mute toggle",
             Self::MicMuteToggle => "mic mute toggle",
             Self::CommandPanel => "command-panel",
+            Self::ThemePanel => "theme-panel",
         }
     }
 
@@ -306,6 +373,8 @@ pub enum Effect {
     Settings(Option<SettingsPage>),
     /// Switch the keyboard layout; the caller checks the number.
     KeyboardLayout(LayoutSwitch),
+    /// Apply, step through or list themes.
+    Theme(ThemeCommand),
 }
 
 /// A command that could not be parsed or run.
@@ -475,6 +544,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         description: "Open the settings window.",
     },
     CommandInfo {
+        name: "settings appearance",
+        args: &[],
+        description: "Open the appearance settings: theme, colours, light and dark.",
+    },
+    CommandInfo {
         name: "settings display",
         args: &[],
         description: "Open the display settings: arrangement, resolution, scale, rotation.",
@@ -528,6 +602,31 @@ pub const COMMANDS: &[CommandInfo] = &[
         name: "keyboard-layout",
         args: &[Arg::Words(&["next", "prev"])],
         description: "Switch the keyboard layout; a number from 0 picks one of `[keyboard] layout`.",
+    },
+    CommandInfo {
+        name: "theme",
+        args: &[Arg::Text("theme name, then `save` to keep it")],
+        description: "Apply a theme: colours of borders, the bar and every panel.",
+    },
+    CommandInfo {
+        name: "theme toggle",
+        args: &[],
+        description: "Switch between the light and the dark theme.",
+    },
+    CommandInfo {
+        name: "theme next",
+        args: &[],
+        description: "Apply the next theme in the list.",
+    },
+    CommandInfo {
+        name: "theme prev",
+        args: &[],
+        description: "Apply the previous theme in the list.",
+    },
+    CommandInfo {
+        name: "theme-panel",
+        args: &[],
+        description: "Open the theme panel: preview themes and pick one.",
     },
     CommandInfo {
         name: "command-panel",
@@ -762,6 +861,8 @@ impl Command {
             ["output"] => Err("needs a display: a connector, a match string or `current`".into()),
             ["output", ..] => Self::parse_output(text),
             ["command-panel", rest @ ..] => end(rest, Self::Ui(UiAction::CommandPanel)),
+            ["theme-panel", rest @ ..] => end(rest, Self::Ui(UiAction::ThemePanel)),
+            ["theme", rest @ ..] => Ok(Self::Theme(ThemeCommand::parse(rest)?)),
             ["keyboard-layout", w, rest @ ..] => {
                 end(rest, Self::KeyboardLayout(LayoutSwitch::parse(w)?))
             }
@@ -780,7 +881,12 @@ impl Command {
         matches!(
             self,
             Self::Runner
-                | Self::Ui(UiAction::WifiPanel | UiAction::SoundPanel | UiAction::CommandPanel)
+                | Self::Ui(
+                    UiAction::WifiPanel
+                        | UiAction::SoundPanel
+                        | UiAction::CommandPanel
+                        | UiAction::ThemePanel
+                )
         )
     }
 
@@ -823,6 +929,7 @@ impl Command {
             Self::Lock => return Ok(vec![Effect::Lock]),
             Self::Settings(p) => return Ok(vec![Effect::Settings(*p)]),
             Self::KeyboardLayout(l) => return Ok(vec![Effect::KeyboardLayout(*l)]),
+            Self::Theme(t) => return Ok(vec![Effect::Theme(t.clone())]),
             Self::Output { output, change } => {
                 let output = if output == "current" {
                     tree.output_name(tree.focused_output()).to_owned()
@@ -891,6 +998,7 @@ impl fmt::Display for Command {
             Self::Settings(None) => f.write_str("settings"),
             Self::Settings(Some(p)) => write!(f, "settings {}", p.name()),
             Self::KeyboardLayout(l) => write!(f, "keyboard-layout {l}"),
+            Self::Theme(t) => write!(f, "theme {t}"),
         }
     }
 }
@@ -985,11 +1093,26 @@ mod tests {
             "keyboard-layout next",
             "keyboard-layout prev",
             "keyboard-layout 2",
+            "theme nord",
+            "theme ri3-light save",
+            "theme next",
+            "theme prev",
+            "theme toggle",
+            "theme list",
+            "theme-panel",
         ] {
             let cmds = parse(text).unwrap();
             assert_eq!(cmds.len(), 1, "{text}");
             assert_eq!(cmds[0].to_string(), text);
         }
+    }
+
+    #[test]
+    fn theme_errors() {
+        let err = |t: &str| parse(t).unwrap_err().to_string();
+        assert!(err("theme").contains("needs a theme name"));
+        assert!(err("theme nord keep").contains("only `save`"));
+        assert!(err("theme ../x").contains("not a theme name"));
     }
 
     #[test]
@@ -1032,6 +1155,7 @@ mod tests {
             for arg in info.args {
                 let choices = match arg {
                     Arg::Text(_) if info.name == "output" => vec!["current scale 2".to_owned()],
+                    Arg::Text(_) if info.name == "theme" => vec!["nord save".to_owned()],
                     Arg::Text(_) => vec!["foot -e htop".to_owned()],
                     a => a.choices(&modes),
                 };

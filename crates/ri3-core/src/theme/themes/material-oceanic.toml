@@ -1,0 +1,11 @@
+# material-oceanic: After the Material Theme's Oceanic variant by Mattia Astorino (MIT).
+
+[theme.palette]
+background = "#263238"
+surface    = "#2e3c43"
+text       = "#b0bec5"
+text-muted = "#8fa1aa"
+accent     = "#80cbc4"
+urgent     = "#f07178"
+warning    = "#ffcb6b"
+success    = "#c3e88d"

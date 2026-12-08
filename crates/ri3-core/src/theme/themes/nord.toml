@@ -1,0 +1,11 @@
+# nord: After Nord by Arctic Ice Studio and Sven Greb (MIT).
+
+[theme.palette]
+background = "#2e3440"
+surface    = "#3b4252"
+text       = "#eceff4"
+text-muted = "#a3abba"
+accent     = "#88c0d0"
+urgent     = "#bf616a"
+warning    = "#ebcb8b"
+success    = "#a3be8c"

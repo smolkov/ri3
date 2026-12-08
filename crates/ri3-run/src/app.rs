@@ -37,6 +37,8 @@ pub enum Message {
     Scroll(i32),
     /// A click on shown row `i`.
     Click(usize),
+    /// `ri3` applied a theme.
+    Theme(ri3_core::theme::Resolved),
 }
 
 /// The focused output: its name, width and height.
@@ -88,14 +90,19 @@ pub fn run() -> Result<(), String> {
         },
         NAMESPACE,
         Runner::update,
-        Runner::view,
+        Runner::root,
     )
     .theme(|r: &Runner, _| ri3_ui::iced_theme(&r.theme))
     .style(|r: &Runner, _: &iced::Theme| iced::theme::Style {
         background_color: ri3_ui::color(r.theme.background),
         text_color: ri3_ui::color(r.theme.text),
     })
-    .subscription(|_: &Runner| iced::event::listen_with(input_event))
+    .subscription(|_: &Runner| {
+        iced::Subscription::batch([
+            iced::event::listen_with(input_event),
+            iced::Subscription::run(ri3_ui::theme::stream).map(Message::Theme),
+        ])
+    })
     .settings(Settings {
         layer_settings: LayerShellSettings {
             start_mode: StartMode::Background,
@@ -172,7 +179,7 @@ impl Runner {
             apps,
             list,
             error: None,
-            theme: Theme::default(),
+            theme: ri3_ui::theme::current().panels,
             font,
             size,
             width: list_view::width(output.width),
@@ -217,6 +224,7 @@ impl Runner {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Theme(t) => self.theme = t.panels,
             Message::Key(key) => {
                 let action = self.list.key(&key);
                 if !matches!(key, Key::Enter) {
@@ -273,6 +281,11 @@ impl Runner {
                 self.error = Some(e);
             }
         }
+    }
+
+    /// The view on the theme's background ([`ri3_ui::backdrop`]).
+    fn root(&self, id: IcedId) -> Element<'_, Message> {
+        ri3_ui::backdrop(self.view(id), self.theme.background)
     }
 
     fn view(&self, _: IcedId) -> Element<'_, Message> {

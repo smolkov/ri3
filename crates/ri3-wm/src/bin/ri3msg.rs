@@ -23,8 +23,8 @@ usage: ri3msg [-s SOCKET] [-t TYPE] [-m] [-p] [MESSAGE...]
                      $XDG_RUNTIME_DIR/ri3/ipc.sock)
   -t, --type TYPE    command (default), get_tree, get_workspaces,
                      get_outputs, get_inputs, get_bar_config,
-                     get_sound_config, get_config, record_keys or
-                     subscribe
+                     get_sound_config, get_config, get_theme,
+                     get_themes, record_keys or subscribe
   -m, --monitor      with subscribe: print events until ri3 exits,
                      instead of only the first one
   -p, --pretty       print JSON indented
@@ -32,7 +32,8 @@ usage: ri3msg [-s SOCKET] [-t TYPE] [-m] [-p] [MESSAGE...]
 
 MESSAGE is the command for `command`, `on` or `off` for `record_keys`,
 and event names (window, workspace, mode, reload, output, bar, ui, lock,
-settings, input, keys; default all) for `subscribe`.";
+settings, input, keys, theme; default all) for `subscribe`.
+A command that prints text, such as `theme list`, prints only that text.";
 
 struct Args {
     socket: Option<PathBuf>,
@@ -97,6 +98,8 @@ fn request(args: &Args) -> Result<Request, String> {
         "get_bar_config" => no_message(Request::GetBarConfig),
         "get_sound_config" => no_message(Request::GetSoundConfig),
         "get_config" => no_message(Request::GetConfig),
+        "get_theme" => no_message(Request::GetTheme),
+        "get_themes" => no_message(Request::GetThemes),
         "record_keys" => match text.trim() {
             "on" => Ok(Request::RecordKeys { on: true }),
             "off" => Ok(Request::RecordKeys { on: false }),
@@ -125,7 +128,12 @@ fn request(args: &Args) -> Result<Request, String> {
 fn print(args: &Args, line: &str) -> Result<Value, String> {
     let value: Value = serde_json::from_str(line).map_err(|e| format!("bad reply: {e}"))?;
     if !args.quiet {
-        if args.pretty {
+        if let Some(text) = value.get("output").and_then(Value::as_str) {
+            print!("{text}");
+            if !text.ends_with('\n') {
+                println!();
+            }
+        } else if args.pretty {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&value).unwrap_or_default()

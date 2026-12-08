@@ -17,7 +17,7 @@ use iced_layershell::to_layer_message;
 use ri3_core::command::UiAction;
 use ri3_core::config::{Bar as BarConfig, Block, Position, Sound as SoundConfig};
 use ri3_core::ipc::{Bindings, Request};
-use ri3_core::theme::Theme;
+use ri3_core::theme::{Resolved, Theme};
 use serde_json::Value;
 use tracing::{debug, info, warn};
 
@@ -25,6 +25,7 @@ use crate::blocks::{self, Level};
 use crate::ipc::{Client, Incoming};
 use crate::model::{Model, Refresh, click_command, scroll_command};
 use crate::panels::commands::{self, Commands, Outcome};
+use crate::panels::themes::{self, Themes};
 use crate::panels::{self, Change, Kind, Metrics, Open, Panels, Place};
 use ri3_services::{sound, wifi};
 
@@ -56,6 +57,8 @@ pub enum Message {
     RunLine(String),
     /// The sound restart command ended.
     SoundRestarted(Result<(), String>),
+    /// `ri3` applied a theme.
+    Theme(Resolved),
     /// The time the sound has to come back after a restart is up.
     SoundRestartWaited,
 }
@@ -85,11 +88,22 @@ fn blocking<T: Send + 'static>(
 struct PanelSurface {
     id: IcedId,
     output: String,
-    /// The command panel's surface, or the quick panels'.
+    /// A list panel's surface (command or theme panel), or the quick
+    /// panels'.
     commands: bool,
     width: u32,
     height: u32,
+    /// When the surface was made; see [`HANDOVER`].
+    created: std::time::Instant,
 }
+
+/// How long after a panel's surface is made a keyboard leave still
+/// belongs to the surface it replaced. layershellev reports the leave of
+/// a removed surface as one of the surface made last, and ri3 gives the
+/// new one the keyboard only once it is drawn: asked in between, ri3
+/// says no panel has it, and the new panel would close at once, as the
+/// theme panel did when picked in the command panel.
+const HANDOVER: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// An output's size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,7 +116,10 @@ pub struct Bar {
     client: Client,
     config: BarConfig,
     sound_config: SoundConfig,
+    /// The bar's colours, `[theme.bar]`.
     theme: Theme,
+    /// The panels' colours, `[theme.panels]`.
+    panel_theme: Theme,
     /// The font from `[bar] font`, or `sans` when it is not installed.
     font: iced::Font,
     model: Model,
@@ -122,6 +139,8 @@ pub struct Bar {
     wifi_panel: panels::wifi::Panel,
     /// The command panel's list, while it is open.
     commands: Option<Commands>,
+    /// The theme panel's list, while it is open.
+    themes: Option<Themes>,
 }
 
 pub fn run() -> Result<(), String> {
@@ -129,25 +148,26 @@ pub fn run() -> Result<(), String> {
     let config = bar_config(&mut client)?;
     let sound_config = sound_config(&mut client);
     let outputs = outputs(&mut client)?;
+    let theme = ri3_ui::theme::current();
     // The boot function must be `Fn`; it runs once.
-    let boot = Mutex::new(Some((client, config, sound_config, outputs)));
+    let boot = Mutex::new(Some((client, config, sound_config, outputs, theme)));
     iced_layershell::daemon(
         move || {
-            let (client, config, sound_config, outputs) = boot
+            let (client, config, sound_config, outputs, theme) = boot
                 .lock()
                 .ok()
                 .and_then(|mut b| b.take())
                 .expect("the bar boots once");
-            Bar::new(client, config, sound_config, outputs)
+            Bar::new(client, config, sound_config, outputs, &theme)
         },
         "ri3-status",
         Bar::update,
-        Bar::view,
+        Bar::root,
     )
-    .theme(|bar: &Bar, _| ri3_ui::iced_theme(&bar.theme))
-    .style(|bar: &Bar, _: &iced::Theme| iced::theme::Style {
-        background_color: ri3_ui::color(bar.theme.background),
-        text_color: ri3_ui::color(bar.theme.text),
+    .theme(|bar: &Bar, id| ri3_ui::iced_theme(bar.palette_of(id)))
+    .style(|_: &Bar, t: &iced::Theme| iced::theme::Style {
+        background_color: t.palette().background,
+        text_color: t.palette().text,
     })
     .subscription(|bar: &Bar| {
         Subscription::batch([
@@ -155,6 +175,7 @@ pub fn run() -> Result<(), String> {
             Subscription::run_with(bar.config.blocks.clone(), blocks::stream).map(Message::Block),
             Subscription::run(sound::stream).map(Message::Sound),
             Subscription::run(wifi::stream).map(Message::Wifi),
+            Subscription::run(ri3_ui::theme::stream).map(Message::Theme),
             iced::event::listen_with(input_event),
         ])
     })
@@ -295,13 +316,15 @@ impl Bar {
         config: BarConfig,
         sound_config: SoundConfig,
         outputs: BTreeMap<String, Size>,
+        theme: &Resolved,
     ) -> (Self, Task<Message>) {
         let mut bar = Self {
             font: font(&config),
             client,
             config,
             sound_config,
-            theme: Theme::default(),
+            theme: theme.bar,
+            panel_theme: theme.panels,
             model: Model::default(),
             blocks: Vec::new(),
             outputs,
@@ -315,6 +338,7 @@ impl Bar {
             sound_panel: panels::sound::Panel::default(),
             wifi_panel: panels::wifi::Panel::default(),
             commands: None,
+            themes: None,
         };
         bar.refresh(Refresh {
             workspaces: true,
@@ -519,23 +543,44 @@ impl Bar {
                 // when a quick panel takes its place, does not count.
                 let ours = self.panel.as_ref().is_some_and(|p| p.id == id)
                     || self.surfaces.values().any(|&s| s == id);
-                if self.panel.is_none() || !ours || self.panel_has_keyboard() {
+                let new = self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.created.elapsed() < HANDOVER);
+                if new {
+                    debug!("keyboard leave of the surface the panel replaced");
+                }
+                if self.panel.is_none() || !ours || new || self.panel_has_keyboard() {
                     return Task::none();
                 }
                 let change = self.panels.focus_lost(self.panel_busy());
                 self.apply(change)
             }
-            Message::CommandClick(row) => match &mut self.commands {
-                Some(c) => {
-                    let outcome = c.click(row);
-                    self.command_outcome(outcome)
+            Message::CommandClick(row) => {
+                if let Some(t) = &mut self.themes {
+                    let outcome = t.click(row);
+                    return self.theme_outcome(outcome);
                 }
-                None => Task::none(),
-            },
+                match &mut self.commands {
+                    Some(c) => {
+                        let outcome = c.click(row);
+                        self.command_outcome(outcome)
+                    }
+                    None => Task::none(),
+                }
+            }
             Message::CommandScroll(rows) => {
                 if let Some(c) = &mut self.commands {
                     c.scroll(rows);
                 }
+                if let Some(t) = &mut self.themes {
+                    t.scroll(rows);
+                }
+                Task::none()
+            }
+            Message::Theme(t) => {
+                self.theme = t.bar;
+                self.panel_theme = t.panels;
                 Task::none()
             }
             Message::RunLine(line) => {
@@ -586,6 +631,13 @@ impl Bar {
                 let outcome = c.key(key);
                 return self.command_outcome(outcome);
             }
+            Kind::Themes => {
+                let Some(t) = &mut self.themes else {
+                    return Task::none();
+                };
+                let outcome = t.key(key);
+                return self.theme_outcome(outcome);
+            }
         };
         if close {
             let change = self.panels.close();
@@ -599,7 +651,35 @@ impl Bar {
         match self.panels.open.as_ref().map(|o| o.kind) {
             Some(Kind::Sound) => self.sound_panel.busy(),
             Some(Kind::Wifi) => self.wifi_panel.busy(&self.wifi),
-            Some(Kind::Commands) | None => false,
+            Some(Kind::Commands | Kind::Themes) | None => false,
+        }
+    }
+
+    /// Carries out what a key or click in the theme panel asks.
+    fn theme_outcome(&mut self, outcome: themes::Outcome) -> Task<Message> {
+        let (line, close) = match outcome {
+            themes::Outcome::None => return Task::none(),
+            themes::Outcome::Close => return self.close_commands(),
+            themes::Outcome::Preview(line) => (line, false),
+            themes::Outcome::Done(line) => (line, true),
+        };
+        debug!("theme panel: `{line}`");
+        if let Err(e) = self.client.command(&line) {
+            warn!("`{line}`: {e}");
+        }
+        if close {
+            self.close_commands()
+        } else {
+            Task::none()
+        }
+    }
+
+    /// The colours of surface `id`: the bar's, or the panels'.
+    fn palette_of(&self, id: IcedId) -> &Theme {
+        if self.panel.as_ref().is_some_and(|p| p.id == id) {
+            &self.panel_theme
+        } else {
+            &self.theme
         }
     }
 
@@ -705,6 +785,12 @@ impl Bar {
 
     fn close_panel(&mut self) -> Task<Message> {
         self.commands = None;
+        // Closed without `Enter`: the theme from before comes back.
+        if let Some(themes::Outcome::Done(line)) = self.themes.take().map(|mut t| t.leave())
+            && let Err(e) = self.client.command(&line)
+        {
+            warn!("`{line}`: {e}");
+        }
         self.sound_panel = panels::sound::Panel::default();
         self.wifi_panel = panels::wifi::Panel::default();
         if let Some(c) = &self.sound_control {
@@ -735,8 +821,9 @@ impl Bar {
             self.wifi_request(wifi::Request::Scan);
         }
         let size = self.outputs.get(&open.output).copied().unwrap_or_default();
-        let is_commands = open.kind == Kind::Commands;
-        self.commands = is_commands.then(|| self.load_commands());
+        let is_commands = open.kind.is_list();
+        self.commands = (open.kind == Kind::Commands).then(|| self.load_commands());
+        self.themes = (open.kind == Kind::Themes).then(|| self.load_themes());
         let width = if is_commands {
             ri3_ui::list_view::width(u32::try_from(size.width).unwrap_or(0))
         } else {
@@ -772,6 +859,7 @@ impl Bar {
                     commands: is_commands,
                     width,
                     height,
+                    created: std::time::Instant::now(),
                 });
                 let settings = if is_commands {
                     commands_settings(&open.output, size, width, height)
@@ -811,10 +899,10 @@ impl Bar {
         Metrics::new(self.font, self.size())
     }
 
-    /// The command panel's look on a surface `width` pixels wide.
+    /// The list panels' look on a surface `width` pixels wide.
     fn look(&self, width: u32) -> ri3_ui::list_view::Look<'_> {
         ri3_ui::list_view::Look {
-            theme: &self.theme,
+            theme: &self.panel_theme,
             font: self.font,
             size: self.size(),
             width,
@@ -838,17 +926,34 @@ impl Bar {
         Commands::new(&bindings, &recent)
     }
 
+    /// The theme panel's list, read now, so a new theme file shows.
+    fn load_themes(&mut self) -> Themes {
+        let entries = self
+            .client
+            .request(&Request::GetThemes)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .unwrap_or_else(|e| {
+                warn!("themes: {e}");
+                Vec::new()
+            });
+        Themes::new(entries)
+    }
+
     fn panel_height(&self, kind: Kind, width: u32) -> u32 {
         let m = self.metrics();
         match kind {
             Kind::Commands => self.commands.as_ref().map_or(0, |c| {
                 self.look(width).height(c.rows().len(), c.error.is_some())
             }),
+            Kind::Themes => self
+                .themes
+                .as_ref()
+                .map_or(0, |t| self.look(width).height(t.rows().len(), false)),
             Kind::Sound => {
                 self.sound_panel
-                    .height(&self.sound, &self.theme, &m, self.sound_config.step)
+                    .height(&self.sound, &self.panel_theme, &m, self.sound_config.step)
             }
-            Kind::Wifi => self.wifi_panel.height(&self.wifi, &self.theme, &m),
+            Kind::Wifi => self.wifi_panel.height(&self.wifi, &self.panel_theme, &m),
         }
     }
 
@@ -930,6 +1035,10 @@ impl Bar {
             UiAction::MicMuteToggle => sound::Command::MicMuteToggle,
             UiAction::CommandPanel => {
                 let change = self.panels.command(Kind::Commands, &output);
+                return self.apply(change);
+            }
+            UiAction::ThemePanel => {
+                let change = self.panels.command(Kind::Themes, &output);
                 return self.apply(change);
             }
         };
@@ -1031,6 +1140,11 @@ impl Bar {
             .height(Length::Fill)
             .align_y(Vertical::Center)
             .wrapping(text::Wrapping::None)
+    }
+
+    /// The view on the theme's background ([`ri3_ui::backdrop`]).
+    fn root(&self, id: IcedId) -> Element<'_, Message> {
+        ri3_ui::backdrop(self.view(id), self.palette_of(id).background)
     }
 
     fn view(&self, id: IcedId) -> Element<'_, Message> {
@@ -1135,19 +1249,43 @@ impl Bar {
         if let (Some(c), Some(p)) = (&self.commands, &self.panel) {
             return self.commands_view(c, p.width);
         }
+        if let (Some(t), Some(p)) = (&self.themes, &self.panel) {
+            return self.themes_view(t, p.width);
+        }
         let m = self.metrics();
         let content = match self.panels.open.as_ref().map(|o| o.kind) {
             Some(Kind::Sound) => self
                 .sound_panel
-                .view(&self.sound, &self.theme, &m, self.sound_config.step)
+                .view(&self.sound, &self.panel_theme, &m, self.sound_config.step)
                 .map(Message::SoundPanel),
             Some(Kind::Wifi) => self
                 .wifi_panel
-                .view(&self.wifi, &self.theme, &m)
+                .view(&self.wifi, &self.panel_theme, &m)
                 .map(Message::WifiPanel),
-            Some(Kind::Commands) | None => iced::widget::Space::new().into(),
+            Some(Kind::Commands | Kind::Themes) | None => iced::widget::Space::new().into(),
         };
-        panels::frame(&self.theme, content)
+        panels::frame(&self.panel_theme, content)
+    }
+
+    fn themes_view(&self, t: &Themes, width: u32) -> Element<'_, Message> {
+        use ri3_ui::list_view::{Row, View};
+        let rows = t
+            .rows()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (content, selected))| Row {
+                content,
+                selected,
+                on_click: Some(Message::CommandClick(i)),
+            })
+            .collect();
+        let view = View {
+            prefix: Some("Theme".into()),
+            query: t.query().to_owned(),
+            error: None,
+            rows,
+        };
+        self.look(width).view(view, Message::CommandScroll)
     }
 
     fn commands_view(&self, c: &Commands, width: u32) -> Element<'_, Message> {

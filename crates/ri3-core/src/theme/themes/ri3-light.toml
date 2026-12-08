@@ -1,0 +1,11 @@
+# ri3-light: ri3's own light theme.
+
+[theme.palette]
+background = "#f5f6f8"
+surface    = "#e6e8ec"
+text       = "#24292f"
+text-muted = "#57606a"
+accent     = "#0969da"
+urgent     = "#cf222e"
+warning    = "#9a6700"
+success    = "#1a7f37"
