@@ -618,8 +618,8 @@ impl Ri3 {
         self.tree.options.floating = config.tree.floating;
         self.tree
             .options
-            .workspace_outputs
-            .clone_from(&config.tree.workspace_outputs);
+            .workspaces
+            .clone_from(&config.tree.workspaces);
         if !config.modes.contains_key(&self.mode) {
             self.mode = DEFAULT_MODE.to_owned();
         }

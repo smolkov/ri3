@@ -7,7 +7,8 @@
 //! of RFC 0004, the `[lock]` and `[idle]` of RFC 0006, and the
 //! `[output]`, `[input]` and `[workspace] output` of RFC 0007, the
 //! `[theme]` of RFC 0010, the `[notices]` of RFC 0013, and the
-//! `[windows]`, `[floating]` and `[[window]]` rules of RFC 0015.
+//! `[windows]`, `[floating]` and `[[window]]` rules of RFC 0015, and
+//! the `[workspace.<n>]` tables and `[bar.workspaces]` of RFC 0016.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -28,13 +29,15 @@ pub mod input;
 pub mod lock;
 pub mod outputs;
 pub mod windows;
+pub mod workspaces;
 
 pub use backup::Backup;
-pub use bar::{Bar, Block, Font, Position};
+pub use bar::{Bar, Block, Font, Position, Workspaces as BarWorkspaces};
 pub use defaults::{MachineDefaults, defaults_toml, write_default_config};
 pub use input::{DeviceKind, InputRule, InputSettings};
 pub use lock::{Idle, LOCK_PROGRAM, Lock};
 pub use outputs::{ModeSpec, OutputRule, OutputSettings, Transform};
+pub use workspaces::{WorkspaceLabel, format_label};
 
 /// `[sound]`: settings for the sound commands and the volume block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -255,7 +258,7 @@ struct RawConfig {
     keyboard: RawKeyboard,
     startup: Vec<Spanned<RawStartup>>,
     focus: RawFocus,
-    workspace: RawWorkspace,
+    workspace: workspaces::RawWorkspace,
     output: BTreeMap<String, Spanned<outputs::RawOutput>>,
     input: BTreeMap<String, Spanned<input::RawInput>>,
     windows: windows::RawWindows,
@@ -342,13 +345,6 @@ struct RawNotices {
 #[serde(default, deny_unknown_fields)]
 struct RawFocus {
     wrap: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
-struct RawWorkspace {
-    auto_back_and_forth: Option<bool>,
-    output: Option<Spanned<BTreeMap<String, String>>>,
 }
 
 // ---- loading --------------------------------------------------------------
@@ -572,19 +568,20 @@ impl Config {
 
         // Everything else.
         let defaults = TreeOptions::default();
+        let ws = raw.workspace.build(at)?;
         let mut tree = TreeOptions {
             focus_wrap: raw.focus.wrap.unwrap_or(defaults.focus_wrap),
-            auto_back_and_forth: raw
-                .workspace
+            auto_back_and_forth: ws
                 .auto_back_and_forth
                 .unwrap_or(defaults.auto_back_and_forth),
-            workspace_outputs: outputs::build_workspace_outputs(raw.workspace.output, at)?,
+            workspaces: ws.settings,
             ..defaults
         };
         windows::build_options(raw.windows, raw.floating, &mut tree, &at)?;
         let rules = windows::build_rules(raw.window, &at)?;
         let theme = raw.theme.build(text, &mut warnings)?;
-        let bar = raw.bar.build(text, &theme.font, &mut warnings)?;
+        let mut bar = raw.bar.build(text, &theme.font, &mut warnings)?;
+        bar.workspaces.each = ws.labels;
         let sound = match raw.sound.step {
             None => Sound::default(),
             Some(step) => match u8::try_from(*step.get_ref()) {

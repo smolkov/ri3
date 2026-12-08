@@ -32,11 +32,11 @@ other tools.
 |------|-----------|
 | [`architecture.md`](architecture.md) | Crates, compositor, parts, UI toolkit, commands and IPC. |
 | [`window-management.md`](window-management.md) | The container tree, layouts, floating, focus and move keys, borders, window rules. |
-| [`workspaces.md`](workspaces.md) | The 10 workspaces, their commands and keys. |
+| [`workspaces.md`](workspaces.md) | The 10 workspaces, their commands and keys, their tables: name, icon, output, layout. |
 | [`keybindings.md`](keybindings.md) | How key bindings and modes work. |
 | [`configuration.md`](configuration.md) | The config file: keys, displays, startup programs. |
 | [`theme.md`](theme.md) | Colours for windows, the bar and all UIs; theme files and commands. |
-| [`status-bar.md`](status-bar.md) | The bar and its blocks. |
+| [`status-bar.md`](status-bar.md) | The bar, workspace labels and its blocks. |
 | [`panels.md`](panels.md) | Application runner, command panel, theme panel. |
 | [`lock-screen.md`](lock-screen.md) | The lock screen. |
 | [`settings.md`](settings.md) | The settings window and its pages. |

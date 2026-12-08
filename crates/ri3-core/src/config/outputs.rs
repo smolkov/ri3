@@ -1,4 +1,4 @@
-//! `[output."<match>"]` and `[workspace] output` (RFC 0007,
+//! `[output."<match>"]` (RFC 0007,
 //! `spec/configuration.md#displays`).
 
 use std::collections::BTreeMap;
@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use toml::Spanned;
 
 use super::ConfigError;
-use crate::tree::WORKSPACES;
 
 /// `mode`: which of the modes an output offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,40 +285,6 @@ pub(super) fn build_outputs(
         });
     }
     Ok(rules)
-}
-
-/// `[workspace] output = { 1 = "DP-1" }`: workspace number to an output
-/// name or match string.
-pub(super) fn build_workspace_outputs(
-    raw: Option<Spanned<BTreeMap<String, String>>>,
-    at: impl Fn(Range<usize>, String) -> ConfigError,
-) -> Result<BTreeMap<u8, String>, ConfigError> {
-    let Some(raw) = raw else {
-        return Ok(BTreeMap::new());
-    };
-    let span = raw.span();
-    let mut out = BTreeMap::new();
-    for (num, output) in raw.into_inner() {
-        let n = num
-            .trim()
-            .parse::<u8>()
-            .ok()
-            .filter(|n| (1..=WORKSPACES).contains(n))
-            .ok_or_else(|| {
-                at(
-                    span.clone(),
-                    format!("workspace output: `{num}` is not a workspace from 1 to {WORKSPACES}"),
-                )
-            })?;
-        if output.trim().is_empty() {
-            return Err(at(
-                span.clone(),
-                format!("workspace output: workspace {n} needs an output name"),
-            ));
-        }
-        out.insert(n, output.trim().to_owned());
-    }
-    Ok(out)
 }
 
 #[cfg(test)]

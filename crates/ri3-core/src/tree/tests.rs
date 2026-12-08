@@ -674,8 +674,15 @@ fn window_opens_on_another_workspace_without_taking_focus() {
 #[test]
 fn tied_workspaces_open_on_their_output() {
     let mut t = Tree::new(TreeOptions {
-        workspace_outputs: [(2, "HDMI-A-1".to_owned()), (3, "Dell U2720Q 42".to_owned())]
+        workspaces: [(2, "HDMI-A-1"), (3, "Dell U2720Q 42")]
             .into_iter()
+            .map(|(n, o)| {
+                let w = WorkspaceSettings {
+                    outputs: vec![o.to_owned()],
+                    ..WorkspaceSettings::default()
+                };
+                (n, w)
+            })
             .collect(),
         ..TreeOptions::default()
     });
@@ -854,4 +861,46 @@ fn a_dialog_is_centred_on_its_parent_and_clamped() {
     t.add_window_placed(WindowId(4), info("d"), &p);
     let r = rect_of(&t, 4);
     assert_eq!((r.width, r.height), (100, 2000));
+}
+
+#[test]
+fn workspace_settings_give_layout_and_output_fallbacks() {
+    let mut t = Tree::new(TreeOptions {
+        workspaces: [
+            (
+                2,
+                WorkspaceSettings {
+                    layout: Some(Layout::Tabbed),
+                    ..WorkspaceSettings::default()
+                },
+            ),
+            (
+                9,
+                WorkspaceSettings {
+                    outputs: vec!["HDMI-A-1".into(), "eDP-1".into()],
+                    ..WorkspaceSettings::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect(),
+        ..TreeOptions::default()
+    });
+    let dp = t.add_output("DP-1", HD);
+    t.switch_workspace(WorkspaceTarget::Number(2));
+    open(&mut t, 1);
+    open(&mut t, 2);
+    assert_eq!(ws_shape(&t), "T[1 2]");
+    // Neither output of workspace 9 is connected: the focused one.
+    t.switch_workspace(WorkspaceTarget::Number(9));
+    assert_eq!(t.output_of(t.focused_workspace()), dp);
+    t.switch_workspace(WorkspaceTarget::Number(2));
+    // The second is connected: it falls back to that one.
+    let edp = t.add_output("eDP-1", Rect::new(1920, 0, 1920, 1080));
+    t.switch_workspace(WorkspaceTarget::Number(2));
+    assert_eq!(t.tied_output(9), Some(edp));
+    // The first wins once it is there.
+    let hdmi = t.add_output("HDMI-A-1", Rect::new(3840, 0, 1920, 1080));
+    assert_eq!(t.tied_output(9), Some(hdmi));
+    check(&t);
 }

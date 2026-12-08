@@ -1,6 +1,9 @@
 //! What the bars show, made from IPC replies. No I/O, so it is tested
 //! with plain JSON.
 
+use std::collections::BTreeMap;
+
+use ri3_core::config::BarWorkspaces;
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,6 +11,16 @@ pub struct Workspace {
     pub num: u8,
     pub output: String,
     pub focused: bool,
+}
+
+/// A workspace's button on one bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub num: u8,
+    pub label: String,
+    pub focused: bool,
+    /// `false` for a persistent workspace that does not exist.
+    pub exists: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +31,8 @@ pub struct Model {
     pub mode: String,
     /// The focused window's title; empty when no window has focus.
     pub title: String,
+    /// Output names and their match strings, `"<make> <model> <serial>"`.
+    pub output_matches: BTreeMap<String, String>,
 }
 
 impl Default for Model {
@@ -26,6 +41,7 @@ impl Default for Model {
             workspaces: Vec::new(),
             mode: "default".into(),
             title: String::new(),
+            output_matches: BTreeMap::new(),
         }
     }
 }
@@ -35,6 +51,7 @@ impl Default for Model {
 pub struct Refresh {
     pub workspaces: bool,
     pub title: bool,
+    pub outputs: bool,
 }
 
 impl Model {
@@ -56,6 +73,20 @@ impl Model {
         self.workspaces = list;
     }
 
+    /// Reads the outputs' match strings from a `get_outputs` reply.
+    pub fn set_outputs(&mut self, reply: &Value) {
+        self.output_matches = reply
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| {
+                let name = o["name"].as_str()?.to_owned();
+                let matches = o["match"].as_str().unwrap_or_default().to_owned();
+                Some((name, matches))
+            })
+            .collect();
+    }
+
     /// Reads the focused window's title from a `get_tree` reply.
     pub fn set_title_from_tree(&mut self, tree: &Value) {
         self.title = focused_title(tree).unwrap_or_default();
@@ -72,22 +103,70 @@ impl Model {
             Some("workspace") => Refresh {
                 workspaces: true,
                 title: event["change"] == "focus",
+                outputs: false,
             },
             Some("window") => Refresh {
                 workspaces: matches!(event["change"].as_str(), Some("new" | "close")),
                 title: true,
+                outputs: false,
             },
             Some("output") => Refresh {
                 workspaces: true,
                 title: false,
+                outputs: true,
             },
             _ => Refresh::default(),
         }
     }
 
-    /// The workspaces to show on the bar of `output`.
+    /// The workspaces on `output`.
     pub fn workspaces_on<'a>(&'a self, output: &'a str) -> impl Iterator<Item = &'a Workspace> {
         self.workspaces.iter().filter(move |w| w.output == output)
+    }
+
+    /// The buttons of the bar on `output`, in number order: its
+    /// workspaces, and the persistent ones that do not exist and belong
+    /// there, by their `output` or else on the focused output.
+    pub fn shown_on(&self, output: &str, config: &BarWorkspaces) -> Vec<Shown> {
+        let focused_output = self
+            .workspaces
+            .iter()
+            .find(|w| w.focused)
+            .map(|w| w.output.as_str());
+        let mut list: Vec<Shown> = self
+            .workspaces_on(output)
+            .map(|w| Shown {
+                num: w.num,
+                label: config.label_of(w.num),
+                focused: w.focused,
+                exists: true,
+            })
+            .collect();
+        for (&num, ws) in &config.each {
+            if !ws.persistent || self.workspaces.iter().any(|w| w.num == num) {
+                continue;
+            }
+            let home = ws
+                .output
+                .iter()
+                .find_map(|want| {
+                    self.output_matches
+                        .iter()
+                        .find(|(name, matches)| *name == want || *matches == want)
+                        .map(|(name, _)| name.as_str())
+                })
+                .or(focused_output);
+            if home == Some(output) {
+                list.push(Shown {
+                    num,
+                    label: config.label_of(num),
+                    focused: false,
+                    exists: false,
+                });
+            }
+        }
+        list.sort_by_key(|s| s.num);
+        list
     }
 
     /// The mode to show, if any: nothing in the default mode.
@@ -177,38 +256,80 @@ mod tests {
         assert_eq!(m.shown_mode(), None);
 
         let r = m.on_event(&json!({"event": "workspace", "change": "focus", "num": 2}));
-        assert_eq!(
-            r,
-            Refresh {
-                workspaces: true,
-                title: true
-            }
-        );
+        let refresh = |workspaces, title, outputs| Refresh {
+            workspaces,
+            title,
+            outputs,
+        };
+        assert_eq!(r, refresh(true, true, false));
         let r = m.on_event(&json!({"event": "workspace", "change": "init", "num": 4}));
-        assert_eq!(
-            r,
-            Refresh {
-                workspaces: true,
-                title: false
-            }
-        );
+        assert_eq!(r, refresh(true, false, false));
         let r = m.on_event(&json!({"event": "window", "change": "title"}));
-        assert_eq!(
-            r,
-            Refresh {
-                workspaces: false,
-                title: true
-            }
-        );
+        assert_eq!(r, refresh(false, true, false));
         let r = m.on_event(&json!({"event": "window", "change": "close"}));
-        assert_eq!(
-            r,
-            Refresh {
-                workspaces: true,
-                title: true
-            }
-        );
+        assert_eq!(r, refresh(true, true, false));
+        let r = m.on_event(&json!({"event": "output", "change": "added"}));
+        assert_eq!(r, refresh(true, false, true));
         assert_eq!(m.on_event(&json!({"event": "bar"})), Refresh::default());
+    }
+
+    #[test]
+    fn labels_and_persistent_workspaces() {
+        use ri3_core::config::WorkspaceLabel;
+        let one = |name: &str, persistent, output: &[&str]| WorkspaceLabel {
+            name: name.into(),
+            persistent,
+            output: output.iter().map(|&o| o.to_owned()).collect(),
+            ..WorkspaceLabel::default()
+        };
+        let config = BarWorkspaces {
+            each: [
+                (1, one("term", true, &[])),
+                (3, one("mail", false, &[])),
+                (5, one("web", true, &[])),
+                (9, one("chat", true, &["Dell U2720Q 42", "eDP-1"])),
+            ]
+            .into_iter()
+            .collect(),
+            ..BarWorkspaces::default()
+        };
+        let mut m = Model::default();
+        m.set_workspaces(&json!([
+            {"num": 1, "output": "DP-1", "focused": false},
+            {"num": 4, "output": "DP-1", "focused": true},
+            {"num": 2, "output": "eDP-1", "focused": false},
+        ]));
+        m.set_outputs(&json!([
+            {"name": "DP-1", "match": "Acme X 1"},
+            {"name": "eDP-1", "match": "BOE 0x1 "},
+        ]));
+        let on = |m: &Model, o| -> Vec<(u8, String, bool)> {
+            m.shown_on(o, &config)
+                .into_iter()
+                .map(|s| (s.num, s.label, s.exists))
+                .collect()
+        };
+        // 5 goes to the focused output, 9 to its fallback eDP-1; 3 is not
+        // persistent.
+        assert_eq!(
+            on(&m, "DP-1"),
+            [
+                (1, "1: term".into(), true),
+                (4, "4".into(), true),
+                (5, "5: web".into(), false)
+            ]
+        );
+        assert_eq!(
+            on(&m, "eDP-1"),
+            [(2, "2".into(), true), (9, "9: chat".into(), false)]
+        );
+        // Its first output by match string wins once connected.
+        m.set_outputs(&json!([
+            {"name": "DP-1", "match": "Acme X 1"},
+            {"name": "eDP-1", "match": "BOE 0x1 "},
+            {"name": "DP-2", "match": "Dell U2720Q 42"},
+        ]));
+        assert_eq!(on(&m, "DP-2"), [(9, "9: chat".into(), false)]);
     }
 
     #[test]

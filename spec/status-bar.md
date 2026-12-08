@@ -17,20 +17,28 @@ Built so far ([RFC 0002](../rfcs/0002-status-bar.md),
 [RFC 0003](../rfcs/0003-quick-panels.md)): workspaces, mode, title, the
 `clock`, `battery`, `command`, `network` and `volume` blocks, the
 Wi-Fi and sound quick panels, and ([RFC 0013](../rfcs/0013-notices-and-dialogs.md))
-the [notices](#notices) and the [session dialog](#session-dialog). The Bluetooth block, workspace names,
-urgent workspaces and the tray come later.
+the [notices](#notices) and the [session dialog](#session-dialog), and
+([RFC 0016](../rfcs/0016-workspace-settings.md)) workspace labels with
+names and icons, and persistent workspaces. The Bluetooth block, urgent
+workspaces and the tray come later.
 
 ## Layout
 
 - Left to right: workspaces, mode, title, blocks. The title fills the
   space left and is cut with "…" when it does not fit. Blocks are
   right-aligned, in the order of `[[bar.blocks]]`.
-- Each bar shows the workspaces of its own output, in number order.
-- Clicking a workspace switches to it. Scrolling over the workspaces
-  goes to the previous (up) or next (down) one.
+- Each bar shows the workspaces of its own output, in number order,
+  each by its [label](#workspace-labels).
+- Persistent workspaces (`[workspace.<n>] persistent`) that do not exist
+  are shown too, on the bar of their `output` (the first one connected),
+  else on the focused output's bar, ordered by number with the others.
+- Clicking a workspace switches to it, and creates a persistent one, as
+  `workspace N` does. Scrolling over the workspaces goes to the
+  previous (up) or next (down) one.
 - The mode is shown only when it is not `default`.
 - Colours ([theme](theme.md)): bar `background`; workspaces `surface`
-  with `text`, the focused one `accent` with `background` text; the mode
+  with `text`, the focused one `accent` with `background` text, a
+  persistent one that does not exist `surface` with `text-muted`; the mode
   `warning` with `background` text; blocks `text`, a block's warning
   state `warning`, critical state `urgent`, an off state (`Wi-Fi off`,
   `muted`) `text-muted`; the block whose panel is open `accent`.
@@ -80,6 +88,35 @@ format = "%a %d %b %H:%M"
 - Unknown keys, unknown block types and keys a block type does not have
   are errors with their line.
 - `reload` applies a changed `[bar]` at once.
+
+## Workspace labels
+
+```toml
+[bar]
+font = "JetBrainsMono Nerd Font 10"   # a font with the icons
+
+[bar.workspaces]
+label     = "{num} {icon} {name}"     # default "{num}: {name}"
+min-width = 28                        # pixels, 0 to 200, default 0
+```
+
+- **Format:** text with `{num}`, `{name}` and `{icon}`, from the
+  workspace's [table](workspaces.md#config); `{{` and `}}` are braces.
+  Any other `{…}`, or a format with none of the three, rejects the
+  config. `[workspace.<n>] label` overrides the format for one
+  workspace.
+- An empty placeholder is left out with the spaces and the `:` that
+  join it to the rest, so `"{num}: {name}"` gives `4` for a workspace
+  without a name. The label is never empty: without anything else it is
+  `{num}`.
+- **`min-width`:** each workspace's button is at least this wide, the
+  label centred, so the buttons do not jump. Long labels are not cut.
+- **Font:** the bar's. A glyph the font lacks shows as its fallback
+  box; `ri3` ships no icon fonts.
+- `get_bar_config` gives the bar the formats and, per workspace with a
+  table, `name`, `icon`, `label`, `persistent` and `output`, under
+  `workspaces: {label, min-width, each: {"9": {…}}}`. A `reload` that
+  changes them sends the `bar` event, so bars redraw.
 
 ## Blocks
 

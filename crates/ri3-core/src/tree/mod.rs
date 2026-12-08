@@ -92,6 +92,23 @@ impl Layout {
             Self::Stacked => 'S',
         }
     }
+
+    /// The layout's name in commands and the config.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::SplitH => "splith",
+            Self::SplitV => "splitv",
+            Self::Tabbed => "tabbed",
+            Self::Stacked => "stacked",
+        }
+    }
+
+    /// The layout named `s`, as [`Layout::name`] writes it.
+    pub fn from_name(s: &str) -> Option<Self> {
+        [Self::SplitH, Self::SplitV, Self::Tabbed, Self::Stacked]
+            .into_iter()
+            .find(|l| l.name() == s)
+    }
 }
 
 /// What the compositor knows about a window's identity.
@@ -185,9 +202,22 @@ pub struct TreeOptions {
     pub floating_step: i32,
     /// `[floating]` sizes and dialogs.
     pub floating: FloatingOptions,
-    /// `[workspace] output`: workspace number to an output name or match
-    /// string; the workspace opens there when that output is connected.
-    pub workspace_outputs: std::collections::BTreeMap<u8, String>,
+    /// `[workspace.<n>]` and `[workspace] output`, by workspace number.
+    pub workspaces: std::collections::BTreeMap<u8, WorkspaceSettings>,
+}
+
+/// What `[workspace.<n>]` says about one workspace (RFC 0016,
+/// `spec/workspaces.md`). Empty strings and lists are unset.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceSettings {
+    /// Shown in the bar's label; nothing looks a workspace up by it.
+    pub name: String,
+    pub icon: String,
+    /// Output names or match strings; the workspace opens on the first
+    /// one connected.
+    pub outputs: Vec<String>,
+    /// The layout it is created with; `None` follows the output's shape.
+    pub layout: Option<Layout>,
 }
 
 impl Default for TreeOptions {
@@ -202,7 +232,7 @@ impl Default for TreeOptions {
             hide_edge_borders: HideEdgeBorders::None,
             floating_step: 20,
             floating: FloatingOptions::default(),
-            workspace_outputs: std::collections::BTreeMap::new(),
+            workspaces: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -646,11 +676,16 @@ impl Tree {
 
     fn create_workspace(&mut self, num: u8, output: NodeId) -> NodeId {
         let rect = self.output_rect(output);
-        let layout = if rect.width >= rect.height {
-            Layout::SplitH
-        } else {
-            Layout::SplitV
-        };
+        let layout = self
+            .options
+            .workspaces
+            .get(&num)
+            .and_then(|w| w.layout)
+            .unwrap_or(if rect.width >= rect.height {
+                Layout::SplitH
+            } else {
+                Layout::SplitV
+            });
         let ws = self.alloc(
             NodeKind::Workspace {
                 num,
@@ -699,13 +734,26 @@ impl Tree {
             .insert(name.to_owned(), matches.to_owned());
     }
 
-    /// The connected output workspace `num` is tied to, if any.
+    /// The connected output workspace `num` is tied to, if any: the
+    /// first of its outputs that is connected.
     pub fn tied_output(&self, num: u8) -> Option<NodeId> {
-        let want = self.options.workspace_outputs.get(&num)?;
-        self.outputs().into_iter().find(|&o| {
-            let name = self.output_name(o);
-            name == want || self.output_matches.get(name) == Some(want)
+        let wants = &self.options.workspaces.get(&num)?.outputs;
+        let outputs = self.outputs();
+        wants.iter().find_map(|want| {
+            outputs.iter().copied().find(|&o| {
+                let name = self.output_name(o);
+                name == want || self.output_matches.get(name) == Some(want)
+            })
         })
+    }
+
+    /// The name and icon of workspace `num` from `[workspace.<n>]`;
+    /// empty when not set.
+    pub fn workspace_label(&self, num: u8) -> (&str, &str) {
+        self.options
+            .workspaces
+            .get(&num)
+            .map_or(("", ""), |w| (w.name.as_str(), w.icon.as_str()))
     }
 
     /// Where a new workspace `num` opens: its tied output, else `default`.

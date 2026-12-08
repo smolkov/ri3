@@ -471,6 +471,7 @@ impl Bar {
         bar.refresh(Refresh {
             workspaces: true,
             title: true,
+            outputs: true,
         });
         let names: Vec<String> = bar.outputs.keys().cloned().collect();
         let tasks: Vec<_> = names.iter().map(|o| bar.open(o)).collect();
@@ -1468,6 +1469,12 @@ impl Bar {
                 Err(e) => warn!("{e}"),
             }
         }
+        if refresh.outputs {
+            match self.client.request(&Request::GetOutputs) {
+                Ok(reply) => self.model.set_outputs(&reply),
+                Err(e) => warn!("{e}"),
+            }
+        }
         if refresh.title {
             match self.client.request(&Request::GetTree) {
                 Ok(reply) => self.model.set_title_from_tree(&reply),
@@ -1548,15 +1555,24 @@ impl Bar {
         let t = &self.theme;
 
         // Workspaces: `surface` with `text`; the focused one `accent`
-        // with `background` text (`spec/theme.md`).
-        let workspaces = Row::with_children(self.model.workspaces_on(output).map(|w| {
+        // with `background` text; a persistent one that does not exist
+        // `surface` with `text-muted` (`spec/theme.md`).
+        let min_width = self.config.workspaces.min_width as f32;
+        let shown = self.model.shown_on(output, &self.config.workspaces);
+        let workspaces = Row::with_children(shown.into_iter().map(|w| {
             let (bg, fg) = if w.focused {
                 (t.accent, t.background)
-            } else {
+            } else if w.exists {
                 (t.surface, t.text)
+            } else {
+                (t.surface, t.text_muted)
             };
-            button(self.label(w.num.to_string()))
-                .padding([0, 8])
+            // At least `min-width` wide with the label centred; long
+            // labels are not cut.
+            let width = ri3_ui::text::width(&w.label, self.font, self.size());
+            let pad = ((min_width - width) / 2.0).max(8.0);
+            button(self.label(w.label))
+                .padding([0.0, pad])
                 .height(Length::Fill)
                 .on_press(Message::Workspace(w.num))
                 .style(move |_, _| solid(bg, fg))

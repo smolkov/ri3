@@ -218,7 +218,7 @@ fn outputs_inputs_and_workspace_outputs() {
     );
     assert_eq!(dp.line, Some(1));
     assert_eq!(
-        c.tree.workspace_outputs.get(&9).map(String::as_str),
+        c.tree.workspaces.get(&9).map(|w| w.outputs[0].as_str()),
         Some("Dell Inc. U2720Q ABC")
     );
     assert_eq!(c.inputs[0].pattern, "type:touchpad");
@@ -580,8 +580,8 @@ fn host_file_values_win_key_by_key() {
     let edp = c.outputs.iter().find(|o| o.pattern == "eDP-1").unwrap();
     assert_eq!(edp.settings.scale, Some(2.0));
     assert_eq!(edp.settings.position, Some((0, 0)));
-    assert_eq!(c.tree.workspace_outputs.get(&1).unwrap(), "HDMI-A-1");
-    assert_eq!(c.tree.workspace_outputs.get(&2).unwrap(), "eDP-1");
+    assert_eq!(c.tree.workspaces[&1].outputs, ["HDMI-A-1"]);
+    assert_eq!(c.tree.workspaces[&2].outputs, ["eDP-1"]);
     assert_eq!(c.inputs.len(), 2);
 }
 
@@ -835,4 +835,80 @@ fn windows_floating_and_rule_errors_have_lines() {
         err("[[window]]\napp-id = \"x\"\nsticky = true\n")
             .starts_with("line 3: unknown field `sticky`")
     );
+}
+
+#[test]
+fn workspace_tables_load() {
+    let c = Config::parse(
+        "[workspace]\nauto-back-and-forth = true\n\
+         [workspace.1]\nname = \"term\"\nicon = \"\u{f120}\"\npersistent = true\n\
+         [workspace.2]\nname = \"web\"\nlayout = \"tabbed\"\n\
+         [workspace.9]\noutput = [\"HDMI-A-1\", \"eDP-1\"]\nlabel = \"{icon}\"\n\
+         [bar.workspaces]\nlabel = \"{num} {icon} {name}\"\nmin-width = 28\n",
+    )
+    .unwrap();
+    assert!(c.tree.auto_back_and_forth);
+    let ws = &c.tree.workspaces;
+    assert_eq!(
+        (ws[&1].name.as_str(), ws[&1].icon.as_str()),
+        ("term", "\u{f120}")
+    );
+    assert_eq!(ws[&2].layout, Some(crate::tree::Layout::Tabbed));
+    assert_eq!(ws[&9].outputs, ["HDMI-A-1", "eDP-1"]);
+    let bar = &c.bar.workspaces;
+    assert_eq!(bar.min_width, 28);
+    assert!(bar.each[&1].persistent && !bar.each[&2].persistent);
+    assert_eq!(bar.label_of(1), "1 \u{f120} term");
+    assert_eq!(bar.label_of(2), "2 web");
+    assert_eq!(bar.label_of(4), "4");
+    assert_eq!(bar.label_of(9), "9");
+    // The bar reads it back from JSON with number keys.
+    let json = serde_json::to_value(&c.bar).unwrap();
+    assert_eq!(json["workspaces"]["each"]["9"]["output"][1], "eDP-1");
+    let back: Bar = serde_json::from_value(json).unwrap();
+    assert_eq!(back, c.bar);
+    // Defaults.
+    let d = Config::parse("").unwrap();
+    assert!(d.tree.workspaces.is_empty());
+    assert_eq!(d.bar.workspaces.label, "{num}: {name}");
+}
+
+#[test]
+fn workspace_table_errors_have_their_line() {
+    assert_eq!(
+        err("[workspace]\nnames = { 1 = \"web\" }\n"),
+        "line 2: `[workspace] names` is not a key; give each workspace a table, as in \
+         `[workspace.2]` with `name = \"web\"` and `icon = \"…\"`"
+    );
+    assert!(err("[workspace.11]\nname = \"x\"\n").starts_with("line 1: `[workspace.11]`"));
+    assert!(err("[workspace]\nfoo = 1\n").contains("unknown key `foo`"));
+    assert!(err("\n[workspace.2]\nlayout = \"grid\"\n").starts_with("line 3:"));
+    assert!(err("[workspace.2]\nname = \"a\"\ncolour = 1\n").contains("colour"));
+    assert!(
+        err("[workspace.2]\n\nname = \"012345678901234567890123456789012\"\n")
+            .starts_with("line 3:")
+    );
+    assert!(err("[workspace.2]\nicon = \"abcde\"\n").contains("at most 4"));
+    assert!(err("[workspace.2]\nlabel = \"{title}\"\n").contains("{title}"));
+    assert!(err("[workspace.2]\noutput = []\n").contains("needs an output"));
+    assert!(
+        err("[workspace]\noutput = { 2 = \"DP-1\" }\n[workspace.2]\noutput = \"eDP-1\"\n")
+            .contains("both")
+    );
+    assert!(err("[bar.workspaces]\nlabel = \"web\"\n").contains("none of"));
+    assert!(err("[bar.workspaces]\nmin-width = 500\n").starts_with("line 2:"));
+}
+
+#[test]
+fn host_file_workspace_tables_merge_key_by_key() {
+    let c = with_host(
+        "[workspace.9]\nname = \"chat\"\noutput = \"eDP-1\"\n",
+        "[workspace.9]\noutput = \"HDMI-A-1\"\n",
+    )
+    .unwrap();
+    assert_eq!(c.tree.workspaces[&9].name, "chat");
+    assert_eq!(c.tree.workspaces[&9].outputs, ["HDMI-A-1"]);
+    let e = with_host("", "[workspace.9]\nlayout = \"grid\"\n").unwrap_err();
+    assert_eq!(e.line, Some(2));
+    assert!(e.file.is_some());
 }

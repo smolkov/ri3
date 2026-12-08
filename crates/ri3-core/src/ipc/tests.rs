@@ -103,8 +103,21 @@ fn tree_shows_windows_with_rects() {
 #[test]
 fn workspaces_and_outputs() {
     let (mut c, mut s) = (Connection::default(), state());
+    s.0.options.workspaces.insert(
+        2,
+        crate::tree::WorkspaceSettings {
+            name: "web".into(),
+            icon: "W".into(),
+            ..Default::default()
+        },
+    );
     s.0.switch_workspace(crate::tree::WorkspaceTarget::Number(2));
     let ws = ask(&mut c, &mut s, r#"{"type":"get_workspaces"}"#);
+    assert_eq!(
+        (ws[1]["name"].clone(), ws[1]["icon"].clone()),
+        (json!("web"), json!("W"))
+    );
+    assert_eq!(ws[0]["name"], "");
     let nums: Vec<_> = ws
         .as_array()
         .unwrap()

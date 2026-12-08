@@ -174,6 +174,8 @@ pub enum Message {
     BorderWidth(u32),
     /// A `[windows]` key and its new value.
     Windows(WindowsKey, &'static str),
+    /// The *Workspaces* part.
+    Workspaces(super::workspaces::Message),
 }
 
 /// The keys of `[windows]` the page sets.
@@ -216,6 +218,7 @@ pub struct Appearance {
     overrides: bool,
     /// Own colours being typed in the overrides.
     own: BTreeMap<String, String>,
+    workspaces: super::workspaces::Workspaces,
     error: Option<String>,
 }
 
@@ -515,6 +518,14 @@ impl Appearance {
                 value,
                 key.default_value(),
             )]),
+            Message::Workspaces(m) => match self.workspaces.update(m) {
+                Ok(edits) if edits.is_empty() => Change::None,
+                Ok(edits) => {
+                    self.error = None;
+                    Change::Edits(edits)
+                }
+                Err(e) => self.fail(e),
+            },
         }
     }
 
@@ -534,6 +545,7 @@ impl Appearance {
             .push(self.manage(resolved))
             .push(self.colours(config, resolved))
             .push(windows_view(config))
+            .push(self.workspaces.view(config).map(Message::Workspaces))
             .push(self.overrides_view(config, resolved));
         col.into()
     }

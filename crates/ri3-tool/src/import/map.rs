@@ -338,6 +338,16 @@ fn one_command(text: &str) -> Result<(String, bool), String> {
             (format!("exec {prog}"), rewritten)
         }
         ["workspace", "number", n, ..] => (format!("workspace {}", leading_number(n)?), true),
+        ["workspace", rest @ ..] if named_workspace(rest).is_some() => {
+            let (n, _) = named_workspace(rest).ok_or("not a named workspace")?;
+            (format!("workspace {n}"), true)
+        }
+        ["move", "container" | "window", "to", "workspace", rest @ ..]
+            if named_workspace(rest).is_some() =>
+        {
+            let (n, _) = named_workspace(rest).ok_or("not a named workspace")?;
+            (format!("move container to workspace {n}"), true)
+        }
         [
             "move",
             "container" | "window",
@@ -362,9 +372,10 @@ fn one_command(text: &str) -> Result<(String, bool), String> {
             ),
             true,
         ),
-        ["move", "to", "workspace", rest @ ..] => {
-            (format!("move container to workspace {}", s(rest)), true)
-        }
+        ["move", "to", "workspace", rest @ ..] => match named_workspace(rest) {
+            Some((n, _)) => (format!("move container to workspace {n}"), true),
+            None => (format!("move container to workspace {}", s(rest)), true),
+        },
         ["restart"] => ("reload".into(), true),
         ["focus", "mode_toggle"] => ("focus mode toggle".into(), true),
         ["layout", "toggle", "split"] => ("layout toggle split".into(), false),
@@ -406,6 +417,62 @@ fn leading_number(n: &str) -> Result<String, String> {
     }
 }
 
+/// A named workspace, `2: web` or `2 web`, as its number and name:
+/// the number 1 to 10, then `:` or a space, then the name. A bare
+/// number is not named.
+pub fn named_workspace(words: &[&str]) -> Option<(u8, String)> {
+    let text = words.join(" ");
+    let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
+    let n = digits.parse::<u8>().ok().filter(|n| (1..=10).contains(n))?;
+    let rest = text.get(digits.len()..)?;
+    if !(rest.starts_with(':') || rest.starts_with(' ')) {
+        return None;
+    }
+    let name = rest.trim_start_matches(':').trim();
+    (!name.is_empty()).then(|| (n, name.to_owned()))
+}
+
+/// A workspace name split into an icon, a leading character that is no
+/// letter, digit or ASCII sign (such as a Nerd Font glyph), and the rest.
+pub fn icon_and_name(name: &str) -> (String, String) {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if !c.is_alphanumeric() && !c.is_ascii() => {
+            (c.to_string(), chars.as_str().trim().to_owned())
+        }
+        _ => (String::new(), name.trim().to_owned()),
+    }
+}
+
+/// Named workspaces in the commands of every line: `workspace 2: web`,
+/// `move container to workspace number 2: web`, `workspace 2: web
+/// output …`. The first name of a number wins.
+fn workspace_names(items: &[Item], names: &mut BTreeMap<u8, (String, Loc)>) {
+    for item in items {
+        match item {
+            Item::Block { items, .. } => workspace_names(items, names),
+            Item::Line { loc, text } => {
+                for cmd in split_commands(text) {
+                    let w = words(cmd);
+                    let Some(at) = w.iter().position(|x| x == "workspace") else {
+                        continue;
+                    };
+                    let mut rest: Vec<&str> = w.iter().skip(at + 1).map(String::as_str).collect();
+                    if rest.first() == Some(&"number") {
+                        rest.remove(0);
+                    }
+                    if let Some(end) = rest.iter().position(|x| *x == "output") {
+                        rest.truncate(end);
+                    }
+                    if let Some((n, name)) = named_workspace(&rest) {
+                        names.entry(n).or_insert_with(|| (name, loc.clone()));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The import of one source.
 pub fn map(src: &Source, wm: Wm, main: &std::path::Path) -> Out {
     let mut out = Out::default();
@@ -431,6 +498,20 @@ pub fn map(src: &Source, wm: Wm, main: &std::path::Path) -> Out {
                 );
             }
         }
+    }
+    let mut names = BTreeMap::new();
+    workspace_names(&src.items, &mut names);
+    for (n, (full, loc)) in names {
+        let (icon, name) = icon_and_name(&full);
+        let mut comment = Some(format!("{} (\"{n}: {full}\")", origin(wm, &loc, main)));
+        let t = out.table(false, &format!("workspace.{n}"));
+        if !name.is_empty() {
+            t.set("name", q(&name), comment.take().unwrap_or_default());
+        }
+        if !icon.is_empty() {
+            t.set("icon", q(&icon), comment.take().unwrap_or_default());
+        }
+        out.ok(true);
     }
     let mut seen: BTreeMap<KeyCombo, (String, Loc)> = BTreeMap::new();
     for item in &src.items {
@@ -1204,6 +1285,36 @@ pub fn check(config: &str, host: &str) -> Result<Config, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_workspaces() {
+        let c = |t: &str| command(t).map(|(c, _)| c);
+        assert_eq!(named_workspace(&["2:", "web"]), Some((2, "web".into())));
+        assert_eq!(named_workspace(&["2", "web"]), Some((2, "web".into())));
+        assert_eq!(named_workspace(&["10:mail"]), Some((10, "mail".into())));
+        assert_eq!(named_workspace(&["2"]), None);
+        assert_eq!(named_workspace(&["11:", "x"]), None);
+        assert_eq!(named_workspace(&["web"]), None);
+        assert_eq!(named_workspace(&["2x"]), None);
+        assert_eq!(
+            icon_and_name("\u{f120} term"),
+            ("\u{f120}".into(), "term".into())
+        );
+        assert_eq!(icon_and_name("web"), (String::new(), "web".into()));
+        assert_eq!(
+            icon_and_name("\u{e7c4}"),
+            ("\u{e7c4}".into(), String::new())
+        );
+        assert_eq!(c("workspace 2: web"), Ok("workspace 2".into()));
+        assert_eq!(
+            c("move container to workspace 2: web"),
+            Ok("move container to workspace 2".into())
+        );
+        assert_eq!(
+            c("move to workspace 3 mail"),
+            Ok("move container to workspace 3".into())
+        );
+    }
 
     #[test]
     fn commands_rewritten() {

@@ -35,7 +35,9 @@ by area.
       files, directories and packages (RFC 0014)
 - [x] Window management improvements: border styles, `[floating]`,
       window rules, the settings window floats (RFC 0015)
-- [ ] Workspace settings: name, icon, output, layout, labels in the bar (RFC 0016)
+- [x] Workspace settings: name, icon, output, layout, labels in the bar (RFC 0016)
+- [ ] Workspaces: `exec` per workspace, `floating` per workspace, a
+      `rename workspace` command (open questions of RFC 0016; need an RFC)
 - [ ] Move and resize floating windows with the mouse (`Mod` + drag;
       needs an RFC)
 - [ ] Xwayland, so `class` and `instance` rules match (needs an RFC)
@@ -43,6 +45,10 @@ by area.
       `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
 
 ## Manual tests
+
+- [ ] Workspace labels on a real screen (RFC 0016): Nerd Font icons in
+      the bar with a Nerd Font `[bar] font`, `min-width`, persistent
+      workspaces in `text-muted` on the right output
 
 - [ ] Borders and rules on a real screen (RFC 0015): title bars of
       `normal` windows, `hide-edge-borders`, the settings window

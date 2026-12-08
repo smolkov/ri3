@@ -79,6 +79,16 @@ marked **(proposal)**.
       [`[windows]`](window-management.md#borders), leaving out a value
       that is the default, and apply at once. Window rules are edited
       in the config file only.
+  - **Workspaces** (RFC 0016): the bar's label format as a drop-down
+    (`1: web`, `1 <icon> web`, `1 web`, `web`, `1`; a format the config
+    sets otherwise is named), then one row per workspace `1` to `10`
+    with fields for name and icon (written on *Enter*), a layout
+    drop-down (*default* by the output's shape, `splith`, `splitv`,
+    `tabbed`, `stacked`) and an *Always in the bar* switch
+    (`persistent`). They write
+    [`[workspace.<n>]`](workspaces.md#config) and `[bar.workspaces]
+    label`; an empty field or a default value removes the key. Output
+    stays on the Display page.
 - The settings window opens floating, 900 × 640, centred, by a
   [built-in rule](window-management.md#window-rules).
   - **Background (proposal):** what the desktop shows where no window
@@ -178,7 +188,7 @@ marked **(proposal)**.
   - Writes `[output."<make> <model> <serial>"]` tables, so the settings
     follow the display across ports. See [Displays](configuration.md#displays).
     They go into the [host file](configuration.md#host-file),
-    with `[workspace] output`.
+    with `[workspace] output` and `[workspace.<n>] output`.
 - **Keys page:**
   - **Modifier:** picks what `Mod` means: `Super`, `Alt`, or another
     modifier. All bindings that use `Mod` follow at once.

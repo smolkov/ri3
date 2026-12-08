@@ -338,6 +338,7 @@ without writing it again.
   | `exec <cmd>` | `[[startup]]` with `command`. `--no-startup-id` dropped. |
   | `exec_always <cmd>` | `[[startup]]` with `on-reload = true`. |
   | `workspace <n> output <out>…` | `[workspace] output`, the first output named. |
+  | Named workspaces: `set $ws2 "2: web"` used in `workspace $ws2`, `move container to workspace $ws2` or `workspace $ws2 output …` | `[workspace.2] name = "web"`; a leading icon character (not a letter, digit or ASCII sign, such as a Nerd Font glyph) becomes `icon`. The commands use the number: `workspace 2`. A name without a number 1 to 10 in front, then `:` or a space, does not convert. |
   | `focus_wrapping` | `focus.wrap`. |
   | `font pango:<font>` | `[theme] font`. |
   | `client.focused` and the other `client.*` colours | `[theme.windows]`: border, title and title text of focused, unfocused and urgent. |
@@ -351,7 +352,8 @@ without writing it again.
   - one `ri3` knows is copied as it is;
   - known spellings are rewritten: `workspace number 3` to
     `workspace 3`, `move container to workspace number 3` to
-    `move container to workspace 3`, `exec --no-startup-id x` to
+    `move container to workspace 3`, a named workspace such as
+    `workspace 2: web` to `workspace 2`, `exec --no-startup-id x` to
     `exec x`, `reload`/`restart` to `reload`, `exit` and
     `exec i3-msg exit` / `swaymsg exit` to `exit`;
   - `i3-msg` and `swaymsg` in `exec` become `ri3msg`;

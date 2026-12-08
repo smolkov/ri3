@@ -1,7 +1,7 @@
 # Workspace settings and labels in the bar
 
 - RFC: 0016
-- Status: draft
+- Status: done
 - Spec: [`workspaces.md`](../spec/workspaces.md) (names),
   [`status-bar.md`](../spec/status-bar.md) (Layout, Config),
   [`configuration.md`](../spec/configuration.md) (Displays, host file),
@@ -37,7 +37,7 @@ In:
 - `name` and `icon` in IPC `get_workspaces`.
 - The bar draws labels; persistent empty workspaces in `text-muted`.
 - `ri3-tool import` of i3's named workspaces and `workspace … output`.
-- A *Workspaces* part on the Appearance page **(proposal)**.
+- A *Workspaces* part on the Appearance page.
 
 Out:
 
@@ -137,12 +137,12 @@ to each workspace. `get_bar_config` gives the bar the formats and the
 persistent workspaces (`workspaces: {label, min-width, each: {"9":
 {label, persistent, output}}}`). A `reload` that changes them sends the
 `bar` event, so bars redraw. In i3 `name` is the whole `"2: web"`;
-`ri3` keeps number, name and icon apart **(proposal)**.
+`ri3` keeps number, name and icon apart.
 
-**Settings window (proposal).** The Appearance page gets a part
+**Settings window.** The Appearance page gets a part
 *Workspaces*: one row per number with fields for name and icon, a
 *Persistent* switch and a layout drop-down, and above them the label
-format as a drop-down (`1: web`, `1 web`, `web`, `1`). Output stays on
+format as a drop-down (`1: web`, `1 <icon> web`, `1 web`, `web`, `1`). Output stays on
 the Display page. Empty fields remove the key.
 
 **Import.** `ri3-tool import` reads i3 variables holding a workspace
@@ -171,7 +171,7 @@ numbers out of range are config errors, never indexes.
 ## Implementation plan
 
 1. **Workspace tables**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `config/mod.rs`, `config/outputs.rs`, `tree`
      options and creation, `ipc/mod.rs`; `ri3-wm` reload;
      `spec/workspaces.md`, `spec/configuration.md`
@@ -179,14 +179,14 @@ numbers out of range are config errors, never indexes.
      `get_workspaces` has `name` and `icon`
    - Tests: config, tree, IPC, headless
 2. **Labels in the bar**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `config/bar.rs`; `ri3-status` `model.rs`,
      `app.rs`; `spec/status-bar.md`, `readme.md`
    - Result: `[bar.workspaces]`, per-workspace `label`, persistent
      workspaces, `min-width`
    - Tests: config, model
 3. **Import and settings**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool` `import/`; `ri3-settings` Appearance page;
      `spec/settings.md`, `todo.md`
    - Result: i3 named workspaces import; the Workspaces part
@@ -194,13 +194,16 @@ numbers out of range are config errors, never indexes.
 
 ## Open questions
 
-- Label default: `"{num}: {name}"` as i3 shows it, or `"{num} {icon}
-  {name}"`?
-- More properties now or later: `exec` (a program started when the
-  workspace is first created empty), `floating = true` (every new window
-  there floats), `hide-edge-borders` per workspace?
-- A `rename workspace <n> <name>` command for the session, until
-  `reload`?
-- Should `[workspace] output` be marked as the old form, so that new
-  configs and the settings window write `[workspace.<n>] output` only?
-- Is the settings part wanted in this RFC, or later?
+Decided when it was built:
+
+- Label default: `"{num}: {name}"`, as i3 shows it; the settings
+  window offers `"{num} {icon} {name}"` too.
+- More properties (`exec`, `floating`, `hide-edge-borders` per
+  workspace) and a `rename workspace` command: later, in an RFC of
+  their own (`todo.md`).
+- `[workspace] output` stays a short form, not marked as old;
+  `ri3-tool import` still writes it, and the settings window writes
+  `output` keys to the host file either way.
+- The settings part is in this RFC.
+- A leading icon character, on import, is one that is no letter, digit
+  or ASCII sign, such as a Nerd Font glyph.

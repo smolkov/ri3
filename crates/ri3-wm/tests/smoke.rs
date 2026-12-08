@@ -819,3 +819,32 @@ fn ri3_status_shows_notices_and_the_session_dialog() {
     ri3.wait_for(|| layer_focus(&ri3) == "ri3-dialog");
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
 }
+
+#[test]
+fn workspace_tables() {
+    let ri3 = Ri3::start(
+        "workspace-tables",
+        "[bar]\nenabled = false\n\
+         [workspace.2]\nname = \"web\"\nicon = \"W\"\nlayout = \"tabbed\"\npersistent = true\n\
+         [bar.workspaces]\nlabel = \"{num} {icon} {name}\"\n",
+    );
+    assert_eq!(ri3.json(&["workspace", "2"]), json!({"ok": true}));
+    let ws = ri3.json(&["-t", "get_workspaces"]);
+    assert_eq!(
+        (ws[0]["num"].clone(), ws[0]["name"].clone()),
+        (json!(2), json!("web"))
+    );
+    assert_eq!(ws[0]["icon"], "W");
+    let tree = ri3.json(&["-t", "get_tree"]);
+    let layout = tree["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|o| o["nodes"].as_array().into_iter().flatten())
+        .find(|w| w["num"] == 2)
+        .map(|w| w["layout"].clone());
+    assert_eq!(layout, Some(json!("tabbed")));
+    let bar = ri3.json(&["-t", "get_bar_config"]);
+    assert_eq!(bar["workspaces"]["label"], "{num} {icon} {name}");
+    assert_eq!(bar["workspaces"]["each"]["2"]["persistent"], true);
+}

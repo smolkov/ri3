@@ -9,7 +9,7 @@
 //! ```text
 //! {"type":"command","command":"workspace 3"}  → {"ok":true} or {"ok":false,"error":"…"}
 //! {"type":"get_tree"}                         → the tree, root first
-//! {"type":"get_workspaces"}                   → [{"num":1,"output":"DP-1",…}, …]
+//! {"type":"get_workspaces"}                   → [{"num":1,"name":"","icon":"","output":"DP-1",…}, …]
 //! {"type":"get_outputs"}                      → [{"name":"DP-1",…}, …]
 //! {"type":"get_inputs"}                       → [{"name":"…","type":"touchpad","settings":{…}}, …]
 //! {"type":"get_bar_config"}                   → `[bar]` as JSON (see `config::Bar`)
@@ -616,9 +616,13 @@ pub fn workspaces_json(tree: &Tree) -> Value {
         .into_iter()
         .map(|ws| {
             let output = tree.output_of(ws);
+            let num = tree.workspace_num(ws);
+            let (name, icon) = tree.workspace_label(num);
             json!({
                 "id": ws.get(),
-                "num": tree.workspace_num(ws),
+                "num": num,
+                "name": name,
+                "icon": icon,
                 "output": tree.output_name(output),
                 "rect": tree.output_usable(output),
                 "visible": tree.is_visible(ws),

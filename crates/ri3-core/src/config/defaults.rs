@@ -135,6 +135,17 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     line("# Workspaces that open on a display; best in the host file.");
     line("# output = { 9 = \"HDMI-A-1\" }");
     line("");
+    line("# One table per workspace, 1 to 10: its name and icon in the bar, the");
+    line("# displays it opens on (the first connected), its first layout, and");
+    line("# whether the bar shows it even when it does not exist.");
+    line("# [workspace.2]");
+    line("# name = \"web\"");
+    line("# icon = \"W\"");
+    line("# output = [\"HDMI-A-1\", \"eDP-1\"]");
+    line("# layout = \"tabbed\"");
+    line("# persistent = true");
+    line("# label = \"{icon}\"");
+    line("");
 
     line("[windows]");
     line("# Border of tiled and floating windows: normal (a title bar and a");
@@ -215,6 +226,13 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     line("# The blocks on the right, in order.");
     let blocks: Vec<String> = b.blocks.iter().map(block).collect();
     line(&format!("# blocks = [{}]", blocks.join(", ")));
+    line("");
+    line("[bar.workspaces]");
+    line("# Each workspace's label: {num}, {name} and {icon} of [workspace.<n>];");
+    line("# an empty one is left out with its `:` and spaces.");
+    line(&format!("# label = {}", q(&b.workspaces.label)));
+    line("# Pixels a workspace's button is at least wide.");
+    line(&format!("# min-width = {}", b.workspaces.min_width));
     line("");
 
     line("[sound]");

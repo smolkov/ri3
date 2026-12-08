@@ -8,6 +8,7 @@ pub mod keys;
 pub mod power;
 pub mod sound;
 pub mod wifi;
+pub mod workspaces;
 mod xkb;
 
 use iced::widget::{column, container, row, text};

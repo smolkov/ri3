@@ -125,7 +125,7 @@ fn a_sway_config_with_outputs_inputs_modes_and_includes() {
     // Other settings.
     assert!(!c.tree.focus_wrap);
     assert_eq!(
-        c.tree.workspace_outputs.get(&9).map(String::as_str),
+        c.tree.workspaces.get(&9).map(|w| w.outputs[0].as_str()),
         Some("HDMI-A-1")
     );
     assert_eq!(c.theme.layer.windows.len(), 3);
@@ -200,6 +200,8 @@ fn every_rewritten_command_parses() {
         "workspace number 3",
         "move container to workspace number 3",
         "move to workspace number 4",
+        "workspace 2: web",
+        "move container to workspace 2: web",
         "exec --no-startup-id x",
         "restart",
         "exec i3-msg exit",
@@ -213,4 +215,33 @@ fn every_rewritten_command_parses() {
         assert!(rewritten, "{t}");
         ri3_core::command::parse(&c).unwrap();
     }
+}
+
+#[test]
+fn named_workspaces_become_tables() {
+    let h = Home::new("import-named", "laptop");
+    h.write(
+        ".config/i3/config",
+        "set $mod Mod4\nset $ws1 \"1: term\"\nset $ws2 \"2: \u{e7c4} web\"\n\
+         set $ws9 \"9: chat\"\n\
+         bindsym $mod+1 workspace $ws1\nbindsym $mod+Shift+1 move container to workspace $ws1\n\
+         bindsym $mod+2 workspace number $ws2\nworkspace $ws9 output HDMI-A-1\n",
+    );
+    let path = h.path(".config/i3/config");
+    let i = ri3_tool::import::convert(&h.env(), Source::I3, &path).unwrap();
+    let c = Config::parse(&i.config).unwrap();
+    assert_eq!(binding(&c, "default", "Mod+1"), Some("workspace 1"));
+    assert_eq!(
+        binding(&c, "default", "Mod+Shift+1"),
+        Some("move container to workspace 1")
+    );
+    assert_eq!(binding(&c, "default", "Mod+2"), Some("workspace 2"));
+    let ws = &c.tree.workspaces;
+    assert_eq!(ws[&1].name, "term");
+    assert_eq!(
+        (ws[&2].name.as_str(), ws[&2].icon.as_str()),
+        ("web", "\u{e7c4}")
+    );
+    assert_eq!(ws[&9].name, "chat");
+    assert_eq!(ws[&9].outputs, ["HDMI-A-1"]);
 }

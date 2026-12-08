@@ -305,14 +305,14 @@ pub enum Target {
 
 impl Edit {
     /// Where this key is written. See `spec/configuration.md`, "Host
-    /// file": `[output."…"]`, `[workspace] output`,
+    /// file": `[output."…"]`, `[workspace] output`, `[workspace.<n>] output`,
     /// `[background."<match>"]` and `[input."<device name>"]` belong to
     /// the machine; the rest is shared.
     pub fn target(&self) -> Target {
         let p: Vec<&str> = self.path.iter().map(String::as_str).collect();
         match p.as_slice() {
             ["output" | "background", _, ..] => Target::Host,
-            ["workspace", "output", ..] => Target::Host,
+            ["workspace", "output", ..] | ["workspace", _, "output", ..] => Target::Host,
             ["input", device, ..] if *device != "*" && !device.starts_with("type:") => Target::Host,
             _ => Target::Config,
         }
@@ -711,6 +711,8 @@ screens-off = 600
         let t = |p: &[&str]| Edit::remove(p).target();
         assert_eq!(t(&["output", "DP-1", "scale"]), Target::Host);
         assert_eq!(t(&["workspace", "output", "9"]), Target::Host);
+        assert_eq!(t(&["workspace", "9", "output"]), Target::Host);
+        assert_eq!(t(&["workspace", "9", "name"]), Target::Config);
         assert_eq!(
             t(&["input", "Logitech G502", "accel-profile"]),
             Target::Host

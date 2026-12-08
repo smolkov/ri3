@@ -9,6 +9,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 use toml::Spanned;
 
+use super::workspaces::{DEFAULT_LABEL, WorkspaceLabel, check_label};
 use super::{ConfigError, line_of};
 
 pub const DEFAULT_HEIGHT: u32 = 26;
@@ -16,6 +17,8 @@ pub const HEIGHT_RANGE: std::ops::RangeInclusive<u32> = 16..=64;
 pub const FONT_SIZE_RANGE: std::ops::RangeInclusive<f32> = 6.0..=32.0;
 pub const DEFAULT_CLOCK_FORMAT: &str = "%a %d %b %H:%M";
 pub const DEFAULT_INTERVAL: u64 = 5;
+/// `[bar.workspaces] min-width`, in pixels.
+pub const MIN_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 0..=200;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -108,6 +111,41 @@ pub struct Bar {
     /// The bar program.
     pub command: String,
     pub blocks: Vec<Block>,
+    /// `[bar.workspaces]` and what the bar needs of `[workspace.<n>]`.
+    #[serde(default)]
+    pub workspaces: Workspaces,
+}
+
+/// How the bar labels workspaces (RFC 0016).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Workspaces {
+    /// The label format of every workspace without its own.
+    pub label: String,
+    /// Pixels a workspace's button is at least wide.
+    pub min_width: u32,
+    /// `[workspace.<n>]` by number; JSON keys are the numbers as text.
+    pub each: std::collections::BTreeMap<u8, WorkspaceLabel>,
+}
+
+impl Default for Workspaces {
+    fn default() -> Self {
+        Self {
+            label: DEFAULT_LABEL.into(),
+            min_width: 0,
+            each: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+impl Workspaces {
+    /// The label of workspace `num` by its own format or the shared one.
+    pub fn label_of(&self, num: u8) -> String {
+        let one = self.each.get(&num);
+        let format = one.and_then(|w| w.label.as_deref()).unwrap_or(&self.label);
+        let (name, icon) = one.map_or(("", ""), |w| (w.name.as_str(), w.icon.as_str()));
+        super::workspaces::format_label(format, num, name, icon)
+    }
 }
 
 impl Default for Bar {
@@ -126,6 +164,7 @@ impl Default for Bar {
                     format: DEFAULT_CLOCK_FORMAT.into(),
                 },
             ],
+            workspaces: Workspaces::default(),
         }
     }
 }
@@ -141,6 +180,14 @@ pub(super) struct RawBar {
     font: Option<Spanned<String>>,
     command: Option<Spanned<String>>,
     blocks: Option<Vec<Spanned<RawBlock>>>,
+    workspaces: RawWorkspaces,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+struct RawWorkspaces {
+    label: Option<Spanned<String>>,
+    min_width: Option<Spanned<i64>>,
 }
 
 #[derive(Deserialize)]
@@ -213,6 +260,30 @@ impl RawBar {
                 })
                 .collect::<Result<_, _>>()?,
         };
+        let label = match self.workspaces.label {
+            None => d.workspaces.label,
+            Some(l) => {
+                check_label(l.get_ref()).map_err(|m| at(l.span(), m))?;
+                l.into_inner()
+            }
+        };
+        let min_width = match self.workspaces.min_width {
+            None => d.workspaces.min_width,
+            Some(w) => match u32::try_from(*w.get_ref()) {
+                Ok(v) if MIN_WIDTH_RANGE.contains(&v) => v,
+                _ => {
+                    return Err(at(
+                        w.span(),
+                        format!(
+                            "bar workspaces min-width must be from {} to {} pixels, got {}",
+                            MIN_WIDTH_RANGE.start(),
+                            MIN_WIDTH_RANGE.end(),
+                            w.get_ref()
+                        ),
+                    ));
+                }
+            },
+        };
         Ok(Bar {
             enabled: self.enabled.unwrap_or(d.enabled),
             position: self.position.unwrap_or(d.position),
@@ -220,6 +291,11 @@ impl RawBar {
             font,
             command,
             blocks,
+            workspaces: Workspaces {
+                label,
+                min_width,
+                each: std::collections::BTreeMap::new(),
+            },
         })
     }
 }

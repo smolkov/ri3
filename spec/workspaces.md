@@ -5,16 +5,69 @@ marked **(proposal)**.
 
 - There are 10 workspaces, numbered `1` to `10`, as in i3's default
   config. A workspace number outside `1`–`10` is an error.
-- A workspace can have a name shown next to its number in the bar, such
-  as `2: web`, set in the config. Commands always use the number.
+- A workspace can have a name and an icon, shown in its label in the
+  bar, such as `2: web`, set in its table `[workspace.<n>]`. Commands
+  always use the number; nothing looks a workspace up by its name.
 - A workspace exists while it has windows or is visible. The bar shows
-  only workspaces that exist.
+  only workspaces that exist, and those marked `persistent`.
 - Each output shows one workspace. Switching to a workspace that is
   visible on another output moves focus to that output.
-- A workspace can be tied to an output in the config (`[workspace]
-  output`, see [Displays](configuration.md#displays)); while that
-  output is connected, the workspace is created there, and a newly
-  connected output first shows a free workspace tied to it.
+- A workspace can be tied to an output in the config (`[workspace.<n>]
+  output`, or the short form `[workspace] output`, see
+  [Displays](configuration.md#displays)); while that output is
+  connected, the workspace is created there, and a newly connected
+  output first shows a free workspace tied to it.
+
+## Config
+
+```toml
+[workspace]                    # for all workspaces
+auto-back-and-forth = true
+output = { 9 = "eDP-1" }       # short form of [workspace.<n>] output
+
+[workspace.1]
+name       = "term"
+icon       = "\uF120"           # a Nerd Font terminal icon
+persistent = true              # always on the bar, even when empty
+
+[workspace.2]
+name   = "web"
+layout = "tabbed"              # starts tabbed instead of side by side
+
+[workspace.9]
+name   = "chat"
+output = ["HDMI-A-1", "eDP-1"] # the first one connected; best in the host file
+label  = "{icon}"              # this one shows its icon only
+```
+
+`[workspace]` takes `auto-back-and-forth`, `output`, and a table for
+each workspace `1` to `10`. Any other key rejects the config; the i3
+habit `names = { … }` gets a hint to use `[workspace.<n>] name`. All keys
+of a workspace table are optional:
+
+| Key | Values | Does |
+|-----|--------|------|
+| `name` | text, one line, at most 32 characters | `{name}` in the label |
+| `icon` | text, at most 4 characters | `{icon}` in the label |
+| `label` | a [label format](status-bar.md#workspace-labels) | this workspace's label, instead of `[bar.workspaces] label` |
+| `output` | an output name or match string, or a list of them | where the workspace opens: the first one connected |
+| `layout` | `splith`, `splitv`, `tabbed`, `stacked` | the layout it is created with; default by the output's shape: `splith` when wider than tall |
+| `persistent` | bool, default `false` | the bar shows it even when it does not exist |
+
+- **`output`** does what `[workspace] output` does
+  ([Displays](configuration.md#displays)), with a list for a fallback
+  order. Setting one workspace's output in both places rejects the
+  config.
+- **`layout`** applies when the workspace is created; `layout …`
+  changes it afterwards as usual.
+- **Host file:** `[workspace.<n>]` tables merge key by key, the host
+  file's winning, so `[workspace.9] output` can live there while the
+  name stays in the config. The settings window writes `output` there.
+- **`get_workspaces`** gives each workspace's `name` and `icon`, `""`
+  when not set. Unlike i3, where the name is the whole `"2: web"`, `ri3`
+  keeps number, name and icon apart.
+- A persistent workspace does not change the tree: it is shown by the
+  bar only, and an empty workspace still goes away when left.
 
 Commands:
 

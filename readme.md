@@ -187,6 +187,41 @@ keys, and its `[[startup]]` entries run after the config's. The
 settings window writes display, background and device settings there.
 See [`spec/configuration.md`](spec/configuration.md#host-file).
 
+## Workspaces
+
+Each workspace can have a table of its own with a name and an icon for
+the bar, the display it opens on, its first layout, and whether the bar
+always shows it. Commands keep using numbers: `Mod+2` still runs
+`workspace 2`.
+
+```toml
+[workspace]
+auto-back-and-forth = true     # Mod+2 on workspace 2 goes back
+
+[workspace.1]
+name       = "term"
+icon       = "\uF120"           # a Nerd Font icon; needs such a [bar] font
+persistent = true              # on the bar even when empty
+
+[workspace.2]
+name   = "web"
+layout = "tabbed"              # starts tabbed
+
+[workspace.9]
+output = ["HDMI-A-1", "eDP-1"] # the first one connected; best in the host file
+label  = "{icon}"              # only the icon for this one
+
+[bar.workspaces]
+label     = "{num} {icon} {name}"   # default "{num}: {name}"
+min-width = 28                      # pixels, so the buttons do not jump
+```
+
+An empty `{name}` or `{icon}` is left out with its `:` and spaces, so a
+workspace without a table shows its number. `[workspace] output = { 9 =
+"eDP-1" }` still works as a short form. i3's `names = { … }` is not a
+key; `ri3-tool import` turns `set $ws2 "2: web"` into `[workspace.2]`.
+All options: [`spec/workspaces.md`](spec/workspaces.md#config).
+
 `keyboard-layout next`, `prev` or a number switches between the layouts
 of `[keyboard] layout`.
 
@@ -243,7 +278,8 @@ keeping its comments, and reloads `ri3`:
 - **Appearance:** every theme as a small picture, click to use it; the
   light and dark themes; duplicate, rename and delete theme files; edit
   the colours with a live preview; border styles of tiled and floating
-  windows; overrides for borders, the bar, panels and the lock screen.
+  windows; workspace names, icons, layouts and the bar's label format;
+  overrides for borders, the bar, panels and the lock screen.
 - **Display:** drag the displays into place; resolution, refresh rate,
   scale, rotation, on and off, primary. A change that could leave the
   screen unreadable goes back after 15 seconds unless kept.
@@ -343,7 +379,8 @@ format = "%a %d %b %H:%M"
 ```
 
 - Click a workspace to switch to it; scroll over the workspaces for the
-  next or previous one.
+  next or previous one. Labels and persistent workspaces:
+  [Workspaces](#workspaces).
 - A `command` block shows the first line its command prints. Exit
   status 33 shows it in the warning colour, 34 as critical.
 - `ri3msg reload` applies a changed `[bar]` at once.

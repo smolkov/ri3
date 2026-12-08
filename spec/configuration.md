@@ -84,6 +84,7 @@ tap = true
   not exist yet.
 - **What the settings window writes there:** settings that name a part
   of this machine: `[output."…"]`, `[workspace] output`,
+  `[workspace.<n>] output`,
   `[background."<match>"]` of one display, and `[input."<device name>"]`
   of one device. When the config has the same key, the window removes
   it there, so each setting is in one place. Removing such a key
@@ -220,9 +221,11 @@ output = { 1 = "DP-1", 2 = "DP-1", 9 = "eDP-1" }
   and come back when it returns.
 - **Reload** applies changes to the connected displays; a display whose
   settings did not change is not touched.
-- **Workspaces:** `[workspace] output` ties a workspace to a display by
-  connector or match string, as in [Workspaces](workspaces.md). If that
-  display is missing, the workspace opens on the focused one.
+- **Workspaces:** `[workspace.<n>] output` ties a workspace to a display
+  by connector or match string, or a list of them tried in order, as in
+  [Workspaces](workspaces.md#config); `[workspace] output = { 9 = "eDP-1" }`
+  is the short form for one each. If no display of a workspace is
+  connected, it opens on the focused one.
 - **Backends:** from a TTY everything applies. In `ri3 --nested` only
   `scale` applies. `ri3 --headless` has one `headless` display of
   1920x1080, or those `RI3_HEADLESS_OUTPUTS` lists
