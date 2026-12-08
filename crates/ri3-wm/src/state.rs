@@ -348,7 +348,10 @@ impl Ri3 {
                         toplevel.send_pending_configure();
                     }
                 }
-                let loc: Point<i32, Logical> = Point::from((c.x, c.y)) - window.geometry().loc;
+                // The space places a window by its geometry (without
+                // client-side shadows) and subtracts the geometry's offset
+                // itself, for drawing and for input alike.
+                let loc: Point<i32, Logical> = Point::from((c.x, c.y));
                 if frame.floating {
                     floating_on_top.push((window.clone(), loc));
                 } else {
