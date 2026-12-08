@@ -158,3 +158,107 @@ pub fn remote(c: &OsStr) -> Vec<CompletionCandidate> {
     }
     out
 }
+
+/// Files and directories that start with `prefix`, relative to `cwd`;
+/// a directory ends in `/`.
+pub fn files_in(env: &Env, prefix: &str) -> Vec<CompletionCandidate> {
+    let (dir_part, name_part) = match prefix.rfind('/') {
+        Some(i) => (
+            prefix.get(..=i).unwrap_or_default(),
+            prefix.get(i + 1..).unwrap_or_default(),
+        ),
+        None => ("", prefix),
+    };
+    let dir = if dir_part.is_empty() {
+        env.cwd.clone()
+    } else if dir_part.starts_with('~') || dir_part.starts_with('/') {
+        env.expand(dir_part)
+    } else {
+        env.cwd.join(dir_part)
+    };
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_owned();
+            // Hidden files only when the word asks for them.
+            if !name.starts_with(name_part)
+                || (name.starts_with('.') && !name_part.starts_with('.'))
+            {
+                return None;
+            }
+            let slash = if e.path().is_dir() { "/" } else { "" };
+            Some(format!("{dir_part}{name}{slash}"))
+        })
+        .collect();
+    out.sort();
+    out.into_iter().map(CompletionCandidate::new).collect()
+}
+
+/// The arguments of `backup add`: files and directories, and once the word has
+/// no `/`, the installed packages.
+pub fn add_item(c: &OsStr) -> Vec<CompletionCandidate> {
+    let Ok(env) = Env::from_process() else {
+        return Vec::new();
+    };
+    add_item_in(&env, &current(c))
+}
+
+pub fn add_item_in(env: &Env, prefix: &str) -> Vec<CompletionCandidate> {
+    let mut out = files_in(env, prefix);
+    if !prefix.contains('/')
+        && !prefix.starts_with('~')
+        && !prefix.starts_with('.')
+        && let Some(deb) = crate::packages::debian(env)
+    {
+        out.extend(
+            deb.installed_names(prefix, Duration::from_secs(1))
+                .into_iter()
+                .map(|n| CompletionCandidate::new(n).help(Some("package".into()))),
+        );
+    }
+    out
+}
+
+/// The arguments of `backup remove`: the listed packages, the `paths`, and the
+/// backed-up files.
+pub fn remove_item(c: &OsStr) -> Vec<CompletionCandidate> {
+    let Ok(env) = Env::from_process() else {
+        return Vec::new();
+    };
+    remove_item_in(&env, &current(c))
+}
+
+pub fn remove_item_in(env: &Env, prefix: &str) -> Vec<CompletionCandidate> {
+    let text = std::fs::read_to_string(env.config_path()).unwrap_or_default();
+    let settings = ri3_core::config::backup::parse_section(&text).unwrap_or_default();
+    let mut out: Vec<CompletionCandidate> = settings
+        .packages
+        .debian
+        .iter()
+        .filter(|n| n.starts_with(prefix))
+        .map(|n| CompletionCandidate::new(n).help(Some("package".into())))
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    for p in &settings.paths {
+        if p.starts_with(prefix) && seen.insert(p.clone()) {
+            out.push(CompletionCandidate::new(p).help(Some("in paths".into())));
+        }
+    }
+    // Backed-up files as `~/…`: a bare `.config/…` would be taken as
+    // relative to the current directory.
+    if (prefix.is_empty() || prefix.starts_with('~'))
+        && let Some(repo) = repo(env)
+    {
+        let wanted = if prefix.len() < 2 { "~/" } else { prefix };
+        for c in paths_in(&repo, "HEAD", wanted) {
+            let v = c.get_value().to_string_lossy().into_owned();
+            if seen.insert(v) {
+                out.push(c);
+            }
+        }
+    }
+    out
+}

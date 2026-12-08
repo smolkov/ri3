@@ -14,11 +14,12 @@ pub mod forge;
 pub mod import;
 pub mod ipc;
 pub mod keyring;
+pub mod packages;
 pub mod proc;
 pub mod repo;
 pub mod system;
 
-use cli::{Cli, Command};
+use cli::{BackupAction, Cli, Command};
 use ctx::Ctx;
 use error::Result;
 
@@ -28,7 +29,11 @@ pub fn run(cli: &Cli, ctx: &Ctx) -> Result<u8> {
     match &cli.command {
         Command::Init(a) => c::init::run(ctx, a),
         Command::Import(a) => import::run(ctx, a),
-        Command::Backup(a) => c::backup::run(ctx, a),
+        Command::Backup(a) => match &a.action {
+            None => c::backup::run(ctx, a),
+            Some(BackupAction::Add(x)) => c::add::run(ctx, x, c::add::Action::Add),
+            Some(BackupAction::Remove(x)) => c::add::run(ctx, &x.into(), c::add::Action::Remove),
+        },
         Command::Status => c::status::run(ctx),
         Command::Diff(a) => c::diff::run(ctx, a),
         Command::Log(a) => c::log::run(ctx, a),

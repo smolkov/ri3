@@ -52,7 +52,12 @@ fn help_snapshots() {
     let mut pages = vec![("ri3-tool".to_owned(), cmd.render_long_help().to_string())];
     for sub in cmd.get_subcommands_mut() {
         let name = sub.get_name().to_owned();
-        pages.push((name, sub.render_long_help().to_string()));
+        pages.push((name.clone(), sub.render_long_help().to_string()));
+        // `backup add` as `backup-add.txt`.
+        for nested in sub.get_subcommands_mut().filter(|n| n.get_name() != "help") {
+            let nested_name = format!("{name}-{}", nested.get_name());
+            pages.push((nested_name, nested.render_long_help().to_string()));
+        }
     }
     let mut stale = Vec::new();
     for (name, text) in pages {
@@ -95,6 +100,17 @@ fn flags_parse() {
     assert!(Cli::try_parse_from(["ri3-tool", "remote", "github", "dots", "--public"]).is_ok());
     assert!(Cli::try_parse_from(["ri3-tool", "import", "i3", "/x", "--replace"]).is_ok());
     assert!(Cli::try_parse_from(["ri3-tool", "completions", "zsh"]).is_ok());
+    assert!(
+        Cli::try_parse_from(["ri3-tool", "backup", "add", "--package", "--path", "x"]).is_err()
+    );
+    assert!(Cli::try_parse_from(["ri3-tool", "backup", "add"]).is_err());
+    assert!(Cli::try_parse_from(["ri3-tool", "backup", "-m", "x", "add", "y"]).is_err());
+    assert!(Cli::try_parse_from(["ri3-tool", "backup", "add", "--now", "x", "--dry-run"]).is_ok());
+    for sub in ["add", "remove"] {
+        let out = bin().args(["backup", sub, "--help"]).output().unwrap();
+        assert!(out.status.success(), "backup {sub} --help");
+    }
+    assert!(Cli::try_parse_from(["ri3-tool", "restore", "--packages", "HEAD"]).is_err());
 }
 
 #[test]

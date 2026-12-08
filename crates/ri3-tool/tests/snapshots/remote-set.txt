@@ -1,0 +1,20 @@
+Use an existing remote repository
+
+Usage: set [OPTIONS] <URL>
+
+Arguments:
+  <URL>
+          Its URL, as git takes it
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

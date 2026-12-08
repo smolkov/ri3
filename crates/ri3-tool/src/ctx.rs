@@ -37,6 +37,8 @@ pub struct Env {
     pub socket: Option<PathBuf>,
     /// `/`, or a test's directory holding `etc/` and `usr/`.
     pub root: PathBuf,
+    /// The current directory, for relative paths the user types.
+    pub cwd: PathBuf,
     pub uid: Option<u32>,
     pub system: SystemMode,
     /// Environment for child processes, such as `git`.
@@ -66,6 +68,7 @@ impl Env {
             shell: std::env::var("SHELL").ok().filter(|s| !s.is_empty()),
             socket: var(ri3_core::ipc::SOCKET_ENV),
             root: PathBuf::from("/"),
+            cwd: std::env::current_dir().unwrap_or_else(|_| home.clone()),
             uid: current_uid(),
             system: SystemMode::Real,
             child_env: Vec::new(),
@@ -89,6 +92,7 @@ impl Env {
             shell: Some("/bin/bash".into()),
             socket: None,
             root: home.join("root"),
+            cwd: home.to_owned(),
             uid: current_uid(),
             system: SystemMode::Record,
             child_env: vec![
@@ -238,6 +242,19 @@ impl Ui {
             self.paint("warning", Color::Yellow),
             text.as_ref()
         );
+        match &self.out {
+            Some(o) => {
+                let mut o = o.borrow_mut();
+                o.push_str(&text);
+                o.push('\n');
+            }
+            None => eprintln!("{text}"),
+        }
+    }
+
+    /// An error that does not stop the command, on stderr.
+    pub fn error(&self, text: impl AsRef<str>) {
+        let text = format!("{}: {}", self.paint("error", Color::Red), text.as_ref());
         match &self.out {
             Some(o) => {
                 let mut o = o.borrow_mut();

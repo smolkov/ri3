@@ -73,6 +73,129 @@ pub fn apply(text: &str, edits: &[Edit]) -> Result<String, String> {
     Ok(doc.to_string())
 }
 
+/// The string list at `path` in `text`, empty when it is not there.
+pub fn list(text: &str, path: &[&str]) -> Result<Vec<String>, String> {
+    let doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| format!("the config is not valid TOML: {e}"))?;
+    let Some(item) = lookup(doc.as_item(), path) else {
+        return Ok(Vec::new());
+    };
+    let arr = item
+        .as_array()
+        .ok_or_else(|| format!("`{}` in the config is not a list", path.join(".")))?;
+    Ok(arr
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect())
+}
+
+fn lookup<'a>(item: &'a Item, path: &[&str]) -> Option<&'a Item> {
+    let Some((first, rest)) = path.split_first() else {
+        return Some(item);
+    };
+    lookup(item.get(first)?, rest)
+}
+
+/// The edit that takes `remove` out of the string list at `path` in
+/// `text` and appends `add`. The list keeps its layout and the comments
+/// of the items that stay; a new item is laid out like the last one. A
+/// list left empty is removed.
+pub fn list_edit(
+    text: &str,
+    path: &[&str],
+    add: &[String],
+    remove: &[String],
+) -> Result<Edit, String> {
+    let doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| format!("the config is not valid TOML: {e}"))?;
+    let old = match lookup(doc.as_item(), path) {
+        None => toml_edit::Array::new(),
+        Some(item) => item
+            .as_array()
+            .cloned()
+            .ok_or_else(|| format!("`{}` in the config is not a list", path.join(".")))?,
+    };
+    let raw = |r: Option<&toml_edit::RawString>| {
+        r.and_then(toml_edit::RawString::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // Each item with the text before it. A comment after an item, on its
+    // line, is in the text before the next item, up to the line's end.
+    let mut items: Vec<(Value, String)> = old
+        .iter()
+        .map(|v| (v.clone(), raw(v.decor().prefix())))
+        .collect();
+    let mut trailing = old.trailing().as_str().unwrap_or_default().to_owned();
+    let mut i = 0;
+    while let Some((v, _)) = items.get(i) {
+        if !v.as_str().is_some_and(|s| remove.iter().any(|r| r == s)) {
+            i += 1;
+            continue;
+        }
+        let gone = items.remove(i).1;
+        match items.get_mut(i) {
+            Some((_, next)) => *next = join_prefix(&gone, next),
+            // The end of the list, after its last item.
+            None if gone.contains('\n') && trailing.contains('\n') => {
+                trailing = join_prefix(&gone, &trailing);
+            }
+            None => {}
+        }
+    }
+    for a in add {
+        let prefix = match items.last() {
+            None => String::new(),
+            Some((_, last)) => match last.rfind('\n') {
+                None => " ".to_owned(),
+                Some(n) => {
+                    let indent = last.get(n + 1..).unwrap_or_default();
+                    // The last item's comment stays on its line.
+                    let (comment, rest) = match trailing.find('\n') {
+                        Some(t) => trailing.split_at(t),
+                        None => ("", trailing.as_str()),
+                    };
+                    let prefix = format!("{comment}\n{indent}");
+                    trailing = if rest.is_empty() {
+                        "\n".into()
+                    } else {
+                        rest.to_owned()
+                    };
+                    prefix
+                }
+            },
+        };
+        items.push((Value::from(a.as_str()), prefix));
+    }
+    if items.is_empty() {
+        return Ok(Edit::remove(path));
+    }
+    let mut arr = toml_edit::Array::new();
+    for (mut v, prefix) in items {
+        v.decor_mut().set_prefix(prefix);
+        arr.push_formatted(v);
+    }
+    arr.set_trailing(trailing);
+    arr.set_trailing_comma(old.trailing_comma());
+    Ok(Edit::set(path, Value::Array(arr)))
+}
+
+/// The text before the item after a removed one: the removed item's
+/// lead, then what follows the end of the removed item's line.
+fn join_prefix(gone: &str, next: &str) -> String {
+    match (gone.find('\n'), next.find('\n')) {
+        (Some(g), Some(n)) => format!(
+            "{}{}",
+            gone.get(..g).unwrap_or_default(),
+            next.get(n..).unwrap_or_default()
+        ),
+        (None, Some(_)) => next.to_owned(),
+        (_, None) => gone.to_owned(),
+    }
+}
+
 fn not_a_table(name: &str) -> String {
     format!("`{name}` in the config is not a table; change it by hand")
 }
@@ -416,6 +539,56 @@ screens-off = 600
             apply(FILE, &[Edit::remove(&["power", "lid"])]).unwrap(),
             FILE
         );
+    }
+
+    #[test]
+    fn lists_keep_their_layout() {
+        let text =
+            "[backup]\n# Mine.\npaths = [\n  \"~/a\",  # the first\n  \"~/b\",  # the second\n]\n";
+        let e = list_edit(text, &["backup", "paths"], &["~/c".into()], &["~/a".into()]).unwrap();
+        let out = apply(text, &[e]).unwrap();
+        assert_eq!(
+            out,
+            "[backup]\n# Mine.\npaths = [\n  \"~/b\",  # the second\n  \"~/c\",\n]\n"
+        );
+        let e = list_edit(text, &["backup", "paths"], &[], &["~/b".into()]).unwrap();
+        assert_eq!(
+            apply(text, &[e]).unwrap(),
+            "[backup]\n# Mine.\npaths = [\n  \"~/a\",  # the first\n]\n"
+        );
+        let text = "[backup]\npaths = [\"~/a\", \"~/b\", \"~/c\"]\n";
+        let e = list_edit(
+            text,
+            &["backup", "paths"],
+            &[],
+            &["~/a".into(), "~/c".into()],
+        )
+        .unwrap();
+        assert_eq!(apply(text, &[e]).unwrap(), "[backup]\npaths = [\"~/b\"]\n");
+        let text = "[backup]\nexclude = [\"x\"]\n";
+        let e = list_edit(text, &["backup", "exclude"], &["y".into()], &[]).unwrap();
+        assert_eq!(
+            apply(text, &[e]).unwrap(),
+            "[backup]\nexclude = [\"x\", \"y\"]\n"
+        );
+        // An empty list goes, and its table with it.
+        let e = list_edit(text, &["backup", "exclude"], &[], &["x".into()]).unwrap();
+        assert_eq!(apply(text, &[e]).unwrap(), "");
+        // A new list in a new table.
+        let e = list_edit(
+            text,
+            &["backup", "packages", "debian"],
+            &["fd-find".into()],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            apply(text, &[e]).unwrap(),
+            "[backup]\nexclude = [\"x\"]\n\n[backup.packages]\ndebian = [\"fd-find\"]\n"
+        );
+        assert_eq!(list(text, &["backup", "exclude"]).unwrap(), ["x"]);
+        assert!(list(text, &["backup", "paths"]).unwrap().is_empty());
+        assert!(list("[backup]\npaths = 1\n", &["backup", "paths"]).is_err());
     }
 
     #[test]

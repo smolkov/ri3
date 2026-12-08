@@ -1,6 +1,12 @@
-Copy the listed files into the repository and commit
+Copy the listed files into the repository and commit; `add` and `remove` change the list
 
 Usage: backup [OPTIONS]
+       backup <COMMAND>
+
+Commands:
+  add     Back up these files, directories or packages too
+  remove  Stop backing up these files, directories or packages
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
       --dry-run

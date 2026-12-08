@@ -1,0 +1,29 @@
+Back up these files, directories or packages too
+
+Usage: add [OPTIONS] <PATH|PACKAGE>...
+
+Arguments:
+  <PATH|PACKAGE>...
+          Files, directories and packages; each is taken as a package or a path by itself
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --package
+          Every argument is a package, even one apt here does not know
+
+      --path
+          Every argument is a path
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+      --now
+          Back up right after changing the config
+
+  -h, --help
+          Print help

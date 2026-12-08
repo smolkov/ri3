@@ -247,6 +247,11 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
         "# max-size = {}",
         q(&format!("{}MiB", DEFAULT_MAX_SIZE >> 20))
     ));
+    line("");
+    line("# Packages `ri3-tool setup` installs on a new machine, after asking;");
+    line("# names only. `ri3-tool backup add <package>` adds one.");
+    line("# [backup.packages]");
+    line("# debian = []");
     o
 }
 

@@ -37,7 +37,7 @@ pub enum Command {
     Init(InitArgs),
     /// Turn an i3 or sway config into a ri3 config.
     Import(ImportArgs),
-    /// Copy the listed files into the repository and commit.
+    /// Copy the listed files into the repository and commit; `add` and `remove` change the list.
     Backup(BackupArgs),
     /// List files changed since the last backup, added or gone.
     Status,
@@ -104,7 +104,8 @@ pub struct ImportArgs {
     pub stdout: bool,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct BackupArgs {
     /// The commit message; else "backup <host> <date>".
     #[arg(short, long)]
@@ -112,6 +113,63 @@ pub struct BackupArgs {
     /// Back up a file that looks like it holds a secret, after you looked at it.
     #[arg(long, value_name = "PATH", add = ArgValueCompleter::new(complete::live_path))]
     pub allow: Vec<String>,
+    /// Without one, back up now.
+    #[command(subcommand)]
+    pub action: Option<BackupAction>,
+}
+
+/// What `backup` does besides backing up.
+#[derive(Debug, Subcommand)]
+pub enum BackupAction {
+    /// Back up these files, directories or packages too.
+    Add(AddArgs),
+    /// Stop backing up these files, directories or packages.
+    Remove(RemoveArgs),
+}
+
+/// What `add` and `remove` take.
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    /// Files, directories and packages; each is taken as a package or a path by itself.
+    #[arg(required = true, value_name = "PATH|PACKAGE", add = ArgValueCompleter::new(complete::add_item))]
+    pub items: Vec<String>,
+    /// Every argument is a package, even one apt here does not know.
+    #[arg(long, conflicts_with = "path")]
+    pub package: bool,
+    /// Every argument is a path.
+    #[arg(long)]
+    pub path: bool,
+    /// Back up right after changing the config.
+    #[arg(long)]
+    pub now: bool,
+}
+
+/// `remove`: as `add`, with other candidates.
+#[derive(Debug, Args)]
+pub struct RemoveArgs {
+    /// Files, directories and packages; each is taken as a package or a path by itself.
+    #[arg(required = true, value_name = "PATH|PACKAGE", add = ArgValueCompleter::new(complete::remove_item))]
+    pub items: Vec<String>,
+    /// Every argument is a package.
+    #[arg(long, conflicts_with = "path")]
+    pub package: bool,
+    /// Every argument is a path.
+    #[arg(long)]
+    pub path: bool,
+    /// Back up right after changing the config.
+    #[arg(long)]
+    pub now: bool,
+}
+
+impl From<&RemoveArgs> for AddArgs {
+    fn from(a: &RemoveArgs) -> Self {
+        Self {
+            items: a.items.clone(),
+            package: a.package,
+            path: a.path,
+            now: a.now,
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -148,6 +206,9 @@ pub struct RestoreArgs {
     /// Also remove live files the backup does not have.
     #[arg(long)]
     pub delete: bool,
+    /// Only install the listed packages missing here; restore no file.
+    #[arg(long, conflicts_with_all = ["rev", "paths", "delete"])]
+    pub packages: bool,
 }
 
 #[derive(Debug, Args)]

@@ -577,7 +577,7 @@ impl Config {
         let idle = raw.idle.build(at)?;
         let outputs = outputs::build_outputs(raw.output, at, |s| line_of(text, s), &mut warnings)?;
         let inputs = input::build_inputs(raw.input, at, &mut warnings)?;
-        let backup = raw.backup.build(at)?;
+        let backup = raw.backup.build(at, &mut warnings)?;
         let later = [raw.agent.is_some(), raw.startup_options.is_some()];
         for (name, set) in LATER_SECTIONS.iter().zip(later) {
             if set {

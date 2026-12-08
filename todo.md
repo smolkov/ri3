@@ -31,12 +31,15 @@ by area.
       has none (`spec/configuration.md`, "First start")
 - [ ] Notices (reload result, startup errors, `notify`) and the session
       dialog on `Mod+Shift+e` (RFC 0013, draft)
-- [ ] `ri3-tool`: Debian packages in the backup, `add` and `remove` of
-      files, directories and packages (RFC 0014, draft)
+- [x] `ri3-tool`: Debian packages in the backup, `backup add` and `backup remove` of
+      files, directories and packages (RFC 0014)
 - [ ] Notification server (`org.freedesktop.Notifications`) in
       `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
 
 ## Manual tests
+
+- [ ] `ri3-tool setup` on a fresh Debian trixie VM installs the listed
+      packages through `sudo apt-get` (RFC 0014).
 
 - [ ] Look at the Appearance page and the theme panel on a real screen.
 - [ ] `gsettings` colour scheme follows `theme toggle` in a TTY session.

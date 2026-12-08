@@ -1,7 +1,7 @@
 # Packages in the backup, add and remove
 
 - RFC: 0014
-- Status: draft
+- Status: done
 - Spec: [tool](../spec/tool.md) (Goals and limits, Configuration,
   Commands, backup, status, restore, setup, sync, doctor, Command line)
 
@@ -101,7 +101,7 @@ rejects the config with the line, so no name can reach `apt-get` as an
 option. Duplicates are a warning.
 
 **Debian detection.** `/etc/os-release` with `ID=debian`, or `debian`
-in `ID_LIKE` **(proposal: Ubuntu and other derivatives count)**, and
+in `ID_LIKE` (Ubuntu and other derivatives count), and
 `dpkg-query` and `apt-get` on `PATH`. Elsewhere every package step is
 skipped with one line: "packages: only Debian is supported, skipped";
 files work as before. There, `add` takes every argument as a path
@@ -223,36 +223,45 @@ asking".
 ## Implementation plan
 
 1. **Config**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/config/backup.rs`, `defaults.rs`, `spec/tool.md`
    - Result: `[backup.packages] debian` loads and is checked; the
      default config shows it commented.
    - Tests: parsing, names, warnings.
 2. **add and remove of paths**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool/src/cli.rs`, `commands/add.rs`, `complete.rs`, `readme.md`
    - Result: `add`, `remove`, `--now`, `--dry-run` for paths.
    - Tests: edits keep comments; covered, exclude, secret, missing.
 3. **Packages: detection, add and remove, status**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool/src/packages.rs`, `commands/add.rs`, `commands/status.rs`
    - Result: `add` and `remove` tell packages from paths; `--package`
      and `--path`; `P` lines in `status`.
    - Tests: fake `dpkg-query` and `apt-cache`; non-Debian machine.
 4. **Install: restore --packages, setup, sync, doctor**
-   - Status: todo
+   - Status: done
    - Files: `commands/restore.rs`, `setup.rs`, `sync.rs`, `doctor/`
    - Result: missing packages installed after one question.
    - Tests: fake `apt-get` and `sudo`; unknown packages; apt failing.
 
-## Open questions
+## Decisions
 
-- "Independent from repository": read here as *names only, not tied to
-  an apt source or version, and kept in the config so it needs no git
-  remote*. Is that what is meant, or should the package list be a file
-  of its own in the backup repository (for example
-  `packages/debian.list`), separate from the config?
-- Should `add` also offer all manually installed packages
-  (`apt-mark showmanual`) at once, or only names the user types?
-- Ubuntu and other Debian derivatives: in from the start, or Debian
-  only?
+Answered before the build (2026-12-08):
+
+- The list is in the config (`[backup.packages]`), not a file of its
+  own in the backup repository: names only, backed up with the config,
+  no git remote needed.
+- `add` takes only the names the user types; no import of
+  `apt-mark showmanual`.
+- Debian derivatives count: `debian` in `ID_LIKE` is enough.
+
+Built with small additions: `add` of a path left out by an `exclude`
+pattern (not an exact entry) is an error naming the entry; `remove` of
+`~/.config/ri3/` is refused like the config file; with `--package` a
+name apt does not know is a note.
+
+Changed after the build (2026-12-08): `add` and `remove` are
+subcommands of `backup`, `ri3-tool backup add` and `ri3-tool backup
+remove`, as they change what `backup` takes. `backup` alone still backs
+up.

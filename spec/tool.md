@@ -4,7 +4,8 @@ Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
 Built by [RFC 0011](../rfcs/0011-ri3-tool.md), except where marked
-**(later)**.
+**(later)**. Packages, `backup add` and `backup remove` by
+[RFC 0014](../rfcs/0014-backup-packages-add-remove.md).
 
 `ri3-tool` is a command-line program that keeps the user's desktop
 configuration safe and portable. It sets `ri3` up on a machine:
@@ -13,7 +14,8 @@ makes `ri3` a session the login screen offers. It backs up the `ri3` config, its
 themes and the configs of the tools around it (terminal, editor,
 other window managers) into a git repository, shows what changed, puts
 an old state back, sets up a new machine from a backup, and finds and
-repairs what keeps `ri3` from working. The
+repairs what keeps `ri3` from working. It also keeps a list of the
+packages the config needs, and installs them on a new machine. The
 repository can live only on the machine, or be pushed to GitHub or
 GitLab.
 
@@ -32,10 +34,10 @@ GitLab.
 - **Works without the session.** `ri3-tool` does not need `ri3` to
   run. When `ri3` runs, it is told to `reload` after a restore.
 - **Not a dotfile manager for everything.** It backs up the files the
-  user lists, and offers the usual desktop ones. It does not install
-  packages. Outside `$HOME` it writes only the few
-  [system files](#system-files) `ri3` needs to be a session, and only
-  after asking.
+  user lists, and offers the usual desktop ones. It installs only the
+  [packages](#packages) the user listed, after asking. Outside `$HOME`
+  it writes only the few [system files](#system-files) `ri3` needs to
+  be a session, and only after asking.
 
 ## Process
 
@@ -94,6 +96,8 @@ dynamic completion (feature `unstable-dynamic`, `CompleteEnv`):
   | Argument | Candidates |
   |----------|------------|
   | `<rev>` | Backups from `log`: short commit, date and message as help; `HEAD~N`; branches. |
+  | `<path\|package>…` of `backup add` | Files and directories; once the word has no `/`, also the installed packages (`dpkg-query`). |
+  | `<path\|package>…` of `backup remove` | The listed packages, `paths`, and the backed-up files as `~/…`. |
   | `<path>…` of `diff`, `restore`, `log` | Paths in the backup at the `<rev>` already typed, else at `HEAD`. |
     | `<remote>` of `setup` | `github:` and `gitlab:` prefixes, then the user's repositories when a token is stored. |
   | `<check>` of `doctor` | The check names. |
@@ -112,7 +116,7 @@ dynamic completion (feature `unstable-dynamic`, `CompleteEnv`):
 |------|-------|
 | `$XDG_DATA_HOME/ri3/backup/` | The backup repository (default; `[backup] repository`). |
 | `<repository>/files/` | The backed-up files, by their path under `$HOME`: `files/.config/ri3/config`. |
-| `<repository>/ri3-backup.toml` | What the backup holds: the list of paths, the `ri3` version, the host that last wrote it. |
+| `<repository>/ri3-backup.toml` | What the backup holds: the list of paths, the `ri3` version, the host that last wrote it, and its package system (`packages-system = "debian"`, on a Debian machine). |
 | `$XDG_STATE_HOME/ri3/tool.log` | One line per `backup`, `sync`, `restore` and `setup`. |
 
 Files are **copied**, not linked. The live files stay ordinary files,
@@ -139,6 +143,9 @@ max-size   = "1MiB"          # a larger file is skipped with a warning
 [backup.github]               # or [backup.gitlab]
 token = "keyring"             # "keyring", "env:GITHUB_TOKEN", or a file path
 # url = "https://gitlab.example.org"   # GitLab only: a self-hosted server
+
+[backup.packages]             # see Packages
+debian = ["alacritty", "ripgrep"]
 ```
 
 - **Sets** are named lists of usual desktop files that exist on the
@@ -157,6 +164,44 @@ token = "keyring"             # "keyring", "env:GITHUB_TOKEN", or a file path
   with the line and the reason. A directory ends in `/` and is taken
   whole, without `.git` directories.
 - **Exclude** takes paths and `*` patterns.
+- **Packages** are in [Packages](#packages).
+
+## Packages
+
+The config lists the packages the user's setup needs, so `setup`
+installs the programs on a new machine, not only their config files.
+
+- **Names only**, no versions and no source, so the list does not
+  depend on the apt repository or the release a machine runs. It is in
+  the config, which is always backed up.
+- `[backup.packages]` is a table of package systems. Only `debian` is
+  read: a list of names. Another key loads with a warning ("not
+  supported yet"), so a config shared with a machine of another
+  distribution still loads. A name must match Debian's rule
+  `[a-z0-9][a-z0-9+.-]+`, with an optional `:<arch>`; anything else
+  rejects the config with the line, so no name can reach `apt-get` as
+  an option. A name listed twice is a warning.
+- **Debian** is a machine whose `/etc/os-release` has `ID=debian`, or
+  `debian` in `ID_LIKE` (Ubuntu and other derivatives), with
+  `dpkg-query` and `apt-get` on `PATH`. Elsewhere every package step is
+  skipped with one line, "packages: only Debian is supported, skipped";
+  files work as before.
+- **Installed** means `dpkg-query` reports the status `installed`.
+  **Known to apt** means installed, or `apt-cache policy` has a
+  candidate.
+- **Installing** (`restore --packages`, `setup`, `doctor --fix`):
+  1. The missing packages: listed and not installed.
+  2. Those apt here does not know are named as "not in this machine's
+     apt sources" and left out; the rest go on.
+  3. Shows the exact command, `sudo apt-get install -- <names>`, and
+     asks once; `--yes` answers it.
+  4. Runs it through `sudo`, else `pkexec`; with neither, or without a
+     terminal, prints it, as for [System files](#system-files). Its
+     output goes to the terminal. A failure is reported with apt's exit
+     code; files restored before stay restored.
+- Out of scope: other distributions, apt sources, keys and PPAs (a
+  package from a source the machine lacks is reported, not fixed),
+  versions and pinning, and removing packages from a machine.
 
 ## Secrets
 
@@ -185,10 +230,13 @@ user. They are never written into the config or the repository.
 | `ri3-tool init` | Write a default config, install and activate the `ri3` session, create the backup repository. |
 | `ri3-tool import i3\|sway [<path>]` | Turn an i3 or sway config into a `ri3` config. |
 | `ri3-tool backup [-m <text>]` | Copy the listed files into the repository and commit. |
+| `ri3-tool backup add <path\|package>…` | Back up these files, directories or packages too. |
+| `ri3-tool backup remove <path\|package>…` | Stop backing them up. |
 | `ri3-tool status` | List files changed since the last backup, added or gone. |
 | `ri3-tool diff [<rev>] [<path>…]` | Show the changes of the live files against a backup. |
 | `ri3-tool log [<path>]` | List the backups, newest first. |
 | `ri3-tool restore [<rev>] [<path>…]` | Put files back as they were in a backup. |
+| `ri3-tool restore --packages` | Install the listed packages missing here. |
 | `ri3-tool sync [--ours\|--theirs]` | Back up, take the other machines' changes, push. |
 | `ri3-tool setup <remote>` | Set up this machine from a remote backup: restore it, install and activate the `ri3` session. |
 | `ri3-tool remote github\|gitlab [<name>]` | Create a private repository there and use it as the remote. |
@@ -389,6 +437,79 @@ in the repository, so `init` works from an installed binary alone.
   without changing the live files, and the next backup would then undo
   the other machine's changes.
 
+### backup add and backup remove
+
+Change what is backed up without editing the config by hand. They are
+subcommands of `backup`, because they change what it takes; `backup`
+without one backs up, and its own options (`-m`, `--allow`) do not go
+with them.
+
+```sh
+ri3-tool backup add ~/.config/nvim/ ~/.config/kanshi/config alacritty ripgrep
+ri3-tool backup remove ~/.config/nvim/lazy-lock.json ripgrep
+```
+
+Paths and packages can be mixed in one call. Below, `add` and `remove`
+are short for them.
+
+**What an argument is.** Each argument is looked at in this order; the
+first rule that matches decides:
+
+1. It has a `/`, or starts with `~` or `.`: a **path**. So `./alacritty`
+   or `~/notes` is always a file, never a package.
+2. On a Debian machine, it is a valid package name and apt knows it
+   (see [Packages](#packages)): a **package**. For `remove`, a name in
+   the package list is a package too.
+3. A file or directory of that name exists in the current directory: a
+   **path**.
+4. Else an error for that argument: "`<arg>` is neither a package apt
+   knows nor a file here".
+
+When rules 2 and 3 both match, it is a package, with a note: "`foo` is a
+package; for the file, write `./foo`". Off Debian, rule 2 never
+matches. `--package` takes every argument as a package, even one apt
+here does not know (it may come from another machine's sources), and
+`--path` every argument as a path; they exclude each other. Off Debian,
+`--package` is an "unsupported" error.
+
+**`add` of a path.**
+- Made absolute and must be under `$HOME`, as for `paths`. A directory
+  is written with a trailing `/`.
+- Already covered (in a set, listed, or under a listed directory): "is
+  backed up already", no change. Listed in `exclude`: taken out of
+  there instead of added to `paths`. Left out by another `exclude`
+  entry, such as a pattern: an error that names the entry.
+- A secret place or name ([Secrets](#secrets)) is refused with the
+  reason; `--allow` does not change that.
+- The path must exist; a missing one is an error for that argument. To
+  back up a file of another machine, add it there.
+
+**`add` of a package.** Appends the name to `debian`. A package apt
+knows but that is not installed here is added with a note; a name apt
+does not know comes only through `--package`, with a note.
+
+**`remove` of a path.** A path in `paths` is taken out of there. A path
+that is still covered by a set or a listed directory is added to
+`exclude`. A path not backed up: "is not backed up". Missing paths are
+taken, so a file deleted live can still be taken off the list. The file
+stays in the older backups; the next `backup` drops it from `files/`.
+`remove` of `~/.config/ri3/config` or `~/.config/ri3/` is refused: the
+`ri3` set is always on.
+
+**`remove` of a package.** Takes the name out of the list. It never
+uninstalls anything.
+
+**Errors** for one argument are shown, the other arguments are still
+handled, and the exit code is 1. A note (already listed, not backed up)
+is not an error.
+
+**Writing the config.** Through `ri3_core::config::edit`: comments and
+the order of the lists stay, a new item is laid out like the last one,
+the result is checked like `reload`, and the host file is never
+touched. `add` and `remove` change the config only; `--now` runs
+`backup` after. `--dry-run` prints what each argument was taken as and
+the change of the config as a diff.
+
 ### diff and status
 
 - `diff` compares the live files with `files/` at `<rev>`, as a
@@ -397,6 +518,10 @@ in the repository, so `init` works from an installed binary alone.
 - `status` is the short form: one line per file with `M`, `A` or `D`.
   With a remote, it fetches first and also says how many backups of
   other machines wait for `sync` (`3 to sync from desktop`).
+- `status` also prints one `P` line per listed package not installed on
+  this machine (`P  ripgrep  listed, not installed here`). It does not
+  change the exit code: packages are not files. `--json` has them in a
+  `packages` array.
 - `diff <rev1>..<rev2>` compares two backups.
 - With the `ri3` session running, `diff --apply-check` also says
   whether the live `ri3` config differs from what `ri3` has loaded
@@ -421,6 +546,10 @@ in the repository, so `init` works from an installed binary alone.
 `<path>…` restores only those files, such as
 `ri3-tool restore HEAD~3 ~/.config/ri3/config`.
 
+`restore --packages` restores no file: it installs the listed packages
+missing here, as [Packages](#packages) says. `restore` without it
+installs nothing.
+
 ### setup
 
 For a new machine, or a new user account: one command, and the
@@ -436,14 +565,17 @@ machine is ready to log in to `ri3` with the user's own config.
 4. Sets `[backup] remote` in the restored config if it was not there,
    and writes an empty [host file](configuration.md#host-file) for this
    machine when the backup has none.
-5. Runs the `init` steps that follow a config: user files, system
+5. Installs the listed packages missing here, as `restore --packages`
+   does, with its own question. A failure is reported and `setup` goes
+   on.
+6. Runs the `init` steps that follow a config: user files, system
    files, activate and check (steps 2, 3, 4 and 6), each skipped when
    already done. The system files ask their own questions as in
    `init`. Step 5 (the repository) is not needed: it was cloned.
 
 `--no-system` skips the system files and activate steps, as in `init`;
-`--dry-run` and `--yes` work as there. A failed `init` step does not
-undo the restore: `setup` reports it, and `init` or `doctor --fix`
+`--dry-run` and `--yes` work as there. A failed `init` step or package
+install does not undo the restore: `setup` reports it, and `init` or `doctor --fix`
 finishes it later.
 
 `<remote>` takes a URL, or `github:<user>/<repo>` and
@@ -472,7 +604,10 @@ branch, `main`, holds everything; what belongs to one machine is in its
    session runs, `ri3` gets `reload`. When it is not, `sync` says so
    and reloads nothing: the session keeps the config it has.
 7. **Report**: the files that came in, with `diff --stat`, and from
-   which machine (the host in the commit messages).
+   which machine (the host in the commit messages). Packages that the
+   pulled config added and that are missing here are named, with the
+   advice to run `ri3-tool restore --packages`; `sync` never runs
+   `sudo` itself.
 
 **Conflicts.** Two machines changed the same file between two syncs,
 and git cannot merge the lines. `sync` then aborts the rebase, so the
@@ -541,6 +676,7 @@ and a fix: one `ri3-tool` can do, or a command for the user to run.
 | `gpu` | A DRM device the user may open (group `video` or a seat through logind), and whether a UI fell back to software drawing (the log line of [UI toolkit](architecture.md#ui-toolkit)). | None; explains. |
 | `services` | NetworkManager, BlueZ and the sound server answer on D-Bus, for the Wi-Fi, Bluetooth and Sound pages. | None; a missing one is `warn`, not `fail`. |
 | `backup` | `git` is installed; the repository exists and passes `git fsck`; the remote answers; the stored token works; the last backup is not older than 30 days; other machines' backups waiting for `sync`. | Pushes commits that were not pushed; for waiting backups, says to run `sync`. |
+| `packages` | Every listed package is installed here; `warn` names the missing ones. Skipped off Debian. | Installs them, as `restore --packages` does. |
 
 - **Order.** Checks run in the order of the table; a check whose
   ground is missing is skipped with a note (no `socket` check without

@@ -59,6 +59,7 @@ pub fn sync(ctx: &Ctx, side: Option<Side>) -> Result<Report> {
     }
     repo.set_origin(Some(&remote))?;
     credentials(ctx, &settings, &mut repo, &remote);
+    let listed_before = settings.packages.debian.clone();
     // 2: this machine's changes, so the live files equal the last commit.
     backup::backup(ctx, &repo, &settings, &Options::default())?;
     let before = head(&repo)?;
@@ -134,12 +135,35 @@ pub fn sync(ctx: &Ctx, side: Option<Side>) -> Result<Report> {
             names.join(", ")
         ));
         check_and_reload(ctx);
+        new_packages(ctx, &listed_before);
     }
     super::log_action(
         &ctx.env,
         &format!("sync: {} file(s) in", report.incoming.len()),
     );
     Ok(report)
+}
+
+/// Names the packages the pulled config added that are missing here.
+/// Never installs them: `sync` does not run `sudo`.
+fn new_packages(ctx: &Ctx, before: &[String]) {
+    let after = backup_settings(ctx).packages.debian;
+    let added: Vec<String> = after.into_iter().filter(|n| !before.contains(n)).collect();
+    if added.is_empty() {
+        return;
+    }
+    let Some(deb) = crate::packages::debian(&ctx.env) else {
+        ctx.ui.say(crate::packages::UNSUPPORTED);
+        return;
+    };
+    let missing = deb.missing(&added);
+    if !missing.is_empty() {
+        ctx.ui.say(format!(
+            "The config lists packages not installed here: {}\n  \
+             `ri3-tool restore --packages` installs them",
+            missing.join(" ")
+        ));
+    }
 }
 
 /// `.config/ri3/config` as `config`, the way the report names files.

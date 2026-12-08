@@ -16,6 +16,9 @@ Options:
       --dry-run
           Show what would change, and change nothing
 
+      --packages
+          Only install the listed packages missing here; restore no file
+
   -y, --yes
           Answer questions with yes, for scripts
 

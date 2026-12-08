@@ -12,6 +12,11 @@ use crate::files;
 use crate::repo::{FILES, Repo};
 
 pub fn run(ctx: &Ctx, args: &RestoreArgs) -> Result<u8> {
+    if args.packages {
+        let settings = crate::packages::settings(ctx);
+        crate::packages::install_missing(ctx, &settings.packages.debian, true)?;
+        return Ok(0);
+    }
     let settings = backup_settings(ctx);
     let repo = open_repo(ctx, &settings)?;
     if !repo.has_commits() {

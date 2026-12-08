@@ -1,6 +1,7 @@
 //! `[backup]`: what `ri3-tool` backs up and where. `ri3` checks it but
 //! does not use it. See `spec/tool.md`, "Configuration".
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use serde::Deserialize;
@@ -63,6 +64,16 @@ pub struct Backup {
     pub max_size: u64,
     pub github: Option<Forge>,
     pub gitlab: Option<Forge>,
+    /// `[backup.packages]`: packages to install on a new machine.
+    pub packages: Packages,
+}
+
+/// `[backup.packages]`: names only, per package system. See
+/// `spec/tool.md`, "Packages".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Packages {
+    /// Debian (`apt`) package names, each once, in the order written.
+    pub debian: Vec<String>,
 }
 
 impl Default for Backup {
@@ -77,6 +88,7 @@ impl Default for Backup {
             max_size: DEFAULT_MAX_SIZE,
             github: None,
             gitlab: None,
+            packages: Packages::default(),
         }
     }
 }
@@ -109,6 +121,17 @@ pub(super) struct RawBackup {
     max_size: Option<Spanned<toml::Value>>,
     github: Option<RawForge>,
     gitlab: Option<RawForge>,
+    packages: Option<RawPackages>,
+}
+
+/// Other package systems load with a warning, so a config shared with a
+/// machine of another distribution still loads.
+#[derive(Deserialize, Default)]
+struct RawPackages {
+    #[serde(default)]
+    debian: Option<Vec<Spanned<String>>>,
+    #[serde(flatten)]
+    other: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -122,6 +145,7 @@ impl RawBackup {
     pub(super) fn build(
         self,
         at: impl Fn(Range<usize>, String) -> ConfigError,
+        warnings: &mut Vec<String>,
     ) -> Result<Backup, ConfigError> {
         let d = Backup::default();
         let mut sets = Vec::new();
@@ -160,6 +184,10 @@ impl RawBackup {
             }
             other => Ok(other.map(Spanned::into_inner)),
         };
+        let packages = match self.packages {
+            None => Packages::default(),
+            Some(p) => p.build(&at, warnings)?,
+        };
         Ok(Backup {
             repository: nonempty(self.repository, "repository")?,
             remote: nonempty(self.remote, "remote")?,
@@ -170,8 +198,67 @@ impl RawBackup {
             max_size,
             github: self.github.map(|f| f.build(&at)).transpose()?,
             gitlab: self.gitlab.map(|f| f.build(&at)).transpose()?,
+            packages,
         })
     }
+}
+
+impl RawPackages {
+    fn build(
+        self,
+        at: &impl Fn(Range<usize>, String) -> ConfigError,
+        warnings: &mut Vec<String>,
+    ) -> Result<Packages, ConfigError> {
+        for name in self.other.keys() {
+            warnings.push(format!(
+                "`[backup.packages] {name}` is not supported yet and is ignored; only `debian` is"
+            ));
+        }
+        let mut debian: Vec<String> = Vec::new();
+        for n in self.debian.unwrap_or_default() {
+            let name = n.get_ref();
+            if !valid_debian_name(name) {
+                return Err(at(
+                    n.span(),
+                    format!(
+                        "`{name}` is not a Debian package name: lower-case letters, digits \
+                         and + . -, starting with a letter or digit, optionally :<arch>"
+                    ),
+                ));
+            }
+            if debian.contains(name) {
+                warnings.push(format!("`[backup.packages] debian` lists `{name}` twice"));
+            } else {
+                debian.push(name.clone());
+            }
+        }
+        Ok(Packages { debian })
+    }
+}
+
+/// Debian's rule for a package name, `[a-z0-9][a-z0-9+.-]+`, with an
+/// optional `:<arch>`. No name that passes can reach `apt-get` as an
+/// option.
+pub fn valid_debian_name(name: &str) -> bool {
+    let (pkg, arch) = match name.split_once(':') {
+        Some((p, a)) => (p, Some(a)),
+        None => (name, None),
+    };
+    let mut chars = pkg.chars();
+    let first_ok = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let rest: Vec<char> = chars.collect();
+    let rest_ok = !rest.is_empty()
+        && rest
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '.' | '-'));
+    let arch_ok = arch.is_none_or(|a| {
+        a.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && a.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    });
+    first_ok && rest_ok && arch_ok
 }
 
 impl RawForge {
@@ -219,6 +306,11 @@ fn parse_token(text: &str) -> Result<TokenSource, String> {
 /// Only the `[backup]` section of a config `text`, so `ri3-tool` can
 /// work with a config that has an error elsewhere.
 pub fn parse_section(text: &str) -> Result<Backup, ConfigError> {
+    parse_section_warnings(text).map(|(b, _)| b)
+}
+
+/// [`parse_section`], with the warnings, each with its line.
+pub fn parse_section_warnings(text: &str) -> Result<(Backup, Vec<String>), ConfigError> {
     #[derive(Deserialize, Default)]
     #[serde(default)]
     struct Only {
@@ -234,7 +326,9 @@ pub fn parse_section(text: &str) -> Result<Backup, ConfigError> {
         message: e.message().trim().to_owned(),
         ..Default::default()
     })?;
-    only.backup.build(at)
+    let mut warnings = Vec::new();
+    let b = only.backup.build(at, &mut warnings)?;
+    Ok((b, warnings))
 }
 
 /// A path must be under `$HOME`: `~/…`, or absolute below `$HOME`.
@@ -332,6 +426,41 @@ mod tests {
         let b = parse_section("[keys]\nmod = \"Nope\"\n[backup]\npush = false\n").unwrap();
         assert!(!b.push);
         assert_eq!(parse_section("").unwrap(), Backup::default());
+    }
+
+    #[test]
+    fn packages() {
+        let c = Config::parse(
+            "[backup.packages]\ndebian = [\"alacritty\", \"g++\", \"libc6:i386\", \"ripgrep\", \"alacritty\"]\n\
+             fedora = [\"alacritty\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            c.backup.packages.debian,
+            ["alacritty", "g++", "libc6:i386", "ripgrep"]
+        );
+        assert_eq!(c.warnings.len(), 2, "{:?}", c.warnings);
+        assert!(c.warnings.iter().any(|w| w.contains("fedora")));
+        assert!(c.warnings.iter().any(|w| w.contains("twice")));
+        let (b, w) = parse_section_warnings("[backup.packages]\nnix = 1\n").unwrap();
+        assert!(b.packages.debian.is_empty());
+        assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn bad_package_names_have_their_line() {
+        for bad in ["-y", "Alacritty", "a", "foo bar", "x;rm", "foo:", "foo:AMD"] {
+            let e = Config::parse(&format!(
+                "[backup.packages]\ndebian = [\n  \"ok\",\n  {},\n]\n",
+                toml::Value::String(bad.into())
+            ))
+            .unwrap_err();
+            assert_eq!(e.line, Some(4), "{bad}: {e}");
+            assert!(e.message.contains("Debian package name"), "{e}");
+        }
+        for good in ["0ad", "fd-find", "libstdc++6", "python3.13", "wine32:i386"] {
+            assert!(valid_debian_name(good), "{good}");
+        }
     }
 
     #[test]

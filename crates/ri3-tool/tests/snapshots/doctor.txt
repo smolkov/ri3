@@ -6,7 +6,7 @@ Arguments:
   [CHECKS]...
           Only these checks
           
-          [possible values: config, themes, bindings, programs, startup, session, pam, runtime, socket, session-env, portals, xwayland, gpu, services, backup]
+          [possible values: config, themes, bindings, programs, startup, session, pam, runtime, socket, session-env, portals, xwayland, gpu, services, backup, packages]
 
 Options:
       --dry-run

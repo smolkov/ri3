@@ -1,5 +1,6 @@
 //! The commands, and what several of them share.
 
+pub mod add;
 pub mod backup;
 pub mod completions;
 pub mod diff;

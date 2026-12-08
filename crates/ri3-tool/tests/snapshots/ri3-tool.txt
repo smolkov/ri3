@@ -5,7 +5,7 @@ Usage: ri3-tool [OPTIONS] <COMMAND>
 Commands:
   init         Write a default config, install and activate the ri3 session, create the backup repository
   import       Turn an i3 or sway config into a ri3 config
-  backup       Copy the listed files into the repository and commit
+  backup       Copy the listed files into the repository and commit; `add` and `remove` change the list
   status       List files changed since the last backup, added or gone
   diff         Show the changes of the live files against a backup
   log          List the backups, newest first

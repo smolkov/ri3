@@ -1,0 +1,25 @@
+Create a private repository on GitHub and use it as the remote
+
+Usage: github [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]
+          The repository's name
+          
+          [default: desktop-config]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --public
+          Make it public: every backed-up file becomes readable by anyone
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

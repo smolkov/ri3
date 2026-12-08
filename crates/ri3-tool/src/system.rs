@@ -221,8 +221,9 @@ pub fn remove(ctx: &Ctx, path: &str) -> Result<bool> {
 }
 
 /// Runs `commands` as root, through `sudo`, else `pkexec`; with neither,
-/// or without a terminal, prints them. Shows them before they run.
-fn run_as_root(ctx: &Ctx, commands: &[Vec<String>]) -> Result<bool> {
+/// or without a terminal, prints them. Shows them before they run. Their
+/// output goes to the terminal.
+pub fn run_as_root(ctx: &Ctx, commands: &[Vec<String>]) -> Result<bool> {
     let helper = ["sudo", "pkexec"]
         .into_iter()
         .find(|h| ctx.env.which(h).is_some());
@@ -251,8 +252,13 @@ fn run_as_root(ctx: &Ctx, commands: &[Vec<String>]) -> Result<bool> {
             .status()
             .map_err(|e| ToolError::new(format!("cannot run sudo: {e}")))?;
         if !status.success() {
-            return Err(ToolError::new(format!("`{}` failed", c.join(" ")))
-                .hint("run the commands above by hand"));
+            let code = status
+                .code()
+                .map_or_else(|| "a signal".to_owned(), |c| format!("exit code {c}"));
+            return Err(
+                ToolError::new(format!("`{}` failed with {code}", c.join(" ")))
+                    .hint("run the commands above by hand"),
+            );
         }
     }
     Ok(true)

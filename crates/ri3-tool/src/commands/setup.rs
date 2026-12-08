@@ -133,6 +133,14 @@ pub fn run(ctx: &Ctx, args: &SetupArgs) -> Result<u8> {
             .say(format!("Wrote an empty host file, {}.", ctx.env.tilde(&h)));
     }
     super::log_action(&ctx.env, &format!("setup from {url}"));
+    // The packages the config lists, after asking. A failure does not
+    // undo the restore.
+    let settings = crate::packages::settings(ctx);
+    if let Err(e) = crate::packages::install_missing(ctx, &settings.packages.debian, true) {
+        ctx.ui.warn(format!(
+            "{e}\n  `ri3-tool restore --packages` installs them later"
+        ));
+    }
     // 5: the init steps after a config. A failure does not undo the restore.
     if let Err(e) = super::init::run_with(ctx, &init, true) {
         ctx.ui.warn(format!(

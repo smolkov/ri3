@@ -28,6 +28,7 @@ pub const NAMES: &[&str] = &[
     "gpu",
     "services",
     "backup",
+    "packages",
 ];
 
 /// What a check found.
@@ -65,6 +66,7 @@ pub enum Repair {
     ImportEnvironment,
     WritePortals,
     Push,
+    InstallPackages,
 }
 
 /// How to fix what a check found.
@@ -168,6 +170,7 @@ pub fn check(ctx: &Ctx, name: &str, earlier: &[Check]) -> Check {
         "gpu" => session::gpu(ctx),
         "services" => session::services(ctx),
         "backup" => backup::backup(ctx),
+        "packages" => packages(ctx),
         _ => Check::skip("unknown", format!("no check named `{name}`")),
     }
 }
@@ -253,7 +256,40 @@ fn repair(ctx: &Ctx, r: &Repair) -> Result<bool> {
             crate::files::write_file(&p, crate::system::PORTALS.as_bytes(), false).map(|()| false)
         }
         Repair::Push => backup::push(ctx).map(|()| false),
+        Repair::InstallPackages => {
+            let listed = crate::commands::backup_settings(ctx).packages.debian;
+            crate::packages::install_missing(ctx, &listed, false).map(|_| false)
+        }
     }
+}
+
+/// The `packages` check: every listed package is installed here.
+fn packages(ctx: &Ctx) -> Check {
+    let listed = crate::commands::backup_settings(ctx).packages.debian;
+    if listed.is_empty() {
+        return Check::ok("packages", "no packages listed");
+    }
+    let Some(deb) = crate::packages::debian(&ctx.env) else {
+        return Check::skip("packages", "only Debian is supported");
+    };
+    let missing = deb.missing(&listed);
+    if missing.is_empty() {
+        return Check::ok(
+            "packages",
+            format!("the {} listed package(s) are installed", listed.len()),
+        );
+    }
+    Check::warn(
+        "packages",
+        format!("listed, not installed here: {}", missing.join(", ")),
+    )
+    .auto(
+        format!(
+            "install them: sudo apt-get install -- {}",
+            missing.join(" ")
+        ),
+        Repair::InstallPackages,
+    )
 }
 
 pub fn run(ctx: &Ctx, args: &DoctorArgs) -> Result<u8> {

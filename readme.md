@@ -66,14 +66,30 @@ ri3-tool sync                   # back up, take the other machines' changes, pus
 ri3-tool setup github:me/desktop-config   # on the new machine
 ```
 
-What to back up is set in the config:
+What to back up is set in the config, or changed with `backup add` and
+`backup remove`, which take files, directories and Debian packages and
+tell them apart by themselves (`--path` or `--package` to force one):
+
+```sh
+ri3-tool backup add ~/.config/nvim/ alacritty ripgrep   # --now backs up right after
+ri3-tool backup remove ~/.config/nvim/lazy-lock.json ripgrep
+ri3-tool restore --packages     # install the listed packages missing here
+```
 
 ```toml
 [backup]
 sets    = ["ri3", "terminal", "shell"]   # also "gtk", "wm", "autostart"
 paths   = ["~/.config/nvim/"]
 exclude = ["*.log"]
+
+[backup.packages]
+debian = ["alacritty", "ripgrep"]        # names only; Debian and derivatives
 ```
+
+`setup` installs the listed packages that are missing, after asking
+once (`sudo apt-get install -- …`); `status` lists them as `P` lines,
+`doctor packages` checks them, and `backup remove` never uninstalls
+anything.
 
 Files that look like secrets (keys, tokens, `~/.ssh`) are never backed
 up. `ri3-tool completions --install` adds shell completion. Exit codes:

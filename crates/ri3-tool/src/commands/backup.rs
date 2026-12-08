@@ -74,10 +74,19 @@ fn manifest(ctx: &Ctx, settings: &Backup, allow: &[String]) -> String {
             .collect();
         format!("[{}]", quoted.join(", "))
     };
+    let system = if crate::packages::debian(&ctx.env).is_some() {
+        format!(
+            "packages-system = {}\n",
+            toml::Value::String(crate::packages::SYSTEM.into())
+        )
+    } else {
+        String::new()
+    };
     format!(
         "# What this backup holds. Written by ri3-tool; see `ri3-tool --help`.\n\
          ri3-version = {}\n\
          host = {}\n\
+         {system}\
          paths = {}\n\
          allow = {}\n",
         toml::Value::String(env!("CARGO_PKG_VERSION").into()),
