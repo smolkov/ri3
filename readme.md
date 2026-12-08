@@ -21,7 +21,7 @@ From source, for all users under `/usr/local`:
 
 ```sh
 sudo apt install libseat-dev libinput-dev libudev-dev libgbm-dev \
-  libxkbcommon-dev libpam0g-dev libpulse-dev pkg-config
+  libxkbcommon-dev libpam0g-dev libpulse-dev libclang-dev pkg-config
 ci/install.sh                # builds and installs, asks for sudo
 ci/install.sh --uninstall    # removes it again
 ```

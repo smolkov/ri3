@@ -18,7 +18,7 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates curl git \
             build-essential pkg-config dpkg-dev libudev-dev libinput-dev libseat-dev \
             libgbm-dev libdrm-dev libxkbcommon-dev libwayland-dev libegl-dev \
-            libpixman-1-dev libpam0g-dev libpulse-dev
+            libpixman-1-dev libpam0g-dev libpulse-dev libclang-dev
       - uses: actions/checkout@v4
       - name: The tag is the workspace version
         run: |

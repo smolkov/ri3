@@ -97,7 +97,8 @@ managers look, and all programs at once.
   `--uninstall` removes it only when unchanged.
 - The build needs Rust and the `-dev` libraries: `libseat-dev
   libinput-dev libudev-dev libgbm-dev libxkbcommon-dev libpam0g-dev
-  libpulse-dev pkg-config` on Debian.
+  libpulse-dev libclang-dev pkg-config` on Debian (`libclang` for
+  bindgen).
 
 ## Release
 
