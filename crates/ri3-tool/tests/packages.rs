@@ -334,4 +334,25 @@ fn completion_of_add_and_remove() {
     let rm = values(ri3_tool::complete::remove_item_in(&env, ""));
     assert!(rm.contains(&"ripgrep".to_owned()), "{rm:?}");
     assert!(rm.contains(&"~/.config/kanshi/config".to_owned()), "{rm:?}");
+    // Backed-up files one directory level at a time.
+    h.write(".config/ri3/themes/dark.toml", "");
+    h.ok("init --yes --no-system");
+    let rm = values(ri3_tool::complete::remove_item_in(&env, "~/.config/r"));
+    assert_eq!(rm, ["~/.config/ri3/"]);
+    let rm = values(ri3_tool::complete::remove_item_in(&env, "~/.config/ri3/"));
+    assert!(rm.contains(&"~/.config/ri3/themes/".to_owned()), "{rm:?}");
+    assert!(rm.contains(&"~/.config/ri3/config".to_owned()), "{rm:?}");
+    assert!(!rm.iter().any(|v| v.ends_with("dark.toml")), "{rm:?}");
+    // Live paths for words that start with `.`.
+    let rm = values(ri3_tool::complete::remove_item_in(&env, ".config/ka"));
+    assert_eq!(rm, [".config/kanshi/"]);
+}
+
+#[test]
+fn next_level_cuts_after_the_next_slash() {
+    let all = ["~/a/b/c", "~/a/b/d", "~/a/e", "~/f"].map(String::from);
+    let n = |p: &str| ri3_tool::complete::next_level(p, all.iter().cloned());
+    assert_eq!(n("~/"), ["~/a/", "~/f"]);
+    assert_eq!(n("~/a/"), ["~/a/b/", "~/a/e"]);
+    assert_eq!(n("~/a/b/c"), ["~/a/b/c"]);
 }

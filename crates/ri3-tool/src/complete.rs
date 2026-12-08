@@ -247,18 +247,57 @@ pub fn remove_item_in(env: &Env, prefix: &str) -> Vec<CompletionCandidate> {
             out.push(CompletionCandidate::new(p).help(Some("in paths".into())));
         }
     }
-    // Backed-up files as `~/…`: a bare `.config/…` would be taken as
-    // relative to the current directory.
+    // Backed-up files as `~/…`, one directory level at a time: a bare
+    // `.config/…` would be taken as relative to the current directory.
     if (prefix.is_empty() || prefix.starts_with('~'))
         && let Some(repo) = repo(env)
     {
         let wanted = if prefix.len() < 2 { "~/" } else { prefix };
-        for c in paths_in(&repo, "HEAD", wanted) {
-            let v = c.get_value().to_string_lossy().into_owned();
-            if seen.insert(v) {
-                out.push(c);
+        let files = repo.files_at("HEAD").unwrap_or_default();
+        let tilded = files.into_iter().map(|f| format!("~/{}", f.rel));
+        for v in next_level(wanted, tilded) {
+            let bare = v.trim_end_matches('/');
+            let listed = settings
+                .paths
+                .iter()
+                .any(|p| p.trim_end_matches('/') == bare);
+            if v.ends_with('/') && listed {
+                // A `paths` entry and its directory: only the directory,
+                // which completes further.
+                out.retain(|c| c.get_value().to_string_lossy() != bare);
+            }
+            if seen.insert(v.clone()) {
+                let help = if listed {
+                    Some("in paths".into())
+                } else {
+                    v.ends_with('/').then(|| "backed up".into())
+                };
+                out.push(CompletionCandidate::new(v).help(help));
             }
         }
+    } else if prefix.contains('/') || prefix.starts_with('.') {
+        // Live paths, as `remove` takes them too.
+        out.extend(files_in(env, prefix));
     }
+    out
+}
+
+/// The values of `all` that start with `prefix`, cut after the next `/`
+/// that follows it, each once: a directory stands for its files.
+pub fn next_level(prefix: &str, all: impl Iterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in all {
+        let Some(rest) = v.strip_prefix(prefix) else {
+            continue;
+        };
+        let cut = match rest.find('/') {
+            Some(i) => format!("{prefix}{}", rest.get(..=i).unwrap_or(rest)),
+            None => v.clone(),
+        };
+        if !out.contains(&cut) {
+            out.push(cut);
+        }
+    }
+    out.sort();
     out
 }

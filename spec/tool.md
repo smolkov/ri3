@@ -96,8 +96,8 @@ dynamic completion (feature `unstable-dynamic`, `CompleteEnv`):
   | Argument | Candidates |
   |----------|------------|
   | `<rev>` | Backups from `log`: short commit, date and message as help; `HEAD~N`; branches. |
-  | `<path\|package>…` of `backup add` | Files and directories; once the word has no `/`, also the installed packages (`dpkg-query`). |
-  | `<path\|package>…` of `backup remove` | The listed packages, `paths`, and the backed-up files as `~/…`. |
+  | `<path\|package>…` of `backup add` | Files and directories, one level at a time, a directory with its `/`; hidden ones once the word starts with `.`. A word without `/`, `~` or `.` also gets the installed packages (`dpkg-query`). |
+  | `<path\|package>…` of `backup remove` | The listed packages; the `paths` entries; the backed-up files as `~/…`, one directory level at a time (a `paths` entry that is a directory only once, with its `/`). A word that starts with `.` or has a `/` without `~` gets the live files, as for `add`. |
   | `<path>…` of `diff`, `restore`, `log` | Paths in the backup at the `<rev>` already typed, else at `HEAD`. |
     | `<remote>` of `setup` | `github:` and `gitlab:` prefixes, then the user's repositories when a token is stored. |
   | `<check>` of `doctor` | The check names. |
