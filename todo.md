@@ -24,7 +24,7 @@ by area.
       configs, backup, sync between machines (host file), diff, restore
       and setup of the desktop config
       with git, GitHub and GitLab; `doctor`; clap with dynamic shell
-      completion (`spec/tool.md`, needs an RFC)
+      completion (RFC 0011, draft)
 
 ## Manual tests
 
