@@ -11,9 +11,57 @@ marked **(proposal)**.
 - `reload` reads it again without restarting. An invalid file is
   rejected with the line and the reason, and the old config stays.
 - Every option has a default, so an empty file gives a working session.
+- A [host file](#host-file) next to it holds what belongs to this
+  machine only. **(later)**
 
 The format is TOML: well known, has a Rust parser, and gives clear
 errors. (Decided in [RFC 0001](../rfcs/0001-first-implementation.md).)
+
+## Host file
+
+**(later)** Built with [`ri3-tool`](tool.md), whose
+[sync](tool.md#sync) needs it.
+
+One config can be shared by several machines, through
+[`ri3-tool`](tool.md) or any other way of copying files. What belongs
+to one machine goes into its host file:
+`$XDG_CONFIG_HOME/ri3/hosts/<hostname>.toml`.
+
+```toml
+# ~/.config/ri3/hosts/laptop.toml
+[output."eDP-1"]
+scale = 2.0
+
+[workspace]
+output = { 9 = "eDP-1" }
+
+[input."SynPS/2 Synaptics TouchPad"]
+tap = true
+```
+
+- **`<hostname>`** is the machine's host name up to the first `.`, as
+  `gethostname` gives it. A name with other characters than letters,
+  digits, `-` and `_` loads no host file, with a warning in the log.
+- **Merging.** The host file takes the same sections as the config. It
+  is read after the config, and its values win, key by key, as in the
+  merging of [Displays](#displays): `[keys.bindings]` keeps the
+  config's bindings and adds or replaces those of the host file.
+  `[[startup]]` entries of the host file are started after those of
+  the config.
+- **Missing** is not an error: no host file means the config alone.
+- **Errors** are those of the config, with the host file's path and
+  line. `reload` reads both again; one invalid file rejects both, and
+  the old config stays.
+- **`get_config`** gives both paths, the host file's even when it does
+  not exist yet.
+- **What the settings window writes there:** settings that name a part
+  of this machine: `[output."…"]`, `[workspace] output`,
+  `[background."<match>"]` of one display, and `[input."<device name>"]`
+  of one device. When the config has the same key, the window removes
+  it there, so each setting is in one place. `[keyboard]`, the
+  `[input."type:…"]` tables and everything else stay in the config,
+  shared.
+- Other machines' host files in `hosts/` are not read.
 
 ## Keys
 

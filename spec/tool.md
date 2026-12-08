@@ -110,7 +110,7 @@ dynamic completion (feature `unstable-dynamic`, `CompleteEnv`):
 | `$XDG_DATA_HOME/ri3/backup/` | The backup repository (default; `[backup] repository`). |
 | `<repository>/files/` | The backed-up files, by their path under `$HOME`: `files/.config/ri3/config`. |
 | `<repository>/ri3-backup.toml` | What the backup holds: the list of paths, the `ri3` version, the host that last wrote it. |
-| `$XDG_STATE_HOME/ri3/tool.log` | One line per `backup`, `restore` and `setup`. |
+| `$XDG_STATE_HOME/ri3/tool.log` | One line per `backup`, `sync`, `restore` and `setup`. |
 
 Files are **copied**, not linked. The live files stay ordinary files,
 so a broken or missing repository never breaks the desktop.
@@ -184,7 +184,8 @@ user. They are never written into the config or the repository.
 | `ri3-tool diff [<rev>] [<path>…]` | Show the changes of the live files against a backup. |
 | `ri3-tool log [<path>]` | List the backups, newest first. |
 | `ri3-tool restore [<rev>] [<path>…]` | Put files back as they were in a backup. |
-| `ri3-tool setup <remote>` | Set up this machine from a remote backup. |
+| `ri3-tool sync [--ours\|--theirs]` | Back up, take the other machines' changes, push. |
+| `ri3-tool setup <remote>` | Set up this machine from a remote backup: restore it, install and activate the `ri3` session. |
 | `ri3-tool remote github\|gitlab [<name>]` | Create a private repository there and use it as the remote. |
 | `ri3-tool remote set <url>` / `remote none` | Use an existing remote, or none. |
 | `ri3-tool login github\|gitlab` | Store a token in the keyring and check it. |
@@ -280,8 +281,8 @@ without writing it again.
   | `font pango:<font>` | `[theme] font`. |
   | `client.focused` and the other `client.*` colours | `[theme.windows]`: border, title and title text of focused, unfocused and urgent. |
   | `default_border pixel <n>` | `[theme.windows] border-width`. |
-  | sway `output <name> mode\|scale\|pos\|transform\|disable` | `[output."<name>"]`. `bg` is reported (no background yet). |
-  | sway `input <id> <setting>` | `[input."<name>"]` for the settings `ri3` has; `type:` identifiers kept; `xkb_layout`, `xkb_variant`, `xkb_options`, `repeat_delay`, `repeat_rate` go to `[keyboard]`. |
+  | sway `output <name> mode\|scale\|pos\|transform\|disable` | `[output."<name>"]`, in the [host file](configuration.md#host-file). `bg` is reported (no background yet). |
+  | sway `input <id> <setting>` | `[input."<name>"]` for the settings `ri3` has, in the host file for a device name, in the config for `type:` identifiers (kept as they are); `xkb_layout`, `xkb_variant`, `xkb_options`, `repeat_delay`, `repeat_rate` go to `[keyboard]`. |
   | `bar { … }` | Dropped with a note: `ri3` has its own bar. A `status_command` is named, as a program the user may want in the bar later. |
 
 - **Commands** in bindings and `exec` lines are checked with the
@@ -363,8 +364,14 @@ in the repository, so `init` works from an installed binary alone.
 - Checks the `ri3` config first. An invalid config is still backed up,
   with a warning, so a broken state can be found later.
 - Keeps file modes (executable or not); owners and times are not kept.
+- Never touches the host files of other machines in `files/`; see
+  [Machines](#machines).
 - With a remote and `push = true`, pushes. A failed push keeps the
-  commit and says so; the next `backup` pushes again.
+  commit and says so; the next `backup` pushes again. When the push is
+  refused because another machine pushed first, it says to run
+  [`sync`](#sync). `backup` never pulls: a pull changes the repository
+  without changing the live files, and the next backup would then undo
+  the other machine's changes.
 
 ### diff and status
 
@@ -372,6 +379,8 @@ in the repository, so `init` works from an installed binary alone.
   unified diff, coloured on a terminal. It also lists files that are
   new or gone. `--stat` shows only the counts per file.
 - `status` is the short form: one line per file with `M`, `A` or `D`.
+  With a remote, it fetches first and also says how many backups of
+  other machines wait for `sync` (`3 to sync from desktop`).
 - `diff <rev1>..<rev2>` compares two backups.
 - With the `ri3` session running, `diff --apply-check` also says
   whether the live `ri3` config differs from what `ri3` has loaded
@@ -394,18 +403,71 @@ in the repository, so `init` works from an installed binary alone.
 
 ### setup
 
-For a new machine, or a new user account:
+For a new machine, or a new user account: one command, and the
+machine is ready to log in to `ri3` with the user's own config.
 
 1. Clones `<remote>` into the repository path. An existing repository
    there is an error, unless it has the same remote; then it pulls.
 2. Shows which files would be written and which live files would be
-   replaced, and asks.
+   replaced, then the [init](#init) steps it will run, and asks once.
 3. Runs `restore` of the newest backup, with the same safety backup of
-   what is replaced.
-4. Sets `[backup] remote` in the restored config if it was not there.
+   what is replaced. A backup without a `ri3` config gets the default
+   config of `init` step 1.
+4. Sets `[backup] remote` in the restored config if it was not there,
+   and writes an empty [host file](configuration.md#host-file) for this
+   machine when the backup has none.
+5. Runs the `init` steps that follow a config: user files, system
+   files, activate and check (steps 2, 3, 4 and 6), each skipped when
+   already done. The system files ask their own questions as in
+   `init`. Step 5 (the repository) is not needed: it was cloned.
+
+`--no-system` skips the system files and activate steps, as in `init`;
+`--dry-run` and `--yes` work as there. A failed `init` step does not
+undo the restore: `setup` reports it, and `init` or `doctor --fix`
+finishes it later.
 
 `<remote>` takes a URL, or `github:<user>/<repo>` and
 `gitlab:<user>/<repo>` as short forms.
+
+### sync
+
+Keeps several machines on the same config, through the remote. One
+branch, `main`, holds everything; what belongs to one machine is in its
+[host file](configuration.md#host-file).
+
+1. Without a remote: an error that says to add one (`remote`).
+2. **Back up** this machine's changes, as [`backup`](#backup) does,
+   without the push. After it the live files are the same as the last
+   commit, so step 4 can never overwrite an unsaved change.
+3. **Pull**: `git pull --rebase`. This machine's backups go on top of
+   the remote's.
+4. **Apply**: every file the pull changed is copied to its live place,
+   and one the pull removed is removed (it stays in the history, for
+   `restore`). Host files of other machines are not copied.
+5. **Push.**
+6. **Check and reload**: the `ri3` config, with this machine's host
+   file, is checked like `reload` does. When it is valid and the
+   session runs, `ri3` gets `reload`. When it is not, `sync` says so
+   and reloads nothing: the session keeps the config it has.
+7. **Report**: the files that came in, with `diff --stat`, and from
+   which machine (the host in the commit messages).
+
+**Conflicts.** Two machines changed the same file between two syncs,
+and git cannot merge the lines. `sync` then aborts the rebase, so the
+repository and the live files are as after step 2, and shows the
+conflicting files with both sides. The user picks:
+
+- `sync --ours`: this machine's version of each conflicting file wins;
+- `sync --theirs`: the remote's version wins;
+- or opens the repository with git and merges by hand, then runs
+  `sync` again.
+
+The choice is per file, never per line. The version that loses stays
+in the history. Host files never conflict: each machine writes only its
+own.
+
+**When.** `sync` runs when the user runs it. **(proposal)** Later, the
+backup timer runs it too, and the Backup page shows a *Sync* button.
 
 ### remote and login
 
@@ -452,7 +514,7 @@ and a fix: one `ri3-tool` can do, or a command for the user to run.
 | `xwayland` | `Xwayland` is installed. | None; prints the package to install. |
 | `gpu` | A DRM device the user may open (group `video` or a seat through logind), and whether a UI fell back to software drawing (the log line of [UI toolkit](architecture.md#ui-toolkit)). | None; explains. |
 | `services` | NetworkManager, BlueZ and the sound server answer on D-Bus, for the Wi-Fi, Bluetooth and Sound pages. | None; a missing one is `warn`, not `fail`. |
-| `backup` | `git` is installed; the repository exists and passes `git fsck`; the remote answers; the stored token works; the last backup is not older than 30 days. | Pushes commits that were not pushed. |
+| `backup` | `git` is installed; the repository exists and passes `git fsck`; the remote answers; the stored token works; the last backup is not older than 30 days; other machines' backups waiting for `sync`. | Pushes commits that were not pushed; for waiting backups, says to run `sync`. |
 
 - **Order.** Checks run in the order of the table; a check whose
   ground is missing is skipped with a note (no `socket` check without
@@ -475,11 +537,26 @@ and a fix: one `ri3-tool` can do, or a command for the user to run.
 
 ## Machines
 
-One repository can hold the config of several machines. **(proposal)**
-Each machine backs up to its own branch, named after the host
-(`host/<hostname>`); `main` holds what the user shares. `setup` asks
-which branch to start from. Settings that differ per machine, such as
-`[output.*]`, then stay on their own branch.
+One repository holds the config of all the user's machines, on one
+branch, `main`.
+
+- **Shared:** everything listed, including the `ri3` config.
+- **Per machine:** the [host file](configuration.md#host-file),
+  `files/.config/ri3/hosts/<hostname>.toml`. `ri3` reads only its
+  own, so all of them can be in the repository. `backup` writes only
+  this machine's host file and never removes another's; `restore` and
+  `sync` copy only this machine's to its live place.
+- **A new machine:** `setup` writes an empty host file for it, so
+  `ri3` starts with default displays and inputs until the user sets
+  them.
+- **Moving a setting** between the shared config and the host file is
+  done in the files, by hand or by the settings window; the next
+  `backup` or `sync` takes it.
+- `import` of a sway config writes its `output` and device `input`
+  lines into the host file, the rest into the config.
+- Two machines with the same host name share a host file. `doctor`
+  warns when the repository's history shows two machines with the same
+  name. **(proposal)**
 
 ## Exit codes
 
@@ -503,6 +580,4 @@ which branch to start from. Settings that differ per machine, such as
 
 ## Open questions
 
-- One branch per machine, or one branch with a per-host include file?
-- Should `setup` run the system and activate steps of `init` too, so a
-  new machine is ready in one command?
+None at the moment.
