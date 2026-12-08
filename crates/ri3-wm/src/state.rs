@@ -7,12 +7,13 @@ use std::process::Command as Process;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ri3_core::command::{self, Command, Effect};
+use ri3_core::command::{self, Command, Effect, UiAction};
 use ri3_core::config::{Config, ConfigError, DEFAULT_MODE};
 use ri3_core::geometry::Rect;
 use ri3_core::idle::IdleTimer;
 use ri3_core::ipc::{Event, EventKind, SOCKET_ENV};
 use ri3_core::keys::Key;
+use ri3_core::notice::Notice;
 use ri3_core::tree::{Tree, WindowId, WindowInfo};
 use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
 use smithay::input::keyboard::{Keycode, XkbConfig, xkb};
@@ -122,6 +123,10 @@ pub struct Ri3 {
     pub session_theme: Option<String>,
     /// Text the last command printed, for the IPC reply.
     pub command_output: Option<String>,
+    /// `ri3`'s notices waiting for `ri3-status`.
+    pub held_notices: crate::notices::Held,
+    /// Where startup programs that cannot start are reported.
+    pub startup_failures: Option<smithay::reexports::calloop::channel::Sender<(String, String)>>,
 }
 
 impl Ri3 {
@@ -221,6 +226,8 @@ impl Ri3 {
             theme,
             session_theme: None,
             command_output: None,
+            held_notices: crate::notices::Held::default(),
+            startup_failures: None,
         })
     }
 
@@ -428,7 +435,19 @@ impl Ri3 {
                 self.stop_runner();
                 self.loop_signal.stop();
             }
-            Effect::Reload => self.reload_config()?,
+            Effect::Reload => {
+                // The `reload` command, from any source, tells how it
+                // went; reloads inside other commands do not.
+                let result = self.reload_and_tell();
+                let notice = match &result {
+                    Ok(()) => Notice::reloaded(&self.config.warnings),
+                    Err(e) => Notice::reload_failed(&e.to_string()),
+                };
+                self.notice(&notice);
+                result.map_err(reload_error)?;
+            }
+            Effect::Notice(notice) => self.notify(&notice)?,
+            Effect::Power(action) => self.power(action)?,
             Effect::Theme(t) => self.theme_command(&t)?,
             Effect::Mode(m) => {
                 if !self.config.modes.contains_key(&m) {
@@ -442,7 +461,10 @@ impl Ri3 {
                 if !self.ipc.has_subscriber(EventKind::Ui) {
                     return Err(format!("`{}`: no ri3-status is running", action.name()));
                 }
-                let output = self.tree.output_name(self.tree.focused_output()).to_owned();
+                if action == UiAction::SessionDialog {
+                    return self.session_dialog();
+                }
+                let output = self.focused_output_name();
                 self.emit(&[Event::ui(action, output)]);
             }
             Effect::Runner => self.toggle_runner()?,
@@ -494,10 +516,12 @@ impl Ri3 {
     /// `reload`: reads the config again and tells everyone who follows
     /// it. On error the old config stays.
     pub fn reload_config(&mut self) -> Result<(), String> {
+        self.reload_and_tell().map_err(reload_error)
+    }
+
+    fn reload_and_tell(&mut self) -> Result<(), ConfigError> {
         let old_bar = self.config.bar.clone();
-        if let Err(e) = self.reload() {
-            return Err(format!("reload: {e}; the old config stays"));
-        }
+        self.reload()?;
         self.emit(&[Event::Reload]);
         if self.config.bar != old_bar {
             self.emit(&[Event::Bar]);
@@ -563,6 +587,11 @@ impl Ri3 {
         info!("config reloaded");
         Ok(())
     }
+}
+
+/// The error of a failed `reload`, as its reply says it.
+fn reload_error(e: ConfigError) -> String {
+    format!("reload: {e}; the old config stays")
 }
 
 pub fn xkb_config(config: &Config) -> XkbConfig<'_> {

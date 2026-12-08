@@ -121,6 +121,9 @@ mode = "default"       # "default", "ask-all" (ask for everything), or "read-onl
 # The first rule that matches decides. No match means "ask".
 deny = [
   "ri3_command(exit)",
+  "ri3_command(suspend)",
+  "ri3_command(reboot)",
+  "ri3_command(poweroff)",
   "ri3_command(exec *)",
   "shell",
   "read_file(~/.ssh/**)",
@@ -203,7 +206,9 @@ With no `[agent.permissions]` section:
   switching workspaces.
 - **Asked:** every other `ri3_command`, `edit_config`, `launch_app`,
   the `change` side of the settings tools, `read_file`, and MCP tools.
-- **Denied:** `ri3_command(exit)`, `ri3_command(exec *)`, `write_file`,
+- **Denied:** `ri3_command(exit)`, `ri3_command(suspend)`,
+  `ri3_command(reboot)`, `ri3_command(poweroff)`,
+  `ri3_command(exec *)`, `write_file`,
   `shell`, `screenshot`.
 
 ### Audit log

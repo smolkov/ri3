@@ -190,6 +190,13 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
         None => line(&format!("# terminal = {}", q(&d.runner.terminal))),
     }
     line("");
+    line("[notices]");
+    line("# Short messages in a corner: reload results, startup errors, `notify`.");
+    line("# false sends them to the log only.");
+    line(&format!("# enabled = {}", d.notices.enabled));
+    line("# Seconds an info notice stays; a warning twice that, an error until clicked.");
+    line(&format!("# timeout = {}", d.notices.timeout.as_secs()));
+    line("");
     line("[lock]");
     line("# The lock screen program.");
     line(&format!("# command = {}", q(&d.lock.command)));

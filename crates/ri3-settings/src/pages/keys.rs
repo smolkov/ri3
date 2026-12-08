@@ -705,12 +705,16 @@ impl Keys {
                         .map(|(b, _)| b.text.as_str())
                         .collect();
                     let missing: Vec<&str> = [
-                        ("exec", "open a terminal"),
-                        ("command-panel", "open the command panel"),
-                        ("exit", "exit"),
+                        (&["exec"][..], "open a terminal"),
+                        (&["command-panel"][..], "open the command panel"),
+                        (&["exit", "session-dialog"][..], "exit"),
                     ]
                     .iter()
-                    .filter(|(cmd, _)| !custom.iter().any(|t| t.starts_with(cmd)))
+                    .filter(|(cmds, _)| {
+                        !custom
+                            .iter()
+                            .any(|t| cmds.iter().any(|cmd| t.starts_with(cmd)))
+                    })
                     .map(|(_, what)| *what)
                     .collect();
                     if missing.is_empty() {

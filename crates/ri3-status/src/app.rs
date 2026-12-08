@@ -22,11 +22,15 @@ use serde_json::Value;
 use tracing::{debug, info, warn};
 
 use crate::blocks::{self, Level};
+use crate::dialog::{self, Dialog};
 use crate::ipc::{Client, Incoming};
 use crate::model::{Model, Refresh, click_command, scroll_command};
+use crate::notices::{self, Notices};
 use crate::panels::commands::{self, Commands, Outcome};
 use crate::panels::themes::{self, Themes};
 use crate::panels::{self, Change, Kind, Metrics, Open, Panels, Place};
+use ri3_core::command::PowerAction;
+use ri3_core::notice::Level as NoticeLevel;
 use ri3_services::{sound, wifi};
 
 #[to_layer_message(multi)]
@@ -61,6 +65,56 @@ pub enum Message {
     Theme(Resolved),
     /// The time the sound has to come back after a restart is up.
     SoundRestartWaited,
+    /// Time passed while a notice's timer runs.
+    NoticeTick,
+    /// A click on a notice.
+    NoticeClose(u64),
+    /// The pointer moved onto (`true`) or off a notice.
+    NoticeHover(u64, bool),
+    /// A click on the session dialog's button `i`.
+    DialogPress(usize),
+    /// Run a command of the session dialog, after its surface is gone.
+    DialogRun(&'static str),
+}
+
+/// How often notice timers are counted down.
+const NOTICE_TICK: Duration = Duration::from_millis(200);
+
+/// A tick every [`NOTICE_TICK`], while subscribed.
+fn notice_ticks() -> impl iced::futures::Stream<Item = ()> {
+    use iced::futures::{SinkExt, StreamExt};
+    iced::stream::channel(1, async |mut out| {
+        let (tx, mut rx) = iced::futures::channel::mpsc::unbounded();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(NOTICE_TICK);
+                if tx.unbounded_send(()).is_err() {
+                    return;
+                }
+            }
+        });
+        while rx.next().await.is_some() {
+            if out.send(()).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// A notice's surface.
+#[derive(Clone, Copy, Debug)]
+struct NoticeSurface {
+    id: IcedId,
+    height: u32,
+    /// The distance from the corner.
+    offset: u32,
+}
+
+/// The session dialog and its surface.
+#[derive(Clone, Debug)]
+struct DialogSurface {
+    dialog: Dialog,
+    id: IcedId,
 }
 
 /// How long the sound has to come back after the restart command ends:
@@ -141,6 +195,12 @@ pub struct Bar {
     commands: Option<Commands>,
     /// The theme panel's list, while it is open.
     themes: Option<Themes>,
+    notices: Notices,
+    /// Each notice's surface, by notice id.
+    notice_surfaces: BTreeMap<u64, NoticeSurface>,
+    /// When notice timers were last counted down.
+    last_tick: std::time::Instant,
+    dialog: Option<DialogSurface>,
 }
 
 pub fn run() -> Result<(), String> {
@@ -170,7 +230,13 @@ pub fn run() -> Result<(), String> {
         text_color: t.palette().text,
     })
     .subscription(|bar: &Bar| {
+        let ticks = if bar.notices.ticking() {
+            Subscription::run(notice_ticks).map(|()| Message::NoticeTick)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            ticks,
             Subscription::run(crate::ipc::events).map(Message::Ipc),
             Subscription::run_with(bar.config.blocks.clone(), blocks::stream).map(Message::Block),
             Subscription::run(sound::stream).map(Message::Sound),
@@ -294,6 +360,64 @@ fn panel_settings(output: &str, place: Place, height: u32) -> NewLayerShellSetti
     }
 }
 
+/// A notice's layer-shell settings: in the output's top-right corner
+/// (bottom-right with the bar at the bottom), under the bar, `offset`
+/// pixels in for the newer notices; it never takes the keyboard.
+fn notice_settings(
+    output: Option<&str>,
+    bottom: bool,
+    height: u32,
+    offset: u32,
+) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((notices::WIDTH, height)),
+        layer: Layer::Overlay,
+        anchor: notice_anchor(bottom),
+        exclusive_zone: Some(0),
+        margin: Some(notice_margin(bottom, offset)),
+        keyboard_interactivity: KeyboardInteractivity::None,
+        output_option: output.map_or(OutputOption::Active, |o| {
+            OutputOption::OutputName(o.to_owned())
+        }),
+        events_transparent: false,
+        namespace: Some("ri3-notice".into()),
+    }
+}
+
+fn notice_anchor(bottom: bool) -> Anchor {
+    if bottom {
+        Anchor::Bottom | Anchor::Right
+    } else {
+        Anchor::Top | Anchor::Right
+    }
+}
+
+fn notice_margin(bottom: bool, offset: u32) -> (i32, i32, i32, i32) {
+    let pad = notices::PAD as i32;
+    let edge = pad + i32::try_from(offset).unwrap_or(0);
+    if bottom {
+        (0, pad, edge, 0)
+    } else {
+        (edge, pad, 0, 0)
+    }
+}
+
+/// The session dialog's layer-shell settings: in the middle of the
+/// output, above everything, with the keyboard until it is answered.
+fn dialog_settings(output: &str, width: u32, height: u32) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        size: Some((width, height)),
+        layer: Layer::Overlay,
+        anchor: Anchor::empty(),
+        exclusive_zone: Some(0),
+        margin: Some((0, 0, 0, 0)),
+        keyboard_interactivity: KeyboardInteractivity::Exclusive,
+        output_option: OutputOption::OutputName(output.to_owned()),
+        events_transparent: false,
+        namespace: Some("ri3-dialog".into()),
+    }
+}
+
 /// The command panel's layer-shell settings: placed like the runner, at
 /// the top of the output, a fifth of its height down.
 fn commands_settings(output: &str, size: Size, width: u32, height: u32) -> NewLayerShellSettings {
@@ -339,6 +463,10 @@ impl Bar {
             wifi_panel: panels::wifi::Panel::default(),
             commands: None,
             themes: None,
+            notices: Notices::default(),
+            notice_surfaces: BTreeMap::new(),
+            last_tick: std::time::Instant::now(),
+            dialog: None,
         };
         bar.refresh(Refresh {
             workspaces: true,
@@ -535,6 +663,43 @@ impl Bar {
                 Task::none()
             }
             Message::Key(key) => self.key(&key),
+            Message::NoticeTick => {
+                let now = std::time::Instant::now();
+                let passed = now.duration_since(self.last_tick);
+                self.last_tick = now;
+                let gone = self.notices.tick(passed);
+                self.notices_gone(&gone)
+            }
+            Message::NoticeClose(id) => {
+                self.notices.close(id);
+                self.notices_gone(&[id])
+            }
+            Message::NoticeHover(id, on) => {
+                self.restart_ticks();
+                self.notices.hover(id, on);
+                Task::none()
+            }
+            Message::DialogPress(i) => {
+                let outcome = match &mut self.dialog {
+                    Some(d) => d.dialog.choose(i),
+                    None => return Task::none(),
+                };
+                self.dialog_outcome(outcome)
+            }
+            Message::DialogRun(command) => {
+                info!("session dialog: `{command}`");
+                if let Err(e) = self.client.command(command) {
+                    warn!("`{command}`: {e}");
+                    let output = self.focused_output();
+                    return self.show_notice(
+                        NoticeLevel::Error,
+                        &format!("`{command}` failed\n{e}"),
+                        &output,
+                        None,
+                    );
+                }
+                Task::none()
+            }
             Message::KeyboardLost(id) => {
                 debug!("keyboard lost");
                 // Only a panel ever has the keyboard: ri3 gives it to the
@@ -601,6 +766,10 @@ impl Bar {
     }
 
     fn key(&mut self, key: &panels::Key) -> Task<Message> {
+        if let Some(d) = &mut self.dialog {
+            let outcome = d.dialog.key(key);
+            return self.dialog_outcome(outcome);
+        }
         let Some(open) = &self.panels.open else {
             return Task::none();
         };
@@ -676,7 +845,10 @@ impl Bar {
 
     /// The colours of surface `id`: the bar's, or the panels'.
     fn palette_of(&self, id: IcedId) -> &Theme {
-        if self.panel.as_ref().is_some_and(|p| p.id == id) {
+        if self.panel.as_ref().is_some_and(|p| p.id == id)
+            || self.dialog.as_ref().is_some_and(|d| d.id == id)
+            || self.notice_surfaces.values().any(|s| s.id == id)
+        {
             &self.panel_theme
         } else {
             &self.theme
@@ -983,6 +1155,167 @@ impl Bar {
         panels::place(bar, block, width)
     }
 
+    /// A `notice` event from ri3.
+    fn notice_event(&mut self, event: &Value) -> Task<Message> {
+        let level: NoticeLevel = serde_json::from_value(event["level"].clone()).unwrap_or_default();
+        let text = event["text"].as_str().unwrap_or_default();
+        let output = event["output"].as_str().unwrap_or_default().to_owned();
+        let timeout = event["timeout"].as_u64().map(Duration::from_secs);
+        self.show_notice(level, text, &output, timeout)
+    }
+
+    /// The output for notices of this program: the dialog's, or the
+    /// first one.
+    fn focused_output(&self) -> String {
+        self.dialog
+            .as_ref()
+            .map(|d| d.dialog.output.clone())
+            .or_else(|| self.outputs.keys().next().cloned())
+            .unwrap_or_default()
+    }
+
+    /// Counting starts again now, when no timer ran before.
+    fn restart_ticks(&mut self) {
+        if !self.notices.ticking() {
+            self.last_tick = std::time::Instant::now();
+        }
+    }
+
+    /// Shows a notice: a new surface, or the one with the same text.
+    fn show_notice(
+        &mut self,
+        level: NoticeLevel,
+        text: &str,
+        output: &str,
+        timeout: Option<Duration>,
+    ) -> Task<Message> {
+        self.restart_ticks();
+        let mut tasks = Vec::new();
+        let mut gone = Vec::new();
+        for change in self.notices.push(level, text, output, timeout) {
+            match change {
+                notices::Change::Added(n) => {
+                    let height = self.notice_height(n);
+                    let id = IcedId::unique();
+                    self.notice_surfaces.insert(
+                        n,
+                        NoticeSurface {
+                            id,
+                            height,
+                            offset: 0,
+                        },
+                    );
+                    let known = self.outputs.contains_key(output).then_some(output);
+                    tasks.push(Task::done(Message::NewLayerShell {
+                        settings: notice_settings(known, self.notices_at_bottom(), height, 0),
+                        id,
+                    }));
+                }
+                notices::Change::Repeated(_) => {}
+                notices::Change::Removed(n) => gone.push(n),
+            }
+        }
+        tasks.push(self.notices_gone(&gone));
+        Task::batch(tasks)
+    }
+
+    /// Removes the surfaces of notices that went, and moves and resizes
+    /// the others to fit.
+    fn notices_gone(&mut self, gone: &[u64]) -> Task<Message> {
+        let mut tasks = Vec::new();
+        for n in gone {
+            if let Some(s) = self.notice_surfaces.remove(n) {
+                tasks.push(Task::done(Message::RemoveWindow(s.id)));
+            }
+        }
+        let heights: BTreeMap<u64, u32> = self
+            .notices
+            .list()
+            .iter()
+            .map(|n| (n.id, self.notice_height(n.id)))
+            .collect();
+        let bottom = self.notices_at_bottom();
+        for n in self.notices.list() {
+            let offset = self
+                .notices
+                .offset(n.id, |m| heights.get(&m.id).copied().unwrap_or(0));
+            let height = heights.get(&n.id).copied().unwrap_or(0);
+            let Some(s) = self.notice_surfaces.get_mut(&n.id) else {
+                continue;
+            };
+            if s.height != height {
+                s.height = height;
+                tasks.push(Task::done(Message::SizeChange {
+                    id: s.id,
+                    size: (notices::WIDTH, height),
+                }));
+            }
+            if s.offset != offset {
+                s.offset = offset;
+                tasks.push(Task::done(Message::MarginChange {
+                    id: s.id,
+                    margin: notice_margin(bottom, offset),
+                }));
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    fn notice_height(&self, n: u64) -> u32 {
+        self.notices.get(n).map_or(0, |shown| {
+            notices::Layout::new(shown, self.font, self.size()).height(self.size())
+        })
+    }
+
+    /// Notices go to the bottom corner when the bar is at the bottom.
+    fn notices_at_bottom(&self) -> bool {
+        self.config.enabled && self.config.position == Position::Bottom
+    }
+
+    /// `session-dialog`: opens the dialog on `output`, or closes it.
+    fn toggle_dialog(&mut self, output: &str, actions: &[PowerAction]) -> Task<Message> {
+        if self.dialog.is_some() {
+            return self.close_dialog();
+        }
+        info!("session dialog on {output}");
+        // A panel would lose the keyboard to it anyway.
+        let close = self.panels.close();
+        let close = self.apply(close);
+        let d = Dialog::new(output, actions);
+        let (width, height) = dialog::size(&d, self.font, self.size());
+        let id = IcedId::unique();
+        self.dialog = Some(DialogSurface { dialog: d, id });
+        Task::batch([
+            close,
+            Task::done(Message::NewLayerShell {
+                settings: dialog_settings(output, width, height),
+                id,
+            }),
+        ])
+    }
+
+    fn close_dialog(&mut self) -> Task<Message> {
+        match self.dialog.take() {
+            Some(d) => {
+                debug!("session dialog closed");
+                Task::done(Message::RemoveWindow(d.id))
+            }
+            None => Task::none(),
+        }
+    }
+
+    /// Carries out a key or click in the dialog: an action closes it
+    /// first, so the keyboard is back before the command runs.
+    fn dialog_outcome(&mut self, outcome: dialog::Outcome) -> Task<Message> {
+        match outcome {
+            dialog::Outcome::None => Task::none(),
+            dialog::Outcome::Close => self.close_dialog(),
+            dialog::Outcome::Run(command) => self
+                .close_dialog()
+                .chain(Task::done(Message::DialogRun(command))),
+        }
+    }
+
     fn on_event(&mut self, event: &Value) -> Task<Message> {
         match event["event"].as_str() {
             Some("output") => {
@@ -997,7 +1330,22 @@ impl Bar {
                     Some("removed") => {
                         self.outputs.remove(&name);
                         let change = self.panels.output_removed(&name);
-                        Task::batch([self.apply(change), self.close(&name)])
+                        let gone = self.notices.output_removed(&name);
+                        let dialog = if self
+                            .dialog
+                            .as_ref()
+                            .is_some_and(|d| d.dialog.output == name)
+                        {
+                            self.close_dialog()
+                        } else {
+                            Task::none()
+                        };
+                        Task::batch([
+                            self.apply(change),
+                            self.close(&name),
+                            self.notices_gone(&gone),
+                            dialog,
+                        ])
                     }
                     _ => Task::none(),
                 }
@@ -1008,6 +1356,8 @@ impl Bar {
                 Task::none()
             }
             Some("ui") => self.ui(event),
+            Some("notice") => self.notice_event(event),
+            Some("lock") if event["change"] == "locked" => self.close_dialog(),
             _ => Task::none(),
         }
     }
@@ -1040,6 +1390,18 @@ impl Bar {
             UiAction::ThemePanel => {
                 let change = self.panels.command(Kind::Themes, &output);
                 return self.apply(change);
+            }
+            UiAction::SessionDialog => {
+                let actions: Vec<PowerAction> = event["actions"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .filter_map(PowerAction::from_name)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                return self.toggle_dialog(&output, &actions);
             }
         };
         self.sound_command(command);
@@ -1152,6 +1514,30 @@ impl Bar {
             && p.id == id
         {
             return self.panel_view();
+        }
+        if let Some(d) = &self.dialog
+            && d.id == id
+        {
+            return dialog::view(
+                &d.dialog,
+                &self.panel_theme,
+                self.font,
+                self.size(),
+                Message::DialogPress,
+            );
+        }
+        if let Some((&n, _)) = self.notice_surfaces.iter().find(|(_, s)| s.id == id) {
+            return match self.notices.get(n) {
+                Some(shown) => notices::view(
+                    shown,
+                    &self.panel_theme,
+                    self.font,
+                    self.size(),
+                    Message::NoticeClose(n),
+                    move |on| Message::NoticeHover(n, on),
+                ),
+                None => iced::widget::Space::new().into(),
+            };
         }
         let output = self
             .surfaces

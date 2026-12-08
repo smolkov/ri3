@@ -36,11 +36,16 @@
 //! {"event":"ui","action":"sound-panel","output":"DP-1"}
 //!     a quick panel or sound command for `ri3-status` (see
 //!     `command::UiAction`); `output` is the focused one
+//! {"event":"ui","action":"session-dialog","output":"DP-1","actions":["suspend","poweroff"]}
+//!     the session dialog, with the power actions logind allows
 //! {"event":"lock","change":"locked"}
 //!     change: locked, unlocked
 //! {"event":"settings","page":"input"}          `settings` while ri3-settings runs
 //! {"event":"input","name":"Logitech G502"}     a device was used (at most every 200 ms)
 //! {"event":"keys","keys":"Super+Shift+p"}      the recorded keys, or null (Escape)
+//! {"event":"notice","level":"error","text":"…","output":"DP-1","timeout":null}
+//!     a notice for `ri3-status` to show (`notice::Level`); `output` the
+//!     focused one; `timeout` the seconds it stays, null until clicked
 //! ```
 //!
 //! The root of `get_tree` also has `layer_focus`: the namespace of the
@@ -125,10 +130,11 @@ pub enum EventKind {
     Input,
     Keys,
     Theme,
+    Notice,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Window,
         Self::Workspace,
         Self::Mode,
@@ -141,6 +147,7 @@ impl EventKind {
         Self::Input,
         Self::Keys,
         Self::Theme,
+        Self::Notice,
     ];
 }
 
@@ -238,9 +245,13 @@ pub enum Event {
     },
     Bar,
     /// `action` is a [`UiAction`] name; `output` the focused output.
+    /// For `session-dialog`, `actions` are the power actions logind
+    /// allows (`suspend`, `reboot`, `poweroff`).
     Ui {
         action: &'static str,
         output: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        actions: Option<Vec<&'static str>>,
     },
     /// `change` is `locked` or `unlocked`.
     Lock {
@@ -265,6 +276,14 @@ pub enum Event {
     Theme {
         theme: Box<crate::theme::Resolved>,
     },
+    /// A notice for `ri3-status` to show on `output`, the focused one;
+    /// `timeout` in seconds, `None` until clicked.
+    Notice {
+        level: crate::notice::Level,
+        text: String,
+        output: String,
+        timeout: Option<u64>,
+    },
 }
 
 impl Event {
@@ -282,6 +301,7 @@ impl Event {
             Self::Input { .. } => EventKind::Input,
             Self::Keys { .. } => EventKind::Keys,
             Self::Theme { .. } => EventKind::Theme,
+            Self::Notice { .. } => EventKind::Notice,
         }
     }
 
@@ -291,10 +311,39 @@ impl Event {
         }
     }
 
+    /// The `notice` event for `notice` on `output`; `base` is
+    /// `[notices] timeout`.
+    pub fn notice(
+        notice: &crate::notice::Notice,
+        output: impl Into<String>,
+        base: std::time::Duration,
+    ) -> Self {
+        Self::Notice {
+            level: notice.level,
+            text: notice.text.clone(),
+            output: output.into(),
+            timeout: notice.level.timeout(base).map(|t| t.as_secs()),
+        }
+    }
+
+    /// The `ui` event that opens the session dialog on `output`, with
+    /// the power actions logind allows.
+    pub fn session_dialog(
+        output: impl Into<String>,
+        actions: &[crate::command::PowerAction],
+    ) -> Self {
+        Self::Ui {
+            action: UiAction::SessionDialog.name(),
+            output: output.into(),
+            actions: Some(actions.iter().map(|a| a.name()).collect()),
+        }
+    }
+
     pub fn ui(action: UiAction, output: impl Into<String>) -> Self {
         Self::Ui {
             action: action.name(),
             output: output.into(),
+            actions: None,
         }
     }
 }

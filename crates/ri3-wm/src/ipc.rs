@@ -259,6 +259,8 @@ impl Ri3 {
         }
         let held = std::mem::take(&mut self.ipc.held);
         self.emit(&held);
+        // A client that just subscribed to notices gets those held.
+        self.flush_notices();
         keep
     }
 

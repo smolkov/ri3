@@ -328,3 +328,40 @@ fn config_path_and_the_settings_event() {
         Some("{\"event\":\"settings\",\"page\":\"input\"}\n")
     );
 }
+
+#[test]
+fn the_notice_event() {
+    use crate::notice::{Level, Notice};
+    let base = std::time::Duration::from_secs(3);
+    let mut s = state();
+    let mut c = Connection::default();
+    ask(
+        &mut c,
+        &mut s,
+        r#"{"type":"subscribe","events":["notice"]}"#,
+    );
+    let error = Event::notice(&Notice::reload_failed("line 12: x"), "DP-1", base);
+    assert_eq!(
+        c.event_line(&error).as_deref(),
+        Some(
+            "{\"event\":\"notice\",\"level\":\"error\",\"text\":\"Config not reloaded\\nline 12: x; the old config stays\",\"output\":\"DP-1\",\"timeout\":null}\n"
+        )
+    );
+    let info = Event::notice(&Notice::new(Level::Info, "hi"), "DP-1", base);
+    assert!(c.event_line(&info).unwrap().contains("\"timeout\":3"));
+    let warning = Event::notice(&Notice::new(Level::Warning, "hm"), "DP-1", base);
+    assert!(c.event_line(&warning).unwrap().contains("\"timeout\":6"));
+    assert_eq!(c.event_line(&Event::Reload), None);
+}
+
+#[test]
+fn the_session_dialog_event_lists_the_power_actions() {
+    use crate::command::PowerAction;
+    let e = Event::session_dialog("DP-1", &[PowerAction::Suspend, PowerAction::PowerOff]);
+    assert_eq!(
+        event_line(&e),
+        "{\"event\":\"ui\",\"action\":\"session-dialog\",\"output\":\"DP-1\",\"actions\":[\"suspend\",\"poweroff\"]}\n"
+    );
+    let none = Event::session_dialog("DP-1", &[]);
+    assert!(event_line(&none).contains("\"actions\":[]"));
+}

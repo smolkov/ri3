@@ -1,7 +1,7 @@
 # Notices and dialogs
 
 - RFC: 0013
-- Status: draft
+- Status: done
 - Spec: [configuration](../spec/configuration.md) (`reload`, startup
   errors), [status bar](../spec/status-bar.md),
   [panels](../spec/panels.md), [keybindings](../spec/keybindings.md),
@@ -160,20 +160,20 @@ ri3msg notify --error "Backup failed"
 ## Implementation plan
 
 1. **Notice event and `notify`**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core/src/ipc`, `ri3-core/src/command.rs`,
      `ri3-wm/src/state.rs`, `ri3-wm/src/startup.rs`
    - Result: `ri3` sends `notice` events for reload and startup
      errors; `ri3msg notify` works with `ri3msg subscribe notice`.
    - Tests: core unit tests, smoke test for a bad reload.
 2. **Notices in `ri3-status`**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/notices.rs`, `ri3-status/src/app.rs`,
      `ri3-core/src/config` (`[notices]`)
    - Result: notices show, stack, time out and close on click.
    - Tests: model tests; spec moved to `spec/status-bar.md`.
 3. **Session dialog**
-   - Status: todo
+   - Status: done
    - Files: `ri3-status/src/dialog.rs`, `ri3-wm/src/logind.rs`,
      `ri3-core/src/config/mod.rs` (binding), `spec/agent.md`
    - Result: `Super+Shift+e` asks; logind actions work.
@@ -183,3 +183,20 @@ ri3msg notify --error "Backup failed"
 ## Open questions
 
 None; all are answered above.
+
+## Decided while building
+
+- The `notice` event also has `timeout` (seconds, null for an error),
+  so `ri3-status` needs no request for `[notices]`.
+- `ri3`'s own notices sent before `ri3-status` follows them, such as a
+  startup program that fails at once, are held, the last 3.
+- Only the `reload` command shows a notice; a reload inside another
+  command (`theme <name> save`) does not.
+- A startup program "cannot start" when `sh` exits 127 or 126; the
+  `restart` notice comes with `restart` itself, which is not built.
+- `ri3` asks logind for the allowed actions and sends them with the
+  `ui` event as `actions`; `ri3-status` does not talk to logind. Power
+  commands need the logind of a `ri3` started from a text console, so
+  a nested or headless `ri3` never suspends the machine around it.
+- The session dialog also closes when the session locks, and closes an
+  open panel when it opens.

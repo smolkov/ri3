@@ -9,6 +9,7 @@ use std::fmt;
 
 use crate::config::{ModeSpec, Transform};
 use crate::geometry::Direction;
+use crate::notice::{Level, Notice};
 use crate::tree::{Layout, Tree, TreeError, WindowId, WorkspaceTarget};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,77 @@ pub enum Command {
     KeyboardLayout(LayoutSwitch),
     /// `theme …` (`spec/theme.md`).
     Theme(ThemeCommand),
+    /// `notify [--warning|--error] <text>`: a notice from `ri3-status`.
+    Notify(Notice),
+    /// `suspend`, `reboot` or `poweroff`, through logind.
+    Power(PowerAction),
+}
+
+/// What `suspend`, `reboot` and `poweroff` ask logind for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerAction {
+    Suspend,
+    Reboot,
+    PowerOff,
+}
+
+impl PowerAction {
+    pub const ALL: [Self; 3] = [Self::Suspend, Self::Reboot, Self::PowerOff];
+
+    /// The command name.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Suspend => "suspend",
+            Self::Reboot => "reboot",
+            Self::PowerOff => "poweroff",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.name() == name)
+    }
+
+    /// The logind `Manager` method that does it.
+    pub const fn method(self) -> &'static str {
+        match self {
+            Self::Suspend => "Suspend",
+            Self::Reboot => "Reboot",
+            Self::PowerOff => "PowerOff",
+        }
+    }
+
+    /// The logind `Manager` method that says whether it may be done.
+    pub const fn can_method(self) -> &'static str {
+        match self {
+            Self::Suspend => "CanSuspend",
+            Self::Reboot => "CanReboot",
+            Self::PowerOff => "CanPowerOff",
+        }
+    }
+}
+
+/// `notify`'s words after the name: an optional level, then the text.
+fn parse_notify(text: &str) -> Result<Notice, String> {
+    let rest = text.trim_start()["notify".len()..].trim();
+    let (level, rest) = match rest.split_once(char::is_whitespace) {
+        Some(("--warning", r)) => (Level::Warning, r),
+        Some(("--error", r)) => (Level::Error, r),
+        None if rest == "--warning" || rest == "--error" => (Level::Info, ""),
+        Some((flag, _)) if flag.starts_with("--") => {
+            return Err(format!("unknown option `{flag}`; use --warning or --error"));
+        }
+        _ => (Level::Info, rest),
+    };
+    let rest = rest.trim();
+    let rest = rest
+        .strip_prefix('"')
+        .and_then(|r| r.strip_suffix('"'))
+        .unwrap_or(rest);
+    let notice = Notice::new(level, rest);
+    if notice.text.is_empty() {
+        return Err("needs a text to show".into());
+    }
+    Ok(notice)
 }
 
 /// What a `theme` command does.
@@ -313,10 +385,12 @@ pub enum UiAction {
     MicMuteToggle,
     CommandPanel,
     ThemePanel,
+    /// The session dialog: lock, log out, suspend, reboot, power off.
+    SessionDialog,
 }
 
 impl UiAction {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::WifiPanel,
         Self::SoundPanel,
         Self::VolumeUp,
@@ -325,6 +399,7 @@ impl UiAction {
         Self::MicMuteToggle,
         Self::CommandPanel,
         Self::ThemePanel,
+        Self::SessionDialog,
     ];
 
     /// The command text, which is also the `action` of the `ui` event.
@@ -338,6 +413,7 @@ impl UiAction {
             Self::MicMuteToggle => "mic mute toggle",
             Self::CommandPanel => "command-panel",
             Self::ThemePanel => "theme-panel",
+            Self::SessionDialog => "session-dialog",
         }
     }
 
@@ -375,6 +451,10 @@ pub enum Effect {
     KeyboardLayout(LayoutSwitch),
     /// Apply, step through or list themes.
     Theme(ThemeCommand),
+    /// Send a `notice` event to `ri3-status`.
+    Notice(Notice),
+    /// Ask logind to suspend, reboot or power off.
+    Power(PowerAction),
 }
 
 /// A command that could not be parsed or run.
@@ -517,6 +597,31 @@ pub const COMMANDS: &[CommandInfo] = &[
         name: "exit",
         args: &[],
         description: "End the session.",
+    },
+    CommandInfo {
+        name: "session-dialog",
+        args: &[],
+        description: "Ask how to leave the session: lock, log out, suspend, reboot or power off.",
+    },
+    CommandInfo {
+        name: "suspend",
+        args: &[],
+        description: "Suspend the computer.",
+    },
+    CommandInfo {
+        name: "reboot",
+        args: &[],
+        description: "Restart the computer.",
+    },
+    CommandInfo {
+        name: "poweroff",
+        args: &[],
+        description: "Turn the computer off.",
+    },
+    CommandInfo {
+        name: "notify",
+        args: &[Arg::Text("text; `--warning` or `--error` first for those")],
+        description: "Show a notice in the corner of the screen.",
     },
     CommandInfo {
         name: "mode",
@@ -844,6 +949,11 @@ impl Command {
             }
             ["reload", rest @ ..] => end(rest, Self::Reload),
             ["exit", rest @ ..] => end(rest, Self::Exit),
+            ["session-dialog", rest @ ..] => end(rest, Self::Ui(UiAction::SessionDialog)),
+            ["suspend", rest @ ..] => end(rest, Self::Power(PowerAction::Suspend)),
+            ["reboot", rest @ ..] => end(rest, Self::Power(PowerAction::Reboot)),
+            ["poweroff", rest @ ..] => end(rest, Self::Power(PowerAction::PowerOff)),
+            ["notify", ..] => parse_notify(text).map(Self::Notify),
             ["mode", name, rest @ ..] => end(rest, Self::Mode((*name).to_owned())),
             ["mode"] => Err("needs a mode name".into()),
             ["wifi-panel", rest @ ..] => end(rest, Self::Ui(UiAction::WifiPanel)),
@@ -886,6 +996,7 @@ impl Command {
                         | UiAction::SoundPanel
                         | UiAction::CommandPanel
                         | UiAction::ThemePanel
+                        | UiAction::SessionDialog
                 )
         )
     }
@@ -930,6 +1041,8 @@ impl Command {
             Self::Settings(p) => return Ok(vec![Effect::Settings(*p)]),
             Self::KeyboardLayout(l) => return Ok(vec![Effect::KeyboardLayout(*l)]),
             Self::Theme(t) => return Ok(vec![Effect::Theme(t.clone())]),
+            Self::Notify(n) => return Ok(vec![Effect::Notice(n.clone())]),
+            Self::Power(p) => return Ok(vec![Effect::Power(*p)]),
             Self::Output { output, change } => {
                 let output = if output == "current" {
                     tree.output_name(tree.focused_output()).to_owned()
@@ -999,6 +1112,11 @@ impl fmt::Display for Command {
             Self::Settings(Some(p)) => write!(f, "settings {}", p.name()),
             Self::KeyboardLayout(l) => write!(f, "keyboard-layout {l}"),
             Self::Theme(t) => write!(f, "theme {t}"),
+            Self::Notify(n) => match n.level {
+                Level::Info => write!(f, "notify {}", n.text),
+                level => write!(f, "notify --{level} {}", n.text),
+            },
+            Self::Power(p) => f.write_str(p.name()),
         }
     }
 }
@@ -1100,11 +1218,56 @@ mod tests {
             "theme toggle",
             "theme list",
             "theme-panel",
+            "session-dialog",
+            "suspend",
+            "reboot",
+            "poweroff",
+            "notify Backup done",
+            "notify --warning Disk almost full",
+            "notify --error Backup failed",
         ] {
             let cmds = parse(text).unwrap();
             assert_eq!(cmds.len(), 1, "{text}");
             assert_eq!(cmds[0].to_string(), text);
         }
+    }
+
+    #[test]
+    fn notify_levels_quotes_and_errors() {
+        let notice = |t: &str| match parse(t).unwrap().remove(0) {
+            Command::Notify(n) => n,
+            c => panic!("{c:?}"),
+        };
+        assert_eq!(notice("notify \"Backup done\"").text, "Backup done");
+        assert_eq!(notice("notify --error \"a; b\"").text, "a; b");
+        assert_eq!(notice("notify --error x").level, Level::Error);
+        assert_eq!(notice("notify -e x").text, "-e x");
+        let long = format!("notify {}", "x".repeat(600));
+        assert_eq!(notice(&long).text.chars().count(), crate::notice::MAX_TEXT);
+        assert!(err("notify").contains("needs a text"));
+        assert!(err("notify --error").contains("needs a text"));
+        assert!(err("notify --loud x").contains("unknown option `--loud`"));
+        let mut t = tree_with(0);
+        assert_eq!(
+            run(&mut t, "notify hi").unwrap(),
+            [Effect::Notice(Notice::new(Level::Info, "hi"))]
+        );
+    }
+
+    #[test]
+    fn session_and_power_commands() {
+        let mut t = tree_with(0);
+        assert_eq!(
+            run(&mut t, "session-dialog; suspend; reboot; poweroff").unwrap(),
+            [
+                Effect::Ui(UiAction::SessionDialog),
+                Effect::Power(PowerAction::Suspend),
+                Effect::Power(PowerAction::Reboot),
+                Effect::Power(PowerAction::PowerOff),
+            ]
+        );
+        assert!(parse("session-dialog").unwrap()[0].opens_panel());
+        assert!(err("reboot now").contains("unexpected `now`"));
     }
 
     #[test]

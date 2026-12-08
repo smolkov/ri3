@@ -311,6 +311,34 @@ format = "%a %d %b %H:%M"
 
 All options: [`spec/status-bar.md`](spec/status-bar.md).
 
+## Notices and the session dialog
+
+`ri3-status` shows short notices in the top-right corner, under the
+bar: "Config reloaded" after `Mod+Shift+c`, the line and the reason
+when the config has an error, a startup program that cannot start.
+Errors stay until clicked; the others go after a few seconds. Scripts
+show their own:
+
+```sh
+ri3msg notify "Backup done"
+ri3msg notify --warning "Disk almost full"
+ri3msg notify --error "Backup failed"
+```
+
+```toml
+[notices]
+enabled = true   # false: only the log
+timeout = 3      # seconds for info; warning twice that
+```
+
+`Mod+Shift+e` asks before the session ends: *Lock*, *Log out*,
+*Suspend*, *Reboot*, *Power off* or *Cancel*, which has the focus.
+Arrow keys or `Tab` move, `Enter` presses, `Escape` cancels. The power
+buttons show only when logind allows them. `ri3msg exit` still ends the
+session at once; `ri3msg suspend`, `reboot` and `poweroff` do the rest
+without asking. All of it:
+[`spec/status-bar.md`](spec/status-bar.md#notices).
+
 ## Quick panels
 
 The bar's `network` and `volume` blocks open the Wi-Fi and sound

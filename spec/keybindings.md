@@ -12,7 +12,10 @@ marked **(proposal)**.
   opens the [command panel](panels.md#command-panel), `Super+Ctrl+L` →
   `lock`, which locks the session ([lock screen](lock-screen.md)),
   `Super+comma` → `settings`, which opens the
-  [settings window](settings.md), and
+  [settings window](settings.md), `Super+Shift+E` → `session-dialog`,
+  which asks how to leave the session
+  ([session dialog](status-bar.md#session-dialog); `exit` ends it at
+  once and has no default key), and
   `Super+Shift+T` →
   `theme-panel`, which opens the [theme panel](panels.md#theme-panel),
   and `Super+Shift+I` → `agent-panel`, which opens the

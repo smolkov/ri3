@@ -1,11 +1,14 @@
 //! `ri3-status`: the ri3 status bar (RFC 0002) and its quick panels
 //! (RFC 0003). One layer-shell bar per output, fed by ri3's IPC, and the
-//! Wi-Fi and sound panels with their backends. See `spec/status-bar.md`.
+//! Wi-Fi and sound panels with their backends; the notices and the
+//! session dialog (RFC 0013). See `spec/status-bar.md`.
 
 mod app;
 mod blocks;
+mod dialog;
 mod ipc;
 mod model;
+mod notices;
 mod panels;
 
 use std::process::ExitCode;

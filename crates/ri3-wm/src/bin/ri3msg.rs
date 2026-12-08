@@ -32,7 +32,7 @@ usage: ri3msg [-s SOCKET] [-t TYPE] [-m] [-p] [MESSAGE...]
 
 MESSAGE is the command for `command`, `on` or `off` for `record_keys`,
 and event names (window, workspace, mode, reload, output, bar, ui, lock,
-settings, input, keys, theme; default all) for `subscribe`.
+settings, input, keys, theme, notice; default all) for `subscribe`.
 A command that prints text, such as `theme list`, prints only that text.";
 
 struct Args {

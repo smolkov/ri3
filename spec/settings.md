@@ -372,8 +372,9 @@ marked **(proposal)**.
       `enabled = false` does, so its workspaces move, and it comes back
       when the lid opens.
     - **When the power button is pressed:** *Suspend*, *Hibernate*,
-      *Power off*, *Ask* (default: a small panel with these choices and
-      *Cancel*) or *Do nothing* (`[power] power-button`).
+      *Power off*, *Ask* (default: the
+      [session dialog](status-bar.md#session-dialog)) or *Do nothing*
+      (`[power] power-button`).
     - *Hibernate* is offered only when logind says the system can
       (`CanHibernate`).
   - **Low battery (proposal):** below `[power] critical-battery`

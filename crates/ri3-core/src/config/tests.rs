@@ -19,7 +19,10 @@ fn empty_config_gives_a_working_session() {
         find(&c, "default", "Super+Return").unwrap().text,
         "exec foot"
     );
-    assert_eq!(find(&c, "default", "Super+Shift+e").unwrap().text, "exit");
+    assert_eq!(
+        find(&c, "default", "Super+Shift+e").unwrap().text,
+        "session-dialog"
+    );
     assert_eq!(find(&c, "default", "Super+0").unwrap().text, "workspace 10");
     assert_eq!(
         find(&c, "default", "Super+Ctrl+3").unwrap().commands,
@@ -708,4 +711,17 @@ fn host_names() {
         host::host_path(Path::new("/c/ri3/config"), "a"),
         Path::new("/c/ri3/hosts/a.toml")
     );
+}
+
+#[test]
+fn notices_section() {
+    let c = Config::parse("").unwrap();
+    assert_eq!(c.notices, Notices::default());
+    let c = Config::parse("[notices]\nenabled = false\ntimeout = 10\n").unwrap();
+    assert!(!c.notices.enabled);
+    assert_eq!(c.notices.timeout, std::time::Duration::from_secs(10));
+    let e = Config::parse("[notices]\ntimeout = 0\n").unwrap_err();
+    assert_eq!(e.line, Some(2));
+    assert!(e.message.contains("from 1 to 600"), "{e}");
+    assert!(Config::parse("[notices]\nloud = true\n").is_err());
 }

@@ -1,7 +1,10 @@
 //! `[[startup]]` programs: started once the session is ready, and the
 //! first window of each one with a `workspace` placed there.
 
+use ri3_core::notice::Notice;
 use ri3_core::startup::{MAX_DEPTH, parent_from_stat};
+use smithay::reexports::calloop::LoopHandle;
+use smithay::reexports::calloop::channel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use tracing::{info, warn};
@@ -15,6 +18,31 @@ const SESSION_VARS: [&str; 4] = [
     "XDG_SESSION_TYPE",
     ri3_core::ipc::SOCKET_ENV,
 ];
+
+/// Startup programs that cannot start reach the event loop as
+/// `(command, reason)`, from the threads that wait for them.
+pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), String> {
+    let (tx, rx) = channel::channel::<(String, String)>();
+    handle
+        .insert_source(rx, |event, (), state| {
+            if let channel::Event::Msg((command, reason)) = event {
+                state.notice(&Notice::startup_failed(&command, &reason));
+            }
+        })
+        .map_err(|e| format!("startup channel: {e}"))?;
+    state.startup_failures = Some(tx);
+    Ok(())
+}
+
+/// Why `sh -c` could not start a program, from its exit status: 127 is
+/// "not found", 126 "not executable".
+pub fn failure_reason(code: Option<i32>) -> Option<&'static str> {
+    match code {
+        Some(127) => Some("command not found"),
+        Some(126) => Some("not executable"),
+        _ => None,
+    }
+}
 
 impl Ri3 {
     /// Passes the session's environment to the systemd user session and
@@ -51,8 +79,32 @@ impl Ri3 {
         let entries = self.config.startup.clone();
         for entry in entries {
             info!("startup: {}", entry.command);
-            if let (Some(pid), Some(ws)) = (self.spawn(&entry.command), entry.workspace) {
+            if let (Some(pid), Some(ws)) = (self.spawn_startup(&entry.command), entry.workspace) {
                 self.placements.add(pid, ws);
+            }
+        }
+    }
+
+    /// Starts a startup program; one that cannot start is reported as a
+    /// notice. Returns its process id.
+    fn spawn_startup(&mut self, cmd: &str) -> Option<u32> {
+        match self.process(cmd).spawn() {
+            Ok(mut child) => {
+                let pid = child.id();
+                let tx = self.startup_failures.clone();
+                let command = cmd.to_owned();
+                // The thread also reaps the child.
+                std::thread::spawn(move || {
+                    let code = child.wait().ok().and_then(|s| s.code());
+                    if let (Some(reason), Some(tx)) = (failure_reason(code), tx) {
+                        let _ = tx.send((command, reason.to_owned()));
+                    }
+                });
+                Some(pid)
+            }
+            Err(e) => {
+                self.notice(&Notice::startup_failed(cmd, &e.to_string()));
+                None
             }
         }
     }
@@ -92,6 +144,15 @@ fn lineage(pid: u32) -> Vec<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sh_exit_codes_that_mean_it_cannot_start() {
+        use super::failure_reason;
+        assert_eq!(failure_reason(Some(127)), Some("command not found"));
+        assert_eq!(failure_reason(Some(126)), Some("not executable"));
+        assert_eq!(failure_reason(Some(1)), None);
+        assert_eq!(failure_reason(None), None);
+    }
+
     #[test]
     fn lineage_reaches_this_test_process_parent() {
         let me = std::process::id();

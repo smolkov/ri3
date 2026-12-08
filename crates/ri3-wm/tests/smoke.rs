@@ -635,3 +635,132 @@ fn settings_requests_without_the_window() {
     );
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
 }
+
+/// A connection subscribed to `events`, its reply read.
+fn subscribe(ri3: &Ri3, events: &str) -> std::io::Lines<BufReader<UnixStream>> {
+    let mut s = UnixStream::connect(&ri3.socket).unwrap();
+    s.write_all(format!("{{\"type\":\"subscribe\",\"events\":[\"{events}\"]}}\n").as_bytes())
+        .unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut lines = BufReader::new(s).lines();
+    assert_eq!(lines.next().unwrap().unwrap(), "{\"ok\":true}");
+    lines
+}
+
+fn next_event(lines: &mut std::io::Lines<BufReader<UnixStream>>) -> Value {
+    serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+}
+
+/// A bar that is not `ri3-status`, so nobody else shows notices.
+const NO_BAR: &str = "[bar]\ncommand = \"sleep 600\"\n";
+
+#[test]
+fn reload_and_startup_errors_send_notices() {
+    let config =
+        "[bar]\ncommand = \"sleep 600\"\n\n[[startup]]\ncommand = \"ri3-no-such-program\"\n";
+    let ri3 = Ri3::start("notices", config);
+    // Nobody shows notices: `notify` fails, power actions need logind.
+    let out = ri3.msg(&["notify", "hello"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no ri3-status is running"));
+    let out = ri3.msg(&["suspend"]);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("needs logind"),
+        "{out:?}"
+    );
+
+    // The startup error was held until someone shows notices.
+    let mut notices = subscribe(&ri3, "notice");
+    let e = next_event(&mut notices);
+    assert_eq!(e["level"], "error");
+    assert!(
+        e["text"]
+            .as_str()
+            .unwrap()
+            .contains("`ri3-no-such-program` cannot start")
+    );
+    assert_eq!(e["output"], "headless");
+    assert_eq!(e["timeout"], Value::Null);
+
+    // A bad reload: the line and the reason, and the error reply.
+    std::fs::write(ri3.runtime.join("config"), "[bar]\nheight = \n").unwrap();
+    let out = ri3.msg(&["reload"]);
+    assert_eq!(out.status.code(), Some(1));
+    let e = next_event(&mut notices);
+    assert_eq!(e["level"], "error");
+    let text = e["text"].as_str().unwrap();
+    assert!(text.starts_with("Config not reloaded\nline 2"), "{text}");
+
+    // A good one, and one with warnings.
+    std::fs::write(ri3.runtime.join("config"), NO_BAR).unwrap();
+    assert_eq!(ri3.json(&["reload"]), json!({"ok": true}));
+    let e = next_event(&mut notices);
+    assert_eq!(
+        (e["level"].clone(), e["timeout"].clone()),
+        (json!("info"), json!(3))
+    );
+    std::fs::write(ri3.runtime.join("config"), format!("{NO_BAR}[agent]\n")).unwrap();
+    assert_eq!(ri3.json(&["reload"]), json!({"ok": true}));
+    let e = next_event(&mut notices);
+    assert_eq!(
+        (e["level"].clone(), e["timeout"].clone()),
+        (json!("warning"), json!(6))
+    );
+
+    // `notify` now works; with notices off it only logs.
+    assert_eq!(
+        ri3.json(&["notify", "--error", "Backup failed"]),
+        json!({"ok": true})
+    );
+    let e = next_event(&mut notices);
+    assert_eq!(
+        (e["level"].clone(), e["text"].clone()),
+        (json!("error"), json!("Backup failed"))
+    );
+    std::fs::write(
+        ri3.runtime.join("config"),
+        format!("{NO_BAR}[notices]\nenabled = false\n"),
+    )
+    .unwrap();
+    assert_eq!(ri3.json(&["reload"]), json!({"ok": true}));
+    assert_eq!(ri3.json(&["notify", "quiet"]), json!({"ok": true}));
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
+#[test]
+fn the_session_dialog_goes_to_ri3_status() {
+    let ri3 = Ri3::start("dialog", "[bar]\ncommand = \"sleep 600\"\n");
+    let out = ri3.msg(&["session-dialog"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no ri3-status is running"));
+    // Headless has no logind: the dialog offers no power actions.
+    let mut ui = subscribe(&ri3, "ui");
+    assert_eq!(ri3.json(&["session-dialog"]), json!({"ok": true}));
+    assert_eq!(
+        next_event(&mut ui),
+        json!({"event": "ui", "action": "session-dialog", "output": "headless", "actions": []})
+    );
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
+#[test]
+fn ri3_status_shows_notices_and_the_session_dialog() {
+    let bar = std::path::Path::new(env!("CARGO_BIN_EXE_ri3")).with_file_name("ri3-status");
+    if !bar.is_file() {
+        eprintln!("skipped: {} is not built", bar.display());
+        return;
+    }
+    let ri3 = Ri3::start("status-dialog", "[bar]\nenabled = false\n");
+    // `notify` works once ri3-status follows notices.
+    ri3.wait_for(|| ri3.msg(&["notify", "hello"]).status.success());
+    // The dialog takes the keyboard; again closes it, and it goes back.
+    assert_eq!(ri3.json(&["session-dialog"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-dialog");
+    assert_eq!(ri3.json(&["session-dialog"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == Value::Null);
+    // A panel gives way to the dialog.
+    assert_eq!(ri3.json(&["sound-panel"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-panel");
+    assert_eq!(ri3.json(&["session-dialog"]), json!({"ok": true}));
+    ri3.wait_for(|| layer_focus(&ri3) == "ri3-dialog");
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}

@@ -15,8 +15,9 @@ marked **(proposal)**.
 
 Built so far ([RFC 0002](../rfcs/0002-status-bar.md),
 [RFC 0003](../rfcs/0003-quick-panels.md)): workspaces, mode, title, the
-`clock`, `battery`, `command`, `network` and `volume` blocks, and the
-Wi-Fi and sound quick panels. The Bluetooth block, workspace names,
+`clock`, `battery`, `command`, `network` and `volume` blocks, the
+Wi-Fi and sound quick panels, and ([RFC 0013](../rfcs/0013-notices-and-dialogs.md))
+the [notices](#notices) and the [session dialog](#session-dialog). The Bluetooth block, workspace names,
 urgent workspaces and the tray come later.
 
 ## Layout
@@ -121,7 +122,8 @@ format = "%a %d %b %H:%M"
   seconds; a run that lasted a minute starts the waiting over. After 5
   exits in a minute `ri3` gives up and logs it.
 - With `enabled = false`, `ri3` still runs `ri3-status`, which then
-  shows no bars and serves the quick panels and sound commands. A
+  shows no bars and serves the quick panels, sound commands, notices
+  and the session dialog. A
   custom `command` (such as `waybar`) replaces `ri3-status`; the panels
   are then not available.
 - On `reload`: a change of the program to run (the `command`, or
@@ -181,3 +183,110 @@ Both quick panels open from the bar, from their block:
 - **Commands without `ri3-status`:** `ri3` passes the panel and sound
   commands, and `command-panel`, to `ri3-status` as `ui` events. With no `ri3-status` running
   they fail with `no ri3-status is running`.
+
+## Notices
+
+Short messages in a corner of the focused output that go away by
+themselves, drawn by `ri3-status`:
+
+```
+┌──────────────────────────────────────────┐
+│ ✗ Config not reloaded                    │
+│   line 12: expected `=`; the old config  │
+│   stays                                  │
+└──────────────────────────────────────────┘
+```
+
+- **Levels:** `info` (`accent`, a `✓`, `[notices] timeout` seconds),
+  `warning` (`warning`, a `!`, twice that), `error` (`urgent`, a `✗`,
+  stays until clicked, so an error is never missed).
+- **From `ri3`:**
+  - The `reload` command, from any source: "Config reloaded" (`info`);
+    "Config reloaded with warnings" (`warning`) with one line per
+    config warning, at most 5 and "… and N more"; "Config not
+    reloaded" (`error`) with the line and the reason. A reload inside
+    another command, such as `theme <name> save`, shows none.
+  - A [startup program](configuration.md#startup) that cannot start:
+    "`<command>` cannot start" (`error`) with "command not found" or
+    "not executable" (`sh` exits 127 or 126) or the error of starting
+    `sh`.
+  - logind refusing `suspend`, `reboot` or `poweroff` (`error`).
+  - The bar giving up after 5 exits cannot be shown by the bar; it
+    stays a log entry.
+  - Every one of them is also in `ri3`'s log. Those sent before
+    `ri3-status` follows notices, such as a startup program that fails
+    at once, are held, the last 3, and shown when it does.
+- **`notify [--warning|--error] <text>`** shows a notice from a key
+  binding or a script: `ri3msg notify --error "Backup failed"`. The
+  text is plain, at most 500 characters, cut with "…"; its first line
+  is the title, the others are drawn in `text-muted`. Without
+  `ri3-status` it fails with `no ri3-status is running`.
+- **IPC:** the `notice` event has `level`, `text`, `output` (the
+  focused output when it was sent) and `timeout` (seconds, null for an
+  error). `ri3-status` follows it.
+- **Surface:** one layer-shell surface per notice, namespace
+  `ri3-notice`, on the `overlay` layer, so it shows over fullscreen
+  windows; anchored top and right (bottom and right with the bar at the
+  bottom), 8 pixels in, with exclusive zone 0, so it stays under the
+  bar; 360 pixels wide and as tall as its text, which wraps at spaces.
+  Keyboard interactivity `none`: a notice never takes the keyboard.
+  Colours: `surface`, `text`, and the level's colour as a stripe on the
+  left. In the bar's font.
+- **Stacking:** newest on top, at most 3; a fourth removes the oldest.
+  The same level and text again does not stack: it moves to the top,
+  its timer starts again, and its title shows "(2)".
+- **Mouse:** a click closes a notice. While the pointer is on it, its
+  timer waits; leaving starts its whole time again.
+
+```toml
+[notices]
+enabled = true        # false: only the log; `notify` then only logs too
+timeout = 3           # seconds for info, 1 to 600; warning is twice that
+```
+
+## Session dialog
+
+A box in the middle of the focused output that asks before the session
+ends:
+
+```
+            Leave the session?
+ [ Lock ] [ Log out ] [ Suspend ] [ Reboot ] [ Power off ]
+                     [ Cancel ]
+```
+
+- **Command:** `session-dialog` opens it, on `Mod+Shift+e` by default;
+  again closes it. `ri3` asks logind which power actions it allows and
+  passes the dialog to `ri3-status` as a `ui` event with them as
+  `actions`. Without `ri3-status` it fails with
+  `no ri3-status is running`; while the session is locked, with
+  `session is locked`.
+- **Buttons:** *Lock* (`lock`), *Log out* (`exit`), *Suspend*,
+  *Reboot*, *Power off* (`suspend`, `reboot`, `poweroff`), and *Cancel*.
+  A power button is shown only when logind answers `yes` to
+  `CanSuspend`, `CanReboot` or `CanPowerOff`. Without logind (a nested
+  or headless `ri3`) only *Lock*, *Log out* and *Cancel* are shown.
+- **Keys:** the arrow keys and `Tab` move between the buttons,
+  `Enter` presses one, `Escape` cancels. *Cancel* has the focus when it
+  opens, so an `Enter` typed by accident does nothing harmful.
+- **Closing:** `Escape`, *Cancel*, `session-dialog` again, or the
+  session being locked. Choosing an action closes it first, then runs
+  its command; a command that fails shows an error notice. A click
+  outside does not close it: it keeps the keyboard until it is
+  answered.
+- **Surface:** namespace `ri3-dialog`, `overlay` layer, centred on the
+  output, keyboard interactivity `exclusive`: while it is open no
+  window gets keys, as `ri3` gives the keyboard to an exclusive surface
+  on the `overlay` or `top` layer. Key bindings still work. An open
+  quick panel or command panel closes when it opens. No dimming: the
+  screen behind it stays as it is. Colours of the panels: `background`
+  with a `surface` border; buttons `surface`, the focused one `accent`
+  with `background` text.
+- **`suspend`, `reboot`, `poweroff`** are commands of their own: `ri3`
+  asks logind (`Suspend`, `Reboot`, `PowerOff`, interactive, so polkit
+  may ask for a password). Only a `ri3` started from a text console
+  uses logind; nested or headless they fail with `needs logind`.
+  Before suspend the session locks as [Lock screen](lock-screen.md)
+  says.
+- `exit` stays as it is for IPC, scripts and own bindings: a config
+  that binds a key to `exit` keeps it.

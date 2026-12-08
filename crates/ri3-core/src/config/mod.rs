@@ -5,8 +5,8 @@
 //! `workspace`), `[focus] wrap` and `[workspace] auto-back-and-forth`,
 //! the `[bar]` of RFC 0002, the `[sound]` of RFC 0003, the `[runner]`
 //! of RFC 0004, the `[lock]` and `[idle]` of RFC 0006, and the
-//! `[output]`, `[input]` and `[workspace] output` of RFC 0007, and the
-//! `[theme]` of RFC 0010.
+//! `[output]`, `[input]` and `[workspace] output` of RFC 0007, the
+//! `[theme]` of RFC 0010, and the `[notices]` of RFC 0013.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -64,6 +64,27 @@ impl Default for Runner {
     }
 }
 
+/// `[notices]`: the notices `ri3-status` shows (RFC 0013).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Notices {
+    /// `false`: notices go to the log only.
+    pub enabled: bool,
+    /// How long an `info` notice stays; a `warning` twice that.
+    pub timeout: std::time::Duration,
+}
+
+/// `[notices] timeout`, in seconds.
+pub const NOTICE_TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 1..=600;
+
+impl Default for Notices {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            timeout: std::time::Duration::from_secs(3),
+        }
+    }
+}
+
 use crate::command::{self, Command};
 use crate::keys::{KeyCombo, Modifiers};
 use crate::theme::{self, RawTheme, ThemeConfig};
@@ -76,7 +97,7 @@ use bar::RawBar;
 pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Mod+Return", "exec foot"),
     ("Mod+Shift+q", "kill"),
-    ("Mod+Shift+e", "exit"),
+    ("Mod+Shift+e", "session-dialog"),
     ("Mod+Shift+c", "reload"),
     ("Mod+f", "fullscreen toggle"),
     ("Mod+Shift+space", "floating toggle"),
@@ -176,6 +197,7 @@ pub struct Config {
     pub bar: Bar,
     pub sound: Sound,
     pub runner: Runner,
+    pub notices: Notices,
     pub lock: Lock,
     pub idle: Idle,
     /// `[output."<match>"]` tables, in file order.
@@ -234,6 +256,7 @@ struct RawConfig {
     bar: RawBar,
     sound: RawSound,
     runner: RawRunner,
+    notices: RawNotices,
     lock: lock::RawLock,
     idle: lock::RawIdle,
     theme: RawTheme,
@@ -297,6 +320,13 @@ struct RawSound {
 #[serde(default, deny_unknown_fields)]
 struct RawRunner {
     terminal: Option<Spanned<String>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct RawNotices {
+    enabled: Option<bool>,
+    timeout: Option<Spanned<i64>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -573,6 +603,28 @@ impl Config {
                 terminal: t.get_ref().trim().to_owned(),
             },
         };
+        let notices = Notices {
+            enabled: raw.notices.enabled.unwrap_or(true),
+            timeout: match raw.notices.timeout {
+                None => Notices::default().timeout,
+                Some(t) => match u64::try_from(*t.get_ref()) {
+                    Ok(secs) if NOTICE_TIMEOUT_RANGE.contains(&secs) => {
+                        std::time::Duration::from_secs(secs)
+                    }
+                    _ => {
+                        return Err(at(
+                            t.span(),
+                            format!(
+                                "notices timeout must be from {} to {} seconds, got {}",
+                                NOTICE_TIMEOUT_RANGE.start(),
+                                NOTICE_TIMEOUT_RANGE.end(),
+                                t.get_ref()
+                            ),
+                        ));
+                    }
+                },
+            },
+        };
         let lock = raw.lock.build(at)?;
         let idle = raw.idle.build(at)?;
         let outputs = outputs::build_outputs(raw.output, at, |s| line_of(text, s), &mut warnings)?;
@@ -594,6 +646,7 @@ impl Config {
             bar,
             sound,
             runner,
+            notices,
             lock,
             idle,
             outputs,

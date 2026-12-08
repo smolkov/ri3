@@ -29,14 +29,20 @@ by area.
       and published by a release tag (RFC 0012)
 - [x] Default config written at the first start of `ri3` when the user
       has none (`spec/configuration.md`, "First start")
-- [ ] Notices (reload result, startup errors, `notify`) and the session
-      dialog on `Mod+Shift+e` (RFC 0013, draft)
+- [x] Notices (reload result, startup errors, `notify`) and the session
+      dialog on `Mod+Shift+e` (RFC 0013)
 - [x] `ri3-tool`: Debian packages in the backup, `backup add` and `backup remove` of
       files, directories and packages (RFC 0014)
 - [ ] Notification server (`org.freedesktop.Notifications`) in
       `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
 
 ## Manual tests
+
+- [ ] Notices and the session dialog on a real screen (RFC 0013): a
+      notice and the dialog over a fullscreen video; keys go nowhere
+      else while the dialog is open, `Escape` gives the focus back to
+      the window; *Suspend*, *Reboot* and *Power off* through logind
+      from a TTY session; the bar at the bottom puts notices there.
 
 - [ ] `ri3-tool setup` on a fresh Debian trixie VM installs the listed
       packages through `sudo apt-get` (RFC 0014).
@@ -119,7 +125,8 @@ by area.
 ## Config
 
 - [ ] `[[startup]]` `floating`, `restart`, `on-reload` and `delay`
-      (load with a warning).
+      (load with a warning). `restart` giving up shows an error notice
+      (RFC 0013).
 - [ ] `[startup-options]` (loads with a warning).
 
 ## ri3-tool

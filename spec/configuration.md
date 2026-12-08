@@ -10,6 +10,7 @@ marked **(proposal)**.
   [Lock screen](lock-screen.md).
 - `reload` reads it again without restarting. An invalid file is
   rejected with the line and the reason, and the old config stays.
+  Either way a [notice](status-bar.md#notices) tells how it went.
 - Every option has a default, so an empty file gives a working session.
 - With no file there at start, `ri3` writes the default config; see
   [First start](#first-start).
@@ -350,7 +351,7 @@ xdg-autostart = true        # also start ~/.config/autostart/*.desktop
 - **`floating`** opens that first window floating.
 - **`restart`**: when the program exits, `ri3` starts it again, waiting
   1, 2, 4 … up to 60 seconds between tries. After 5 exits in a minute
-  it gives up and shows an error in the bar.
+  it gives up and shows an error [notice](status-bar.md#notices).
 - **`on-reload`**: also runs the command on every `reload`. Off by
   default, so `reload` does not start a second copy of every program.
 - **`delay`** waits that many seconds before starting the program.
@@ -372,8 +373,8 @@ xdg-autostart = true        # also start ~/.config/autostart/*.desktop
   `NotShowIn` keys. A `[[startup]]` entry with the same command wins.
 - **Output:** each program's stdout and stderr go to the `ri3` log,
   tagged with the command.
-- **Errors:** a command that cannot start (not found, not executable)
-  is reported in the log and as a notice in the bar; the other programs
-  still start.
+- **Errors:** a command that cannot start (not found, not executable:
+  `sh` exits 127 or 126) is reported in the log and as an error
+  [notice](status-bar.md#notices); the other programs still start.
 - The built-in UIs (bar and others) are not listed here; they start on
   their own unless turned off in their own config section.

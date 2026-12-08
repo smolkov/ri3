@@ -147,7 +147,10 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   locked or unlocked (`lock`); the settings window asked to show a page
   (`settings`); an input device used (`input`); keys recorded
   (`keys`); the theme in use changed (`theme`, with the theme as
-  `get_theme` gives it). The message formats are
+  `get_theme` gives it); a [notice](status-bar.md#notices) to show
+  (`notice`, with its level, text, the focused output and its timeout).
+  The `ui` event of `session-dialog` also lists the power `actions`
+  logind allows. The message formats are
   documented in
   `ri3-core/src/ipc/mod.rs`.
 - A `ri3msg` command-line tool sends commands and prints replies.

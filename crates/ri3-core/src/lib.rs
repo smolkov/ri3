@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod idle;
 pub mod ipc;
 pub mod keys;
+pub mod notice;
 pub mod outputs;
 pub mod restart;
 pub mod startup;

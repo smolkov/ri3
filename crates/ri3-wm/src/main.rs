@@ -13,6 +13,7 @@ mod ipc;
 mod layers;
 mod lock;
 mod logind;
+mod notices;
 mod render;
 mod runner;
 mod settings;
@@ -163,6 +164,7 @@ fn run(args: Args) -> Result<(), String> {
     runner::init(&mut state, &handle)?;
     settings::init(&mut state, &handle)?;
     idle::init(&handle)?;
+    startup::init(&mut state, &handle)?;
     if args.headless {
         headless::init(&mut state, &handle)?;
     } else if args.nested {
@@ -171,7 +173,7 @@ fn run(args: Args) -> Result<(), String> {
         winit::init(&mut state, &handle)?;
     } else {
         backend::tty::init(&mut state, &handle)?;
-        logind::init(&handle)?;
+        logind::init(&mut state, &handle)?;
         // Only the session that owns the screen: a nested or headless ri3
         // must not take the environment of the session around it.
         state.export_session_env();
