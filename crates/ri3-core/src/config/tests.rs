@@ -550,3 +550,162 @@ fn lock_and_idle_sections() {
     );
     assert!(err("[idle]\ndim = 3\n").starts_with("line 2:"));
 }
+
+// ---- host file --------------------------------------------------------------
+
+fn with_host(config: &str, host: &str) -> Result<Config, ConfigError> {
+    Config::parse_with_host(config, Some((Path::new("/h/hosts/laptop.toml"), host)))
+}
+
+#[test]
+fn host_file_values_win_key_by_key() {
+    let c = with_host(
+        "[keyboard]\nlayout = \"de\"\nrepeat-delay = 200\n\
+         [output.\"eDP-1\"]\nscale = 1.5\nposition = [0, 0]\n\
+         [workspace]\noutput = { 1 = \"HDMI-A-1\", 2 = \"HDMI-A-1\" }\n\
+         [input.\"type:touchpad\"]\ntap = true\n",
+        "[keyboard]\nlayout = \"us\"\n\
+         [output.\"eDP-1\"]\nscale = 2.0\n\
+         [workspace]\noutput = { 2 = \"eDP-1\" }\n\
+         [input.\"SynPS/2 Synaptics TouchPad\"]\nnatural-scroll = true\n",
+    )
+    .unwrap();
+    assert_eq!(c.keyboard.layout, "us");
+    assert_eq!(c.keyboard.repeat_delay, 200);
+    let edp = c.outputs.iter().find(|o| o.pattern == "eDP-1").unwrap();
+    assert_eq!(edp.settings.scale, Some(2.0));
+    assert_eq!(edp.settings.position, Some((0, 0)));
+    assert_eq!(c.tree.workspace_outputs.get(&1).unwrap(), "HDMI-A-1");
+    assert_eq!(c.tree.workspace_outputs.get(&2).unwrap(), "eDP-1");
+    assert_eq!(c.inputs.len(), 2);
+}
+
+#[test]
+fn host_file_bindings_add_and_replace_with_the_config_mod() {
+    let c = with_host(
+        "[keys]\nmod = \"Alt\"\n[keys.bindings]\n\"Mod+x\" = \"kill\"\n\"Mod+y\" = \"exit\"\n",
+        "[keys.bindings]\n\"Mod+y\" = \"reload\"\n\"Mod+z\" = \"exec foot\"\n",
+    )
+    .unwrap();
+    assert_eq!(find(&c, "default", "Alt+x").unwrap().text, "kill");
+    let y = find(&c, "default", "Alt+y").unwrap();
+    assert_eq!(y.text, "reload");
+    assert_eq!(y.line, Some(2));
+    assert_eq!(y.file.as_deref(), Some(Path::new("/h/hosts/laptop.toml")));
+    let x = find(&c, "default", "Alt+x").unwrap();
+    assert_eq!((x.line, x.file.as_deref()), (Some(4), None));
+    assert!(find(&c, "default", "Alt+z").is_some());
+}
+
+#[test]
+fn host_file_startup_runs_after_the_config() {
+    let c = with_host(
+        "[[startup]]\ncommand = \"a\"\n[[startup]]\ncommand = \"b\"\n",
+        "[[startup]]\ncommand = \"c\"\n",
+    )
+    .unwrap();
+    let names: Vec<&str> = c.startup.iter().map(|s| s.command.as_str()).collect();
+    assert_eq!(names, ["a", "b", "c"]);
+    let only_host = with_host("", "[[startup]]\ncommand = \"c\"\n").unwrap();
+    assert_eq!(only_host.startup.len(), 1);
+}
+
+#[test]
+fn host_file_errors_name_the_file_and_line() {
+    let e = with_host(
+        "[keyboard]\nlayout = \"de\"\n",
+        "\n[keyboard]\nlayot = \"us\"\n",
+    )
+    .unwrap_err();
+    assert_eq!(e.line, Some(3));
+    assert_eq!(e.file.as_deref(), Some(Path::new("/h/hosts/laptop.toml")));
+    assert!(
+        e.to_string().starts_with("/h/hosts/laptop.toml: line 3:"),
+        "{e}"
+    );
+
+    let e = with_host("", "[keys.bindings]\n\"Mod+x\" = \"fly\"\n").unwrap_err();
+    assert_eq!((e.line, e.file.is_some()), (Some(2), true));
+
+    let e = with_host("[keys\n", "").unwrap_err();
+    assert_eq!((e.line, e.file), (Some(1), None));
+
+    let e = with_host("a = 1\n", "[x\n").unwrap_err();
+    assert_eq!(e.file.as_deref(), Some(Path::new("/h/hosts/laptop.toml")));
+    assert_eq!(e.line, Some(1));
+
+    // The config's errors stay in the config.
+    let e = with_host("x = 1\n", "").unwrap_err();
+    assert_eq!((e.line, e.file), (Some(1), None));
+}
+
+#[test]
+fn host_file_warnings_name_the_file() {
+    let c = with_host("", "\n[[startup]]\ncommand = \"a\"\ndelay = 3\n").unwrap();
+    assert!(
+        c.warnings
+            .iter()
+            .any(|w| w.starts_with("/h/hosts/laptop.toml: line 2:")),
+        "{:?}",
+        c.warnings
+    );
+}
+
+#[test]
+fn host_file_loads_next_to_the_config() {
+    let dir = std::env::temp_dir().join(format!("ri3-host-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("hosts")).unwrap();
+    let path = dir.join("config");
+    std::fs::write(&path, "[keyboard]\nlayout = \"de\"\n").unwrap();
+    // Missing host file: the config alone.
+    assert_eq!(
+        Config::load_for_host(&path, Some("a"))
+            .unwrap()
+            .keyboard
+            .layout,
+        "de"
+    );
+    std::fs::write(dir.join("hosts/a.toml"), "[keyboard]\nlayout = \"fr\"\n").unwrap();
+    std::fs::write(dir.join("hosts/b.toml"), "[keyboard]\nlayout = \"it\"\n").unwrap();
+    assert_eq!(
+        Config::load_for_host(&path, Some("a"))
+            .unwrap()
+            .keyboard
+            .layout,
+        "fr"
+    );
+    assert_eq!(
+        Config::load_for_host(&path, Some("b"))
+            .unwrap()
+            .keyboard
+            .layout,
+        "it"
+    );
+    assert_eq!(
+        Config::load_for_host(&path, None).unwrap().keyboard.layout,
+        "de"
+    );
+    // A host file without a config.
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        Config::load_for_host(&path, Some("a"))
+            .unwrap()
+            .keyboard
+            .layout,
+        "fr"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn host_names() {
+    assert_eq!(host::short_host_name("laptop.example.org\n"), "laptop");
+    assert!(host::valid_host_name("my-laptop_2"));
+    assert!(!host::valid_host_name(""));
+    assert!(!host::valid_host_name("a b"));
+    assert!(!host::valid_host_name("../x"));
+    assert_eq!(
+        host::host_path(Path::new("/c/ri3/config"), "a"),
+        Path::new("/c/ri3/hosts/a.toml")
+    );
+}

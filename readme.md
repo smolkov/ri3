@@ -4,6 +4,50 @@ A tiling Wayland compositor in Rust, a drop-in replacement for i3. See
 [`spec/`](spec/readme.md) for what it does and [`rfcs/`](rfcs/readme.md)
 for how it is built.
 
+## Setup, backup and sync
+
+`ri3-tool` sets `ri3` up and keeps its config safe. On a new machine:
+
+```sh
+ri3-tool init           # config, host file, session and PAM files, backup repository
+ri3-tool import sway    # or i3: turn that config into a ri3 config
+ri3-tool doctor --fix   # find and repair what keeps ri3 from starting
+```
+
+`init` asks before it changes anything (`--dry-run` shows what it would
+do, `--no-system` skips the files under `/usr/local` and `/etc`). The
+backup is a plain git repository in `~/.local/share/ri3/backup`:
+
+```sh
+ri3-tool backup                 # commit the ri3 config, themes and listed files
+ri3-tool status; ri3-tool diff  # what changed since the last backup
+ri3-tool log                    # the backups, newest first
+ri3-tool restore HEAD~2         # put an old state back (backs up the current one first)
+```
+
+To share the config between machines, give it a remote and sync:
+
+```sh
+ri3-tool login github           # a token, kept in the desktop keyring
+ri3-tool remote github          # a private repository `desktop-config`
+ri3-tool sync                   # back up, take the other machines' changes, push
+ri3-tool setup github:me/desktop-config   # on the new machine
+```
+
+What to back up is set in the config:
+
+```toml
+[backup]
+sets    = ["ri3", "terminal", "shell"]   # also "gtk", "wm", "autostart"
+paths   = ["~/.config/nvim/"]
+exclude = ["*.log"]
+```
+
+Files that look like secrets (keys, tokens, `~/.ssh`) are never backed
+up. `ri3-tool completions --install` adds shell completion. Exit codes:
+0 done, 1 error, 2 wrong arguments, 3 changes found. All of it:
+[`spec/tool.md`](spec/tool.md).
+
 ## Application runner
 
 `Mod+d` opens the runner at the top of the focused output: type to
@@ -52,7 +96,7 @@ screens-off = 600
 
 Building `ri3-lock` needs the PAM headers (`libpam0g-dev` on Debian).
 It checks passwords with the PAM service `ri3-lock`, else `login`; to
-use its own, `sudo cp crates/ri3-lock/pam.d/ri3-lock /etc/pam.d/`. If
+use its own, `ri3-tool init` (or `doctor --fix pam`) installs it. If
 the lock screen crashes the session stays locked and `ri3` starts it
 again. All of it: [`spec/lock-screen.md`](spec/lock-screen.md).
 
@@ -87,6 +131,13 @@ accel-speed   = -0.3
 `ri3msg output eDP-1 scale 2` or `ri3msg output current disable` tries
 a change until the next `reload`. All of it:
 [`spec/configuration.md`](spec/configuration.md#displays).
+
+Displays and input devices differ per machine, so they can go in a host
+file, `~/.config/ri3/hosts/<hostname>.toml`, next to the config. `ri3`
+reads it after the config: its tables add to and override the config's
+keys, and its `[[startup]]` entries run after the config's. The
+settings window writes display, background and device settings there.
+See [`spec/configuration.md`](spec/configuration.md#host-file).
 
 `keyboard-layout next`, `prev` or a number switches between the layouts
 of `[keyboard] layout`.
@@ -129,7 +180,8 @@ Only the Appearance, Keys, Display, Input, Power pages and the volume
 step write the config; Wi-Fi, Bluetooth and sound settings are kept by their
 services, so other tools see them.
 
-`ri3msg -t get_config` prints the path of the config file. All of it:
+`ri3msg -t get_config` prints the paths of the config file and the host
+file. All of it:
 [`spec/settings.md`](spec/settings.md).
 
 ## Themes

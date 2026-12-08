@@ -172,55 +172,154 @@ fn has_comment(prefix: Option<&toml_edit::RawString>) -> bool {
         .is_some_and(|s| s.contains('#'))
 }
 
-/// The config file and the way to make `ri3` read it.
+/// Which file a key belongs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Config,
+    /// The [host file](super::host): settings of one part of this machine.
+    Host,
+}
+
+impl Edit {
+    /// Where this key is written. See `spec/configuration.md`, "Host
+    /// file": `[output."…"]`, `[workspace] output`,
+    /// `[background."<match>"]` and `[input."<device name>"]` belong to
+    /// the machine; the rest is shared.
+    pub fn target(&self) -> Target {
+        let p: Vec<&str> = self.path.iter().map(String::as_str).collect();
+        match p.as_slice() {
+            ["output" | "background", _, ..] => Target::Host,
+            ["workspace", "output", ..] => Target::Host,
+            ["input", device, ..] if *device != "*" && !device.starts_with("type:") => Target::Host,
+            _ => Target::Config,
+        }
+    }
+}
+
+/// The config file, this machine's host file, and the way to make `ri3`
+/// read them.
 pub struct ConfigFile {
     pub path: PathBuf,
+    /// The host file; `None` when the host name is unknown, and then
+    /// every key goes into the config.
+    pub host: Option<PathBuf>,
+}
+
+fn read_or_empty(path: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
 }
 
 impl ConfigFile {
-    /// The file's text; a missing file is empty.
+    /// The config at `path`, with this machine's host file next to it.
+    pub fn new(path: PathBuf) -> Self {
+        let host = super::host::host_name().map(|h| super::host::host_path(&path, &h));
+        Self { path, host }
+    }
+
+    /// The config's text; a missing file is empty.
     pub fn read(&self) -> Result<String, String> {
-        match std::fs::read_to_string(&self.path) {
-            Ok(t) => Ok(t),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-            Err(e) => Err(format!("cannot read {}: {e}", self.path.display())),
-        }
+        read_or_empty(&self.path)
     }
 
-    /// The file parsed as `ri3` parses it.
+    /// The host file's text; missing or none is empty.
+    pub fn read_host(&self) -> Result<String, String> {
+        self.host
+            .as_deref()
+            .map_or(Ok(String::new()), read_or_empty)
+    }
+
+    /// Both files parsed as `ri3` parses them.
     pub fn load(&self) -> Result<Config, String> {
-        Config::parse(&self.read()?).map_err(|e| format!("the config has an error: {e}"))
+        self.parse(&self.read()?, &self.read_host()?)
+            .map_err(|e| format!("the config has an error: {e}"))
     }
 
-    /// `text` parsed and its theme looked up, as `ri3` loads it.
-    fn check(&self, text: &str) -> Result<Config, String> {
-        let config = Config::parse(text).map_err(|e| e.to_string())?;
-        config
+    fn parse(&self, config: &str, host: &str) -> Result<Config, String> {
+        let host = self.host.as_deref().map(|p| (p, host));
+        Config::parse_with_host(config, host).map_err(|e| e.to_string())
+    }
+
+    /// The texts parsed and the theme looked up, as `ri3` loads them.
+    fn check(&self, config: &str, host: &str) -> Result<Config, String> {
+        let parsed = self.parse(config, host)?;
+        parsed
             .check_theme(crate::theme::dir(&self.path).as_deref())
             .map_err(|e| e.to_string())?;
-        Ok(config)
+        Ok(parsed)
     }
 
-    /// Makes `edits`, then calls `reload`. Returns the new config. On any
-    /// error the file is as it was.
+    /// Makes `edits`, each in the file of its [`Target`]; a key written
+    /// to the host file is removed from the config. Then calls `reload`.
+    /// Returns the new config. On any error the files are as they were.
     pub fn change(
         &self,
         edits: &[Edit],
         reload: impl FnOnce() -> Result<(), String>,
     ) -> Result<Config, String> {
         let old = self.read()?;
-        let new = apply(&old, edits)?;
-        if new == old {
-            return self.check(&new);
+        let old_host = self.read_host()?;
+        let mut config_edits = Vec::new();
+        let mut host_edits = Vec::new();
+        for e in edits {
+            if self.host.is_some() && e.target() == Target::Host {
+                host_edits.push(e.clone());
+                config_edits.push(Edit {
+                    path: e.path.clone(),
+                    value: None,
+                });
+            } else {
+                config_edits.push(e.clone());
+            }
         }
-        let config = self.check(&new)?;
-        write(&self.path, &new)?;
-        if let Err(e) = reload() {
+        let new = apply(&old, &config_edits)?;
+        let new_host = if host_edits.is_empty() {
+            old_host.clone()
+        } else {
+            apply(&old_host, &host_edits).map_err(|e| e.replacen("config", "host file", 1))?
+        };
+        if new == old && new_host == old_host {
+            return self.check(&new, &new_host);
+        }
+        let config = self.check(&new, &new_host)?;
+        let host_path = self.host.as_deref().filter(|_| new_host != old_host);
+        if new != old {
+            write(&self.path, &new)?;
+        }
+        if let Some(h) = host_path
+            && let Err(e) = write(h, &new_host)
+        {
             write(&self.path, &old)
                 .map_err(|w| format!("{e}; putting the old config back failed: {w}"))?;
             return Err(e);
         }
+        if let Err(e) = reload() {
+            write(&self.path, &old)
+                .map_err(|w| format!("{e}; putting the old config back failed: {w}"))?;
+            if let Some(h) = host_path {
+                restore(h, &old_host)
+                    .map_err(|w| format!("{e}; putting the old host file back failed: {w}"))?;
+            }
+            return Err(e);
+        }
         Ok(config)
+    }
+}
+
+/// Puts `text` back at `path`; an empty text that was a missing file
+/// removes it.
+fn restore(path: &Path, text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("cannot remove {}: {e}", path.display())),
+        }
+    } else {
+        write(path, text)
     }
 }
 
@@ -354,7 +453,7 @@ screens-off = 600
         if !text.is_empty() {
             std::fs::write(&path, text).unwrap();
         }
-        ConfigFile { path }
+        ConfigFile { path, host: None }
     }
 
     #[test]
@@ -416,9 +515,107 @@ screens-off = 600
         let file = temp_file("missing", "");
         let file = ConfigFile {
             path: file.path.parent().unwrap().join("sub").join("config"),
+            host: None,
         };
         file.change(&[Edit::set(&["lock", "before-sleep"], false)], || Ok(()))
             .unwrap();
         assert_eq!(file.read().unwrap(), "[lock]\nbefore-sleep = false\n");
+    }
+
+    fn with_host(name: &str, config: &str, host: &str) -> ConfigFile {
+        let mut file = temp_file(name, config);
+        let h = super::super::host::host_path(&file.path, "laptop");
+        if !host.is_empty() {
+            std::fs::create_dir_all(h.parent().unwrap()).unwrap();
+            std::fs::write(&h, host).unwrap();
+        }
+        file.host = Some(h);
+        file
+    }
+
+    #[test]
+    fn machine_keys_go_to_the_host_file() {
+        let t = |p: &[&str]| Edit::remove(p).target();
+        assert_eq!(t(&["output", "DP-1", "scale"]), Target::Host);
+        assert_eq!(t(&["workspace", "output", "9"]), Target::Host);
+        assert_eq!(
+            t(&["input", "Logitech G502", "accel-profile"]),
+            Target::Host
+        );
+        assert_eq!(t(&["input", "Logitech G502"]), Target::Host);
+        assert_eq!(t(&["background", "DP-1", "image"]), Target::Host);
+        assert_eq!(t(&["input", "type:touchpad", "tap"]), Target::Config);
+        assert_eq!(t(&["input", "*", "tap"]), Target::Config);
+        assert_eq!(t(&["keyboard", "layout"]), Target::Config);
+        assert_eq!(t(&["workspace", "auto-back-and-forth"]), Target::Config);
+        assert_eq!(t(&["theme", "name"]), Target::Config);
+    }
+
+    #[test]
+    fn a_moved_key_leaves_the_config() {
+        let file = with_host(
+            "moved",
+            "[output.\"DP-1\"]\nscale = 1.5\nmode = \"1920x1080\"\n\n[keyboard]\nlayout = \"de\"\n",
+            "",
+        );
+        let config = file
+            .change(
+                &[
+                    Edit::set(&["output", "DP-1", "scale"], 2.0),
+                    Edit::set(&["keyboard", "layout"], "us"),
+                    Edit::set(&["input", "Logitech G502", "natural-scroll"], true),
+                    Edit::set(&["input", "type:touchpad", "tap"], true),
+                ],
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(
+            file.read().unwrap(),
+            "[output.\"DP-1\"]\nmode = \"1920x1080\"\n\n[keyboard]\nlayout = \"us\"\n\n\
+             [input.\"type:touchpad\"]\ntap = true\n"
+        );
+        assert_eq!(
+            file.read_host().unwrap(),
+            "[output.DP-1]\nscale = 2.0\n\n\
+             [input.\"Logitech G502\"]\nnatural-scroll = true\n"
+        );
+        let dp = config.outputs.iter().find(|o| o.pattern == "DP-1").unwrap();
+        assert_eq!(dp.settings.scale, Some(2.0));
+        assert!(dp.settings.mode.is_some());
+        assert_eq!(file.load().unwrap(), config);
+    }
+
+    #[test]
+    fn a_removed_machine_key_goes_from_both_files() {
+        let file = with_host(
+            "removed",
+            "[output.\"DP-1\"]\nscale = 1.5\n",
+            "[output.\"DP-1\"]\nscale = 2.0\n",
+        );
+        file.change(&[Edit::remove(&["output", "DP-1", "scale"])], || Ok(()))
+            .unwrap();
+        assert_eq!(file.read().unwrap(), "");
+        assert_eq!(file.read_host().unwrap(), "");
+    }
+
+    #[test]
+    fn a_rejected_reload_puts_both_files_back() {
+        let file = with_host("rejected-host", "[output.\"DP-1\"]\nscale = 1.5\n", "");
+        let e = file
+            .change(&[Edit::set(&["output", "DP-1", "scale"], 2.0)], || {
+                Err("no".into())
+            })
+            .unwrap_err();
+        assert_eq!(e, "no");
+        assert_eq!(file.read().unwrap(), "[output.\"DP-1\"]\nscale = 1.5\n");
+        assert!(!file.host.as_ref().unwrap().exists());
+    }
+
+    #[test]
+    fn without_a_host_name_machine_keys_stay_in_the_config() {
+        let file = temp_file("no-host", "");
+        file.change(&[Edit::set(&["output", "DP-1", "scale"], 2.0)], || Ok(()))
+            .unwrap();
+        assert_eq!(file.read().unwrap(), "[output.DP-1]\nscale = 2.0\n");
     }
 }

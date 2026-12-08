@@ -1,0 +1,23 @@
+Set up this machine from a remote backup
+
+Usage: setup [OPTIONS] <REMOTE>
+
+Arguments:
+  <REMOTE>
+          A git URL, or github:<user>/<repo> or gitlab:<user>/<repo>
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --no-system
+          Skip the system files and making ri3 the session
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

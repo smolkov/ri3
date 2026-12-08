@@ -90,7 +90,7 @@ marked **(proposal)**.
       displays are shown as boxes in their layout, as on the Display
       page; clicking one picks its own image, fit and colour,
       written to `[background."<match>"]` with the same matching and
-      merging as `[output]`; **(later)** into the
+      merging as `[output]`, into the
       [host file](configuration.md#host-file).
     - **(later)** *Slideshow*: a folder and an interval, changing the
       image in order or at random.
@@ -169,7 +169,7 @@ marked **(proposal)**.
     depend on the automatic placement.
   - Writes `[output."<make> <model> <serial>"]` tables, so the settings
     follow the display across ports. See [Displays](configuration.md#displays).
-    **(later)** They go into the [host file](configuration.md#host-file),
+    They go into the [host file](configuration.md#host-file),
     with `[workspace] output`.
 - **Keys page:**
   - **Modifier:** picks what `Mod` means: `Super`, `Alt`, or another
@@ -234,7 +234,7 @@ marked **(proposal)**.
       and *All touch screens* write `[input."type:pointer"]`,
       `[input."type:touchpad"]` and `[input."type:touch"]`.
     - A device row writes `[input."<device name>"]`, so its settings
-      follow the device across ports and plugs. **(later)** Into the
+      follow the device across ports and plugs. Into the
       [host file](configuration.md#host-file).
     - **Find a device:** pressing a key, moving a pointer or touching a
       touchpad highlights the row of the device that sent it, so two

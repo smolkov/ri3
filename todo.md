@@ -20,11 +20,11 @@ by area.
       Appearance page (needs an RFC)
 - [ ] Network page, with airplane mode (needs an RFC)
 - [ ] Agent and agent panel (`spec/agent.md`, needs an RFC)
-- [ ] `ri3-tool`: `init` (default config, session), `import` of i3 and sway
+- [x] `ri3-tool`: `init` (default config, session), `import` of i3 and sway
       configs, backup, sync between machines (host file), diff, restore
       and setup of the desktop config
       with git, GitHub and GitLab; `doctor`; clap with dynamic shell
-      completion (RFC 0011, draft)
+      completion (RFC 0011)
 
 ## Manual tests
 
@@ -34,6 +34,12 @@ by area.
 - [ ] Bluetooth: pair headphones, a headset, a speaker, a keyboard and a
       phone.
 - [ ] Sound: balance and the test sound; moving apps; an HDMI profile.
+- [ ] `ri3-tool init` with GDM (AccountsService `SetSession`), with SDDM
+      and with no display manager (the `~/.profile` lines on tty1).
+- [ ] `ri3-tool login` and `remote github|gitlab` against real accounts:
+      a classic and a fine-grained GitHub token, a GitLab token, a taken
+      name, a bad token; the keyring with GNOME Keyring and KeePassXC.
+- [ ] `ri3-tool sync` and `setup` over SSH and HTTPS remotes.
 
 ## Settings window
 
@@ -95,6 +101,17 @@ by area.
 - [ ] `[[startup]]` `floating`, `restart`, `on-reload` and `delay`
       (load with a warning).
 - [ ] `[startup-options]` (loads with a warning).
+
+## ri3-tool
+
+- [ ] `import`: turn `bindcode` into the key symbol of the current XKB
+      layout (now reported).
+- [ ] `diff --apply-check`: compare the live config with what `ri3` has
+      loaded (now an "unsupported" error).
+- [ ] `doctor`: warn when two machines with the same host name write to
+      one repository.
+- [ ] Backup page in the settings window, `ri3` commands `backup` and
+      `backup restore`, and the backup timer (`spec/tool.md`, "Later").
 
 ## Tooling
 

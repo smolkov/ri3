@@ -166,6 +166,7 @@ impl RawBar {
         let at = |span: Range<usize>, message: String| ConfigError {
             line: Some(line_of(text, &span)),
             message,
+            ..Default::default()
         };
         let d = Bar::default();
         let height = match self.height {

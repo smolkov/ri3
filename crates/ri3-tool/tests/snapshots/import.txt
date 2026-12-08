@@ -1,0 +1,31 @@
+Turn an i3 or sway config into a ri3 config
+
+Usage: import [OPTIONS] <FROM> [PATH]
+
+Arguments:
+  <FROM>
+          The window manager the config is for
+          
+          [possible values: i3, sway]
+
+  [PATH]
+          The config file; else the usual place of that window manager's
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --replace
+          Put the import in place of the existing config
+
+      --stdout
+          Print the imported config instead of writing it
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

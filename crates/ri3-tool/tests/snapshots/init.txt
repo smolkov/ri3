@@ -1,0 +1,25 @@
+Write a default config, install and activate the ri3 session, create the backup repository
+
+Usage: init [OPTIONS]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --force
+          Write a new config even if one exists; the old one is kept as config.<date>.bak
+
+      --no-system
+          Skip the system files and making ri3 the session
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+      --no-backup
+          Skip creating the backup repository
+
+  -h, --help
+          Print help

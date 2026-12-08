@@ -1,7 +1,7 @@
 # ri3-tool
 
 - RFC: 0011
-- Status: draft
+- Status: done
 - Spec: [tool](../spec/tool.md),
   [host file](../spec/configuration.md#host-file),
   [settings](../spec/settings.md) (Display, Input and Appearance pages
@@ -99,7 +99,7 @@ on any error.
 - `config::edit` gets a target (config or host file) for the keys the
   settings window writes, and removes a moved key from the config.
 
-**Host name** **(proposal)**: read `/proc/sys/kernel/hostname`, cut at
+**Host name**: read `/proc/sys/kernel/hostname`, cut at
 the first `.`, so no `unsafe` and no new crate. Its absence (not
 Linux) means no host file.
 
@@ -124,9 +124,8 @@ seconds, one second in completers.
 |-------|-----|
 | `clap` (derive) | Arguments, help, errors. |
 | `clap_complete` (`unstable-dynamic`), pinned `=x.y.z` | Dynamic completion for every shell. Pinned because the API is unstable. |
-| `ureq` with `rustls` | Blocking HTTPS for the two forge APIs; small, no async runtime in a short-lived CLI. **(proposal)** |
-| `oo7` | Secret Service (keyring) in pure Rust, on `zbus`, which the workspace has already. **(proposal)** |
-| `zbus` (workspace) | AccountsService `SetSession`, and the `services` check of `doctor`. |
+| `ureq` with `rustls` (ring) | Blocking HTTPS for the two forge APIs; small, no async runtime in a short-lived CLI. |
+| `zbus` (workspace) | The Secret Service (keyring), AccountsService `SetSession`, and the `services` check of `doctor`. |
 
 No git library: `git` is run as a program (see Decisions).
 
@@ -163,59 +162,59 @@ No git library: `git` is run as a program (see Decisions).
 ## Implementation plan
 
 1. **Crate and command line**
-   - Status: todo
+   - Status: done
    - Files: `crates/ri3-tool` (new), `Cargo.toml`, `spec/architecture.md`
    - Result: `ri3-tool --help`, `completions [<shell>] [--install]`,
      dynamic completion of command names, exit codes, `ToolError`.
    - Tests: CLI and completion tests.
 2. **Host file**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `config/`, `ipc`, `ri3-wm` reload
    - Result: `ri3` reads `hosts/<hostname>.toml`; `[backup]` is
      accepted; `get_config` gives both paths.
    - Tests: host file tests.
 3. **Settings window writes the host file**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `config/edit.rs`, `ri3-settings` Display, Input
      and Appearance pages
    - Result: machine settings go to the host file and leave the config.
    - Tests: edit tests for each key moved.
 4. **Default config and `init` without system**
-   - Status: todo
+   - Status: done
    - Files: `ri3-core` `config/defaults.rs` (new), `ri3-tool` `init`
    - Result: `init --no-system --no-backup` writes the config, the host
      file and the user files.
    - Tests: default config test; `init` in a temp home, twice.
 5. **Backup repository**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool` `repo`, `files`, `backup`, `status`, `diff`, `log`,
      `restore`
    - Result: local backups work; `init` creates the repository.
    - Tests: repository and secrets tests; completion of `<rev>`, `<path>`.
 6. **Doctor**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool` `doctor/`, `ri3-wm` (the start error names it)
    - Result: every check; the repairs that stay under `$HOME` and
      `$XDG_RUNTIME_DIR`.
    - Tests: doctor tests.
 7. **System files and activate**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool` `system`, `init`, `doctor`
    - Result: `init` installs the session and PAM files and activates the
      session; `doctor --fix` installs them too.
    - Tests: system tests; manual test with GDM, SDDM and a TTY.
 8. **Import**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool` `import/`
    - Result: `import i3|sway`; `init` offers it.
    - Tests: import tests.
 9. **Remotes**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool` `forge`, `remote`, `login`, `backup` (push)
    - Result: `login`, `remote github|gitlab|set|none`, push after backup.
    - Tests: forge fake; manual test with real accounts.
 10. **Sync and setup**
-    - Status: todo
+    - Status: done
     - Files: `ri3-tool` `sync`, `setup`
     - Result: several machines share one config; a new machine is
       ready with one command.
@@ -242,6 +241,20 @@ out of **(later)**, and updates `todo.md`.
   own without a clash.
 - **Copies, not symlinks**, so a broken repository never breaks the
   desktop.
+
+- **The keyring through `zbus`, not `oo7`.** Found while building: the
+  few Secret Service calls (`OpenSession` with the `plain` session,
+  `SearchItems`, `GetSecrets`, `CreateItem`) are short with the `zbus`
+  the workspace has; `oo7` would add its own crypto and async stack for
+  them.
+- **`restore` commits after copying** (`restore of <rev> (<short>)`),
+  besides the safety backup before it, so `restore HEAD~1` undoes a
+  restore and the newest backup is always the live state.
+- **`sync --theirs` keeps this machine's version in the history**: the
+  rebase keeps it, and a commit after it puts the remote's back.
+- **Not built, marked (later) in the spec:** `bindcode` conversion
+  through the XKB layout, `diff --apply-check`, and the `doctor`
+  warning for two machines with the same host name.
 
 ## Open questions
 

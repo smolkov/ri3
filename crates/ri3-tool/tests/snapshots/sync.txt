@@ -1,0 +1,22 @@
+Back up, take the other machines' changes, push
+
+Usage: sync [OPTIONS]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --ours
+          In a conflict, this machine's version of each file wins
+
+      --theirs
+          In a conflict, the remote's version of each file wins
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

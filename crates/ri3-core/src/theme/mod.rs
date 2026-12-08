@@ -555,6 +555,7 @@ pub fn parse_file(text: &str, warnings: &mut Vec<String>) -> Result<Layer, Confi
     let raw: File = toml::from_str(text).map_err(|e| ConfigError {
         line: e.span().map(|s| crate::config::line_of(text, &s)),
         message: e.message().trim().to_owned(),
+        ..Default::default()
     })?;
     for (key, set) in [
         ("name", raw.theme.name.is_some()),
@@ -664,6 +665,7 @@ pub fn list(dir: Option<&Path>) -> Vec<Entry> {
             .map_err(|e| ConfigError {
                 line: None,
                 message: e.to_string(),
+                ..Default::default()
             })
             .and_then(|t| parse_file(&t, &mut Vec::new()));
         out.push(entry(&name, false, layer));
@@ -788,6 +790,7 @@ impl RawTheme {
         let at = |span: Range<usize>, message: String| ConfigError {
             line: Some(crate::config::line_of(text, &span)),
             message,
+            ..Default::default()
         };
         let d = ThemeConfig::default();
         let name_of = |v: &Option<Spanned<String>>, key: &str, default: &str| match v {
@@ -826,6 +829,7 @@ impl RawTheme {
         let at = |span: Range<usize>, message: String| ConfigError {
             line: Some(crate::config::line_of(text, &span)),
             message,
+            ..Default::default()
         };
         let role = |key: &str, span: Range<usize>, table: &str| {
             Role::from_name(key).ok_or_else(|| {

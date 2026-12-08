@@ -18,13 +18,18 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use toml::Spanned;
 
+pub mod backup;
 pub mod bar;
+pub mod defaults;
 pub mod edit;
+pub mod host;
 pub mod input;
 pub mod lock;
 pub mod outputs;
 
+pub use backup::Backup;
 pub use bar::{Bar, Block, Font, Position};
+pub use defaults::{MachineDefaults, defaults_toml};
 pub use input::{DeviceKind, InputRule, InputSettings};
 pub use lock::{Idle, LOCK_PROGRAM, Lock};
 pub use outputs::{ModeSpec, OutputRule, OutputSettings, Transform};
@@ -124,6 +129,8 @@ pub struct Binding {
     pub text: String,
     /// Line in the config file; `None` for built-in defaults.
     pub line: Option<usize>,
+    /// The host file the binding is in; `None` for the config.
+    pub file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,6 +183,8 @@ pub struct Config {
     /// `[input."<match>"]` tables.
     pub inputs: Vec<InputRule>,
     pub theme: ThemeConfig,
+    /// `[backup]`, for `ri3-tool`; unused by `ri3`.
+    pub backup: Backup,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -187,14 +196,19 @@ impl Default for Config {
 }
 
 /// A config that cannot be used. The old config stays.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfigError {
     pub line: Option<usize>,
     pub message: String,
+    /// The host file the error is in; `None` for the config.
+    pub file: Option<PathBuf>,
 }
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(file) = &self.file {
+            write!(f, "{}: ", file.display())?;
+        }
         match self.line {
             Some(l) => write!(f, "line {l}: {}", self.message),
             None => f.write_str(&self.message),
@@ -223,6 +237,7 @@ struct RawConfig {
     lock: lock::RawLock,
     idle: lock::RawIdle,
     theme: RawTheme,
+    backup: backup::RawBackup,
     agent: Option<toml::Value>,
     startup_options: Option<toml::Value>,
 }
@@ -310,18 +325,36 @@ impl Config {
         Some(base.join("ri3").join("config"))
     }
 
-    /// Loads `path`. A missing file gives the defaults. The theme is
-    /// looked up in the `themes/` directory next to it.
+    /// Loads `path` and this machine's [host file](host). A missing
+    /// file gives the defaults. The theme is looked up in the `themes/`
+    /// directory next to it.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        let config = match std::fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(e) => {
-                return Err(ConfigError {
-                    line: None,
-                    message: format!("cannot read {}: {e}", path.display()),
-                });
+        Self::load_for_host(path, host::host_name().as_deref())
+    }
+
+    /// Loads `path` and the host file of `host`, `None` for none.
+    pub fn load_for_host(path: &Path, host: Option<&str>) -> Result<Self, ConfigError> {
+        let read = |p: &Path, file: Option<PathBuf>| match std::fs::read_to_string(p) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(ConfigError {
+                message: format!("cannot read {}: {e}", p.display()),
+                file,
+                ..Default::default()
+            }),
+        };
+        let text = read(path, None)?;
+        let host_path = host.map(|h| host::host_path(path, h));
+        let host_text = match &host_path {
+            Some(p) => read(p, Some(p.clone()))?,
+            None => None,
+        };
+        let config = match (&text, &host_text, &host_path) {
+            (None, None, _) => Self::default(),
+            (t, Some(h), Some(p)) => {
+                Self::parse_with_host(t.as_deref().unwrap_or_default(), Some((p, h)))?
             }
+            (t, _, _) => Self::parse(t.as_deref().unwrap_or_default())?,
         };
         config.check_theme(theme::dir(path).as_deref())?;
         Ok(config)
@@ -336,17 +369,41 @@ impl Config {
             .map_err(|message| ConfigError {
                 line: self.theme.name_line,
                 message,
+                ..Default::default()
             })
     }
 
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
-        let raw: RawConfig = toml::from_str(text).map_err(|e| ConfigError {
-            line: e.span().map(|s| line_of(text, &s)),
-            message: e.message().trim().to_owned(),
-        })?;
+        Self::parse_with_host(text, None)
+    }
+
+    /// Parses the config `text` merged with a host file's `(path, text)`.
+    /// Errors and warnings name the host file when they are in it.
+    pub fn parse_with_host(text: &str, host: Option<(&Path, &str)>) -> Result<Self, ConfigError> {
+        let joined = host::Joined::new(text, host);
+        let raw: RawConfig = joined.raw().map_err(|e| joined.locate(e))?;
+        let mut config = Self::build(raw, &joined.text).map_err(|e| joined.locate(e))?;
+        config.warnings = std::mem::take(&mut config.warnings)
+            .into_iter()
+            .map(|w| joined.locate_warning(w))
+            .collect();
+        for bindings in config.modes.values_mut() {
+            for b in bindings {
+                if let Some(line) = b.line {
+                    let (file, line) = joined.locate_line(line);
+                    b.line = Some(line);
+                    b.file = file;
+                }
+            }
+        }
+        Ok(config)
+    }
+
+    fn build(raw: RawConfig, text: &str) -> Result<Self, ConfigError> {
         let at = |span: Range<usize>, message: String| ConfigError {
             line: Some(line_of(text, &span)),
             message,
+            ..Default::default()
         };
         let mut warnings = Vec::new();
 
@@ -370,6 +427,7 @@ impl Config {
                     commands: command::parse(cmd).expect("default command is valid"),
                     text: cmd.to_owned(),
                     line: None,
+                    file: None,
                 });
             }
         }
@@ -382,6 +440,7 @@ impl Config {
                 return Err(ConfigError {
                     line: None,
                     message: "`[keys.modes.default]` is not allowed; the default mode's bindings go in `[keys.bindings]`".into(),
+                    ..Default::default()
                 });
             }
             modes.insert(name.clone(), merge(Vec::new(), bindings, modifier, text)?);
@@ -398,6 +457,7 @@ impl Config {
                                 "`{}` switches to mode `{m}`, which does not exist",
                                 b.text
                             ),
+                            ..Default::default()
                         });
                     }
                 }
@@ -517,6 +577,7 @@ impl Config {
         let idle = raw.idle.build(at)?;
         let outputs = outputs::build_outputs(raw.output, at, |s| line_of(text, s), &mut warnings)?;
         let inputs = input::build_inputs(raw.input, at, &mut warnings)?;
+        let backup = raw.backup.build(at)?;
         let later = [raw.agent.is_some(), raw.startup_options.is_some()];
         for (name, set) in LATER_SECTIONS.iter().zip(later) {
             if set {
@@ -538,6 +599,7 @@ impl Config {
             outputs,
             inputs,
             theme,
+            backup,
             warnings,
         })
     }
@@ -629,6 +691,7 @@ fn merge(
     let at = |span: &Range<usize>, message: String| ConfigError {
         line: Some(line_of(text, span)),
         message,
+        ..Default::default()
     };
     let mut seen: BTreeMap<KeyCombo, String> = BTreeMap::new();
     for (combo_text, cmd) in user {
@@ -651,6 +714,7 @@ fn merge(
             commands,
             text: cmd_text.to_owned(),
             line: Some(line_of(text, &span)),
+            file: None,
         });
     }
     Ok(base)

@@ -1,0 +1,22 @@
+Store a GitHub or GitLab token in the keyring and check it
+
+Usage: login [OPTIONS] <FORGE>
+
+Arguments:
+  <FORGE>
+          Where the token is for
+          
+          [possible values: github, gitlab]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

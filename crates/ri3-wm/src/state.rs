@@ -515,6 +515,7 @@ impl Ri3 {
             .map_err(|message| ConfigError {
                 line: None,
                 message: format!("[output]: {message}"),
+                ..Default::default()
             })?;
         for w in &config.warnings {
             warn!("config: {w}");
@@ -526,6 +527,7 @@ impl Ri3 {
                 .map_err(|e| ConfigError {
                     line: None,
                     message: format!("keyboard layout `{}`: {e}", config.keyboard.layout),
+                    ..Default::default()
                 })?;
             keyboard.change_repeat_info(
                 i32::try_from(config.keyboard.repeat_rate).unwrap_or(30),
@@ -579,6 +581,7 @@ pub fn check_key_names(config: &Config) -> Result<(), ConfigError> {
             {
                 return Err(ConfigError {
                     line: b.line,
+                    file: b.file.clone(),
                     message: format!("unknown key `{name}` in `{}`", b.combo),
                 });
             }

@@ -1,0 +1,23 @@
+Create or set the remote repository of the backups
+
+Usage: remote [OPTIONS] <COMMAND>
+
+Commands:
+  github  Create a private repository on GitHub and use it as the remote
+  gitlab  Create a private project on GitLab and use it as the remote
+  set     Use an existing remote repository
+  none    Use no remote; the backups stay on this machine
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=ri3
+Comment=Tiling Wayland compositor
+Exec=ri3
+Type=Application
+DesktopNames=ri3

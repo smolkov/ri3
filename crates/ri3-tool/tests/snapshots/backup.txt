@@ -1,0 +1,22 @@
+Copy the listed files into the repository and commit
+
+Usage: backup [OPTIONS]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+  -m, --message <MESSAGE>
+          The commit message; else "backup <host> <date>"
+
+      --allow <PATH>
+          Back up a file that looks like it holds a secret, after you looked at it
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

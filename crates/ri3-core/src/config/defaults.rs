@@ -1,0 +1,345 @@
+//! The commented default config that `ri3-tool init` writes: every
+//! section and key with its default value, commented out, from the same
+//! values [`Config::default`] has, so it never goes out of date.
+//! See `spec/tool.md`, "init".
+
+use std::fmt::Write as _;
+
+use super::backup::{DEFAULT_MAX_SIZE, SETS};
+use super::bar::Block;
+use super::{Config, DEFAULT_BINDINGS};
+
+/// What `init` sets from the machine; `None` leaves the default,
+/// commented out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MachineDefaults {
+    /// `[keyboard] layout` and `variant`.
+    pub layout: Option<(String, String)>,
+    /// `[runner] terminal` and the `Mod+Return` binding.
+    pub terminal: Option<String>,
+}
+
+/// A TOML string literal.
+fn q(s: &str) -> String {
+    toml::Value::String(s.to_owned()).to_string()
+}
+
+/// A TOML key, quoted when it needs to be.
+fn key(s: &str) -> String {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        s.to_owned()
+    } else {
+        q(s)
+    }
+}
+
+/// The default config, commented, with `machine`'s values set.
+pub fn defaults_toml(machine: &MachineDefaults) -> String {
+    let d = Config::default();
+    let mut o = String::new();
+    let mut line = |s: &str| {
+        o.push_str(s);
+        o.push('\n');
+    };
+    line("# ri3 config. Every key below shows its default value, commented out.");
+    line("# Remove the `#` in front of a key to change it. `ri3msg reload` or");
+    line("# Mod+Shift+c reads the file again. See `man ri3` and the readme.");
+    line("");
+
+    line("[keys]");
+    line("# The key `Mod` stands for: Super, Alt, Ctrl or Shift.");
+    line(&format!("# mod = {}", q("Super")));
+    line("# The built-in bindings below; false starts with none.");
+    line("# default-bindings = true");
+    line("");
+    line("[keys.bindings]");
+    line("# A binding here adds to or replaces the built-in one; \"\" removes it.");
+    let terminal = machine.terminal.as_deref();
+    let mut bindings: Vec<(String, String)> = DEFAULT_BINDINGS
+        .iter()
+        .map(|(k, c)| ((*k).to_owned(), (*c).to_owned()))
+        .collect();
+    for n in 1..=10u8 {
+        let k = n % 10;
+        bindings.push((format!("Mod+{k}"), format!("workspace {n}")));
+        bindings.push((
+            format!("Mod+Shift+{k}"),
+            format!("move container to workspace {n}"),
+        ));
+        bindings.push((
+            format!("Mod+Ctrl+{k}"),
+            format!("move container to workspace {n} follow"),
+        ));
+    }
+    for (k, c) in &bindings {
+        match terminal {
+            Some(t) if k == "Mod+Return" && t != "foot" => {
+                line(&format!("{} = {}", key(k), q(&format!("exec {t}"))));
+            }
+            _ => line(&format!("# {} = {}", key(k), q(c))),
+        }
+    }
+    line("");
+    line("# A mode: its own bindings, entered with `mode <name>`.");
+    line("# [keys.modes.resize]");
+    line("# h = \"resize shrink width 10 px\"");
+    line("# Escape = \"mode default\"");
+    line("");
+
+    let k = &d.keyboard;
+    line("[keyboard]");
+    line("# XKB layout(s), comma-separated, with their variants and options.");
+    match &machine.layout {
+        Some((layout, variant)) => {
+            line(&format!("layout = {}", q(layout)));
+            if variant.is_empty() {
+                line(&format!("# variant = {}", q(&k.variant)));
+            } else {
+                line(&format!("variant = {}", q(variant)));
+            }
+        }
+        None => {
+            line(&format!("# layout = {}", q(&k.layout)));
+            line(&format!("# variant = {}", q(&k.variant)));
+        }
+    }
+    line(&format!("# options = {}", q(&k.options)));
+    line("# Milliseconds before a held key repeats, and repeats per second.");
+    line(&format!("# repeat-delay = {}", k.repeat_delay));
+    line(&format!("# repeat-rate = {}", k.repeat_rate));
+    line("# Num Lock on at start.");
+    line(&format!("# numlock = {}", k.numlock));
+    line("");
+
+    line("# Programs to start with the session, one table each.");
+    line("# [[startup]]");
+    line("# command = \"firefox\"");
+    line("# workspace = 2");
+    line("");
+
+    line("[focus]");
+    line("# Focus wraps around at the edge of a workspace.");
+    line(&format!("# wrap = {}", d.tree.focus_wrap));
+    line("");
+    line("[workspace]");
+    line("# Switching to the current workspace goes back to the previous one.");
+    line(&format!(
+        "# auto-back-and-forth = {}",
+        d.tree.auto_back_and_forth
+    ));
+    line("# Workspaces that open on a display; best in the host file.");
+    line("# output = { 9 = \"HDMI-A-1\" }");
+    line("");
+
+    line("# Displays by connector or by \"<make> <model> <serial>\"; best in the");
+    line("# host file, hosts/<hostname>.toml next to this one.");
+    line("# [output.\"eDP-1\"]");
+    line("# mode = \"1920x1080@60\"");
+    line("# scale = 1.0");
+    line("# position = [0, 0]");
+    line("# transform = \"normal\"");
+    line("# enabled = true");
+    line("# primary = false");
+    line("");
+    line("# Input devices: \"*\", \"type:keyboard|pointer|touchpad|touch\", or a");
+    line("# device name (best in the host file).");
+    line("# [input.\"type:touchpad\"]");
+    line("# tap = true");
+    line("# natural-scroll = false");
+    line("# accel-profile = \"adaptive\"");
+    line("# accel-speed = 0.0");
+    line("# disable-while-typing = true");
+    line("");
+
+    let b = &d.bar;
+    line("[bar]");
+    line("# Show the status bar.");
+    line(&format!("# enabled = {}", b.enabled));
+    line("# top or bottom.");
+    line(&format!(
+        "# position = {}",
+        q(match b.position {
+            super::Position::Top => "top",
+            super::Position::Bottom => "bottom",
+        })
+    ));
+    line("# Pixels.");
+    line(&format!("# height = {}", b.height));
+    line("# Family and size; the theme's font when not set.");
+    line(&format!("# font = {}", q(&font(&b.font))));
+    line("# The bar program.");
+    line(&format!("# command = {}", q(&b.command)));
+    line("# The blocks on the right, in order.");
+    let blocks: Vec<String> = b.blocks.iter().map(block).collect();
+    line(&format!("# blocks = [{}]", blocks.join(", ")));
+    line("");
+
+    line("[sound]");
+    line("# Percent per volume step.");
+    line(&format!("# step = {}", d.sound.step));
+    line("");
+    line("[runner]");
+    line("# Put in front of programs that run in a terminal.");
+    match terminal {
+        Some(t) => line(&format!("terminal = {}", q(t))),
+        None => line(&format!("# terminal = {}", q(&d.runner.terminal))),
+    }
+    line("");
+    line("[lock]");
+    line("# The lock screen program.");
+    line(&format!("# command = {}", q(&d.lock.command)));
+    line("# Lock before the computer sleeps.");
+    line(&format!("# before-sleep = {}", d.lock.before_sleep));
+    line("");
+    line("[idle]");
+    line("# Seconds without input before locking and turning the screens off; 0 never.");
+    let secs = |t: Option<std::time::Duration>| t.map_or(0, |t| t.as_secs());
+    line(&format!("# lock = {}", secs(d.idle.lock)));
+    line(&format!("# screens-off = {}", secs(d.idle.screens_off)));
+    line("");
+
+    let t = &d.theme;
+    line("[theme]");
+    line("# The theme: built in, or a file in themes/ next to this one.");
+    line(&format!("# name = {}", q(&t.name)));
+    line("# The themes `theme toggle` switches between.");
+    line(&format!("# light = {}", q(&t.light)));
+    line(&format!("# dark = {}", q(&t.dark)));
+    line("# Family and size of the text in panels and titles.");
+    line(&format!("# font = {}", q(&font(&t.font))));
+    line("# [theme.palette], [theme.windows], [theme.bar], [theme.panels] and");
+    line("# [theme.lock] change single colours on top of the theme.");
+    line("");
+
+    let bk = super::Backup::default();
+    line("[backup]");
+    line("# For ri3-tool. The git repository of the backups.");
+    line("# repository = \"~/.local/share/ri3/backup\"");
+    line("# Where `ri3-tool sync` and `backup` push; none by default.");
+    line("# remote = \"git@github.com:you/desktop-config.git\"");
+    line("# Push after every backup when a remote is set.");
+    line(&format!("# push = {}", bk.push));
+    let names: Vec<String> = SETS
+        .iter()
+        .filter(|(n, _)| *n != "ri3")
+        .map(|(n, _)| q(n))
+        .collect();
+    let _ = write!(
+        o,
+        "# Sets of usual files to back up besides ri3's own: {}.\n# sets = []\n",
+        names.join(", ")
+    );
+    let mut line = |s: &str| {
+        o.push_str(s);
+        o.push('\n');
+    };
+    line("# More files or directories (ending in /) under ~.");
+    line("# paths = []");
+    line("# Paths and * patterns to leave out.");
+    line("# exclude = []");
+    line("# Larger files are skipped.");
+    line(&format!(
+        "# max-size = {}",
+        q(&format!("{}MiB", DEFAULT_MAX_SIZE >> 20))
+    ));
+    o
+}
+
+fn font(f: &super::Font) -> String {
+    format!("{} {}", f.family, f.size)
+}
+
+fn block(b: &Block) -> String {
+    match b {
+        Block::Clock { format } => format!("{{ type = \"clock\", format = {} }}", q(format)),
+        Block::Battery => "{ type = \"battery\" }".into(),
+        Block::Network => "{ type = \"network\" }".into(),
+        Block::Volume => "{ type = \"volume\" }".into(),
+        Block::Command {
+            command, interval, ..
+        } => format!(
+            "{{ type = \"command\", command = {}, interval = {interval} }}",
+            q(command)
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every commented key, uncommented: the defaults written out.
+    /// Examples under a commented table header stay commented.
+    fn uncommented(text: &str) -> String {
+        let mut example = false;
+        let mut out = Vec::new();
+        for l in text.lines() {
+            if l.is_empty() {
+                example = false;
+            }
+            if l.starts_with("# [") {
+                example = true;
+            }
+            match l.strip_prefix("# ") {
+                Some(rest) if rest.contains(" = ") && !example => out.push(rest.to_owned()),
+                _ => out.push(l.to_owned()),
+            }
+        }
+        out.join("\n")
+    }
+
+    #[test]
+    fn the_default_config_loads_to_the_defaults() {
+        let text = defaults_toml(&MachineDefaults::default());
+        let c = Config::parse(&text).unwrap();
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn every_value_written_is_the_default() {
+        let text = defaults_toml(&MachineDefaults::default());
+        // Values of the examples that are not defaults are left out.
+        let only_defaults: String = uncommented(&text)
+            .lines()
+            .filter(|l| {
+                // `repository` is `None` for the default path.
+                !["output = {", "remote = ", "repository = "]
+                    .iter()
+                    .any(|x| l.starts_with(x))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut c = Config::parse(&only_defaults).unwrap();
+        // Where a value was written is not part of its value.
+        for b in c.modes.values_mut().flatten() {
+            b.line = None;
+        }
+        c.theme.name_line = None;
+        let mut d = Config::default();
+        for m in [&mut c, &mut d] {
+            for list in m.modes.values_mut() {
+                list.sort_by(|a, b| a.combo.cmp(&b.combo));
+            }
+        }
+        assert_eq!(c, d, "{only_defaults}");
+    }
+
+    #[test]
+    fn machine_values_are_set() {
+        let text = defaults_toml(&MachineDefaults {
+            layout: Some(("de".into(), "nodeadkeys".into())),
+            terminal: Some("alacritty".into()),
+        });
+        let c = Config::parse(&text).unwrap();
+        assert_eq!(c.keyboard.layout, "de");
+        assert_eq!(c.keyboard.variant, "nodeadkeys");
+        assert_eq!(c.runner.terminal, "alacritty");
+        let mod_return = crate::keys::KeyCombo::parse("Mod+Return", c.modifier).unwrap();
+        let b = c.bindings("default").iter().find(|b| b.combo == mod_return);
+        assert_eq!(b.unwrap().text, "exec alacritty");
+    }
+}

@@ -314,7 +314,7 @@ fn locked_in_the_tree_and_the_lock_event() {
 fn config_path_and_the_settings_event() {
     let (mut c, mut s) = (Connection::default(), state());
     let reply = ask(&mut c, &mut s, r#"{"type":"get_config"}"#);
-    assert_eq!(reply, json!({"path": null}));
+    assert_eq!(reply, json!({"path": null, "host": null}));
     ask(
         &mut c,
         &mut s,

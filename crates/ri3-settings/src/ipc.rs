@@ -86,6 +86,13 @@ impl Client {
             .map(PathBuf::from)
             .ok_or_else(|| "ri3 has no config file path".to_owned())
     }
+
+    /// This machine's host file, which may not exist yet; `None` when
+    /// the host name is unknown.
+    pub fn host_path(&mut self) -> Result<Option<PathBuf>, String> {
+        let reply = self.request(&Request::GetConfig)?;
+        Ok(reply["host"].as_str().map(PathBuf::from))
+    }
 }
 
 fn read_value(reader: &mut impl BufRead) -> Result<Value, String> {

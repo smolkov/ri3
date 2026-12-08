@@ -76,6 +76,9 @@ fn parse_args() -> Result<Args, String> {
 /// Loads the config. At startup there is no old config to keep, so an
 /// invalid file falls back to the defaults, with the error in the log.
 fn load_config(path: Option<&PathBuf>) -> Config {
+    if let Err(e) = ri3_core::config::host::read_host_name() {
+        warn!("config: {e}");
+    }
     let result = match path {
         Some(p) => Config::load(p),
         None => Ok(Config::default()),
@@ -228,6 +231,7 @@ fn main() -> ExitCode {
         Err(e) => {
             error!("{e}");
             eprintln!("ri3: {e}");
+            eprintln!("ri3: `ri3-tool doctor` checks the setup and names a fix");
             ExitCode::FAILURE
         }
     }

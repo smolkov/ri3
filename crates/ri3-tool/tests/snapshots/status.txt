@@ -1,0 +1,16 @@
+List files changed since the last backup, added or gone
+
+Usage: status [OPTIONS]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

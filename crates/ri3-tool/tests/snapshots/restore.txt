@@ -1,0 +1,26 @@
+Put files back as they were in a backup
+
+Usage: restore [OPTIONS] [REV] [PATHS]...
+
+Arguments:
+  [REV]
+          The backup to restore; else the last one
+
+  [PATHS]...
+          Only these files
+
+Options:
+      --delete
+          Also remove live files the backup does not have
+
+      --dry-run
+          Show what would change, and change nothing
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

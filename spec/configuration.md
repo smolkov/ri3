@@ -12,15 +12,15 @@ marked **(proposal)**.
   rejected with the line and the reason, and the old config stays.
 - Every option has a default, so an empty file gives a working session.
 - A [host file](#host-file) next to it holds what belongs to this
-  machine only. **(later)**
+  machine only.
 
 The format is TOML: well known, has a Rust parser, and gives clear
 errors. (Decided in [RFC 0001](../rfcs/0001-first-implementation.md).)
 
 ## Host file
 
-**(later)** Built with [`ri3-tool`](tool.md), whose
-[sync](tool.md#sync) needs it.
+Built with [`ri3-tool`](tool.md) ([RFC 0011](../rfcs/0011-ri3-tool.md)),
+whose [sync](tool.md#sync) needs it.
 
 One config can be shared by several machines, through
 [`ri3-tool`](tool.md) or any other way of copying files. What belongs
@@ -40,7 +40,8 @@ tap = true
 ```
 
 - **`<hostname>`** is the machine's host name up to the first `.`, as
-  `gethostname` gives it. A name with other characters than letters,
+  `/proc/sys/kernel/hostname` gives it; without that file (not Linux)
+  there is no host file. A name with other characters than letters,
   digits, `-` and `_` loads no host file, with a warning in the log.
 - **Merging.** The host file takes the same sections as the config. It
   is read after the config, and its values win, key by key, as in the
@@ -58,7 +59,9 @@ tap = true
   of this machine: `[output."…"]`, `[workspace] output`,
   `[background."<match>"]` of one display, and `[input."<device name>"]`
   of one device. When the config has the same key, the window removes
-  it there, so each setting is in one place. `[keyboard]`, the
+  it there, so each setting is in one place. Removing such a key
+  removes it from both files. Without a host name every key goes into
+  the config. `[keyboard]`, the
   `[input."type:…"]` tables and everything else stay in the config,
   shared.
 - Other machines' host files in `hosts/` are not read.

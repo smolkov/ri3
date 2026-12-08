@@ -72,7 +72,9 @@ struct Settings {
 pub fn run(page: Option<SettingsPage>) -> Result<(), String> {
     let mut client = Client::connect()?;
     let path = client.config_path()?;
-    let file = ConfigFile { path };
+    // The host file `ri3` reads, so both agree on the host name.
+    let host = client.host_path()?;
+    let file = ConfigFile { path, host };
     let config = file.load();
     if let Err(e) = &config {
         warn!("{e}");

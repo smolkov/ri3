@@ -1,0 +1,20 @@
+List the backups, newest first
+
+Usage: log [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]
+          Only backups that changed this file
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

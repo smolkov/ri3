@@ -3,8 +3,8 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
-> **(later)** `ri3-tool` is planned for after the first steps. Nothing
-> here is built until it has an RFC. See [Files](readme.md#files).
+Built by [RFC 0011](../rfcs/0011-ri3-tool.md), except where marked
+**(later)**.
 
 `ri3-tool` is a command-line program that keeps the user's desktop
 configuration safe and portable. It sets `ri3` up on a machine:
@@ -44,12 +44,15 @@ GitLab.
   checks are used.
 - It talks to `ri3` only over [IPC](architecture.md#ipc) (`reload`),
   and only when the socket exists.
-- Git work runs the `git` program. **(proposal)** Reason: it uses the
+- Git work runs the `git` program. Reason: it uses the
   user's SSH keys, credential helpers, signing and `~/.gitconfig` as
   they are, and needs no C library (`libgit2`) or `unsafe`. A missing
   `git` is an error that says to install it.
 - GitHub and GitLab are reached over their HTTPS APIs, only to create a
   repository and to check a token. Pushing and pulling is plain git.
+- Every commit `ri3-tool` makes carries the trailer
+  `ri3-host: <hostname>`, so `log`, `status` and `sync` can name the
+  machine a backup came from.
 - It is a short-lived program, but the [never crash](../AGENTS.md)
   rules apply as everywhere: every failure is an error message and a
   non-zero exit code.
@@ -92,7 +95,7 @@ dynamic completion (feature `unstable-dynamic`, `CompleteEnv`):
   |----------|------------|
   | `<rev>` | Backups from `log`: short commit, date and message as help; `HEAD~N`; branches. |
   | `<path>…` of `diff`, `restore`, `log` | Paths in the backup at the `<rev>` already typed, else at `HEAD`. |
-    | `<remote>` of `setup` | `github:` and `gitlab:` prefixes, then the user's repositories when a token is stored. **(proposal)** |
+    | `<remote>` of `setup` | `github:` and `gitlab:` prefixes, then the user's repositories when a token is stored. |
   | `<check>` of `doctor` | The check names. |
   | `<shell>` of `completions` | The supported shells. |
 
@@ -162,11 +165,13 @@ Never in a backup, whatever the config says:
 - Files under `~/.ssh/`, `~/.gnupg/`, `~/.password-store/`, the
   keyring, and NetworkManager connections.
 - Files whose name looks like a secret: `*.pem`, `*.key`, `id_*`,
-  `.env`, `*token*`, `*secret*`, `credentials*`. **(proposal)**
+  `.env`, `*token*`, `*secret*`, `credentials*`.
 - Lines in a backed-up file that look like a key (`api-key = "sk-…"`,
   a long random value after `token`, `password` or `secret`). The file
   is skipped and the line number reported; `--allow <path>` takes it
-  once the user has looked. **(proposal)**
+  once the user has looked. The allowed paths are kept in
+  `ri3-backup.toml`, so later backups take the file too; a file under a
+  secret place or with a secret name is never taken, even allowed.
 
 Tokens for GitHub and GitLab are kept in the desktop keyring (Secret
 Service), as the [agent's API keys](agent.md#providers-and-models)
@@ -215,7 +220,7 @@ again at any time and only does what is missing.
      `/etc/default/keyboard`); `[runner] terminal` and the `Mod+Return`
      binding from the first terminal found on `PATH` (`foot`,
      `alacritty`, `kitty`, `wezterm`, `gnome-terminal`, `konsole`,
-     `xterm`). **(proposal)**
+     `xterm`).
    - Checked with the checks of `reload` before it is written. A
      generated config that fails is a bug: `init` stops and writes
      nothing.
@@ -236,7 +241,7 @@ again at any time and only does what is missing.
      AccountsService on D-Bus (`SetSession`), which GDM and LightDM
      read. Other display managers, such as SDDM, remember the last
      session chosen; `init` says to pick `ri3` once at the login
-     screen. **(proposal)**
+     screen.
    - With no display manager, asks whether to start `ri3` on login on
      the first TTY, and then adds to `~/.profile`, between two marked
      comment lines that `init` finds again:
@@ -272,7 +277,7 @@ without writing it again.
   |-----------|-------|
   | `set $mod Mod4` used in bindings | `[keys] mod`: `Mod4` is `Super`, `Mod1` is `Alt`; the bindings use `Mod`. |
   | `bindsym <keys> <command>` | `[keys.bindings]`. Modifiers renamed: `Mod4` `Super`, `Mod1` `Alt`, `Control`/`Ctrl` `Ctrl`, `Shift`. `--release`, `--locked` and the other flags are dropped with a note. |
-  | `bindcode` | Turned into the key symbol of the code in the user's current XKB layout; else reported. |
+  | `bindcode` | Reported. **(later)** Turned into the key symbol of the code in the user's current XKB layout. |
   | `mode "<name>" { … }` | `[keys.modes.<name>]`. `mode "default"` stays. |
   | `exec <cmd>` | `[[startup]]` with `command`. `--no-startup-id` dropped. |
   | `exec_always <cmd>` | `[[startup]]` with `on-reload = true`. |
@@ -344,10 +349,11 @@ in the repository, so `init` works from an installed binary alone.
   display manager does not have the user's `PATH`, so `~/.cargo/bin`
   would not be found. A path under a home directory gets a warning:
   only this user can then start the session.
-- **How.** Each file is written to a temporary file first, then put in
-  place with `sudo install -m 0644 <temp> <path>`; with no `sudo`,
-  `pkexec`; with neither, or without a terminal, the commands are
-  printed for the user to run. The exact commands are shown before
+- **How.** Each file is written to
+  `$XDG_STATE_HOME/ri3/system/` first, then put in place with
+  `sudo install -m 0644 <file> <path>`; with no `sudo`, `pkexec`; with
+  neither, or without a terminal, the commands are printed for the user
+  to run, and the staged files stay until they ran. The exact commands are shown before
   they run.
 - **A file that exists with other content** is shown as a diff, and
   replaced only after its own question; `--yes` does not answer it.
@@ -384,16 +390,20 @@ in the repository, so `init` works from an installed binary alone.
 - `diff <rev1>..<rev2>` compares two backups.
 - With the `ri3` session running, `diff --apply-check` also says
   whether the live `ri3` config differs from what `ri3` has loaded
-  (`get_config`). **(proposal)**
+  (`get_config`). **(later)** Until then the flag is an "unsupported"
+  error.
 
 ### restore
 
 1. Shows the files that would change, with `diff --stat`, and asks.
-2. Runs a `backup` with the message `before restore of <rev>`, so the
-   current state is never lost. `restore HEAD~1` then undoes a restore.
+2. Runs a `backup` with the message `before restore of <rev>`, without
+   the push, so the current state is never lost.
 3. Copies the files from `<rev>` to their places, creating directories.
    A file that exists live but not in `<rev>` is left alone, unless
-   `--delete`.
+   `--delete`. Then backs up again with the message
+   `restore of <rev> (<short commit>)`, and pushes as `backup` does, so
+   the repository's newest backup is the live state and
+   `restore HEAD~1` undoes the restore.
 4. Checks the restored `ri3` config. If it is invalid, it says so and
    does not reload; the user can fix it or `restore` again.
 5. Sends `reload` to `ri3` when the session runs.
@@ -439,8 +449,10 @@ branch, `main`, holds everything; what belongs to one machine is in its
 2. **Back up** this machine's changes, as [`backup`](#backup) does,
    without the push. After it the live files are the same as the last
    commit, so step 4 can never overwrite an unsaved change.
-3. **Pull**: `git pull --rebase`. This machine's backups go on top of
-   the remote's.
+3. **Pull**: `git fetch`, then `git rebase` onto `origin/main`. This
+   machine's backups go on top of the remote's. `ri3-backup.toml`,
+   which every backup rewrites, takes the remote's side in a conflict
+   by itself.
 4. **Apply**: every file the pull changed is copied to its live place,
    and one the pull removed is removed (it stays in the history, for
    `restore`). Host files of other machines are not copied.
@@ -458,7 +470,9 @@ repository and the live files are as after step 2, and shows the
 conflicting files with both sides. The user picks:
 
 - `sync --ours`: this machine's version of each conflicting file wins;
-- `sync --theirs`: the remote's version wins;
+- `sync --theirs`: the remote's version wins. The rebase keeps this
+  machine's version, and a commit after it, `sync: the remote's <files>`,
+  puts the remote's back, so both stay in the history;
 - or opens the repository with git and merges by hand, then runs
   `sync` again.
 
@@ -466,7 +480,7 @@ The choice is per file, never per line. The version that loses stays
 in the history. Host files never conflict: each machine writes only its
 own.
 
-**When.** `sync` runs when the user runs it. **(proposal)** Later, the
+**When.** `sync` runs when the user runs it. **(later)** The
 backup timer runs it too, and the Backup page shows a *Sync* button.
 
 ### remote and login
@@ -480,7 +494,9 @@ backup timer runs it too, and the Backup page shows a *Sync* button.
   `[backup.gitlab]`, as a private project.
 - The remote URL uses SSH when the user has an SSH key loaded in the
   agent or in `~/.ssh/`, else HTTPS with the token through git's
-  credential helper. **(proposal)**
+  credential helper: `ri3-tool` gives git the token for that one call
+  (`credential.helper` reading it from the environment), and stores
+  nothing in git's config.
 - `login` asks for a token, checks it with one API call (the user
   name), and stores it in the keyring. The scopes it needs are named in
   the prompt: GitHub `repo` (or a fine-grained token with
@@ -533,7 +549,7 @@ and a fix: one `ri3-tool` can do, or a command for the user to run.
 - **Works when `ri3` does not start.** `doctor` needs no running
   session and no valid config; it is the first thing to run from a TTY
   when the desktop does not come up. The error `ri3` prints on a failed
-  start points to it. **(proposal)**
+  start points to it.
 
 ## Machines
 
@@ -556,7 +572,7 @@ branch, `main`.
   lines into the host file, the rest into the config.
 - Two machines with the same host name share a host file. `doctor`
   warns when the repository's history shows two machines with the same
-  name. **(proposal)**
+  name. **(later)**
 
 ## Exit codes
 

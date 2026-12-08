@@ -86,7 +86,7 @@ impl Ri3 {
             .config_path
             .clone()
             .ok_or("there is no config file to save to")?;
-        let file = ConfigFile { path };
+        let file = ConfigFile::new(path);
         let edit = if name == theme::DEFAULT {
             Edit::remove(&["theme", "name"])
         } else {

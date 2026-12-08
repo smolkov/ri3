@@ -1,0 +1,28 @@
+Find what keeps ri3 from working, and repair it
+
+Usage: doctor [OPTIONS] [CHECKS]...
+
+Arguments:
+  [CHECKS]...
+          Only these checks
+          
+          [possible values: config, themes, bindings, programs, startup, session, pam, runtime, socket, session-env, portals, xwayland, gpu, services, backup]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --fix
+          Repair what can be repaired, asking first
+
+      --list
+          List the checks
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

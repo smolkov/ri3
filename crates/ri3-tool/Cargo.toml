@@ -1,0 +1,22 @@
+[package]
+name = "ri3-tool"
+description = "Set up ri3, import i3 and sway configs, back up and sync the desktop config, and find what keeps ri3 from working."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+# Dynamic completion is unstable: one exact version, updated on its own.
+clap_complete = { version = "=4.6.12", features = ["unstable-dynamic"] }
+ri3-core.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[lints]
+workspace = true

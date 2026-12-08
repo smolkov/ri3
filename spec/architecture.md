@@ -21,7 +21,7 @@ ri3/
     ├── ri3-settings/    settings window
     ├── ri3-services/    clients of NetworkManager, BlueZ and the sound server
     ├── ri3-agent/       AI agent (later)
-    └── ri3-tool/        config backup, diff and restore CLI (later)
+    └── ri3-tool/        command line: setup, import, backup, sync, doctor
 ```
 
 ## Compositor
@@ -129,7 +129,8 @@ Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tab
   (`get_bar_config`), the sound config (`get_sound_config`), the
   runner config (`get_runner_config`), the current mode's key
   bindings with the mode names (`get_bindings`), the path of the
-  config file (`get_config`), the theme in use, resolved
+  config file and of this machine's [host file](configuration.md#host-file)
+  (`get_config`), the theme in use, resolved
   (`get_theme`), and every theme with the current one marked
   (`get_themes`) as JSON. A command that prints text, such as
   `theme list`, has it in its reply as `output`. `record_keys` makes the next key
