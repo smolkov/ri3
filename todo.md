@@ -20,6 +20,10 @@ by area.
       Appearance page (needs an RFC)
 - [ ] Network page, with airplane mode (needs an RFC)
 - [ ] Agent and agent panel (`spec/agent.md`, needs an RFC)
+- [ ] `ri3-tool`: `init` (default config, session), backup, diff, restore
+      and setup of the desktop config
+      with git, GitHub and GitLab; `doctor`; clap with dynamic shell
+      completion (`spec/tool.md`, needs an RFC)
 
 ## Manual tests
 

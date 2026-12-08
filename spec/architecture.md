@@ -20,7 +20,8 @@ ri3/
     ├── ri3-lock/        lock screen
     ├── ri3-settings/    settings window
     ├── ri3-services/    clients of NetworkManager, BlueZ and the sound server
-    └── ri3-agent/       AI agent (later)
+    ├── ri3-agent/       AI agent (later)
+    └── ri3-tool/        config backup, diff and restore CLI (later)
 ```
 
 ## Compositor

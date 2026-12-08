@@ -44,6 +44,7 @@ other tools.
 | [`wifi.md`](wifi.md) | Wi-Fi management and the Wi-Fi quick panel. |
 | [`bluetooth.md`](bluetooth.md) | Bluetooth management. |
 | [`agent.md`](agent.md) | **(later)** The AI agent: panel, tools, permissions, providers and models. |
+| [`tool.md`](tool.md) | **(later)** `ri3-tool`: set up `ri3` (default config, session), back up, compare and restore the desktop config with git, GitHub and GitLab; `doctor`; shell completion. |
 
 A topic that grows past a few screens moves into its own file here, and
 this table gets a line for it.

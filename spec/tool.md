@@ -1,0 +1,436 @@
+# Tool
+
+Part of the [ri3 specification](readme.md). Choices not yet agreed are
+marked **(proposal)**.
+
+> **(later)** `ri3-tool` is planned for after the first steps. Nothing
+> here is built until it has an RFC. See [Files](readme.md#files).
+
+`ri3-tool` is a command-line program that keeps the user's desktop
+configuration safe and portable. It sets `ri3` up on a machine:
+writes a default config and makes `ri3` a session the login screen
+offers. It backs up the `ri3` config, its
+themes and the configs of the tools around it (terminal, editor,
+other window managers) into a git repository, shows what changed, puts
+an old state back, sets up a new machine from a backup, and finds and
+repairs what keeps `ri3` from working. The
+repository can live only on the machine, or be pushed to GitHub or
+GitLab.
+
+## Goals and limits
+
+- **One command per job.** `init`, `backup`, `diff`, `restore`,
+  `setup`, `doctor`. A
+  user who knows none of git can use them; a user who knows git can
+  open the repository and work in it.
+- **Plain git.** The backup is an ordinary git repository with the
+  files at readable paths. No own format, no database. Any git tool
+  can read, clone or repair it.
+- **Safe.** `restore` and `setup` never lose a file: what they replace
+  is committed first. Secrets are never backed up. A remote repository
+  is private unless the user says otherwise.
+- **Works without the session.** `ri3-tool` does not need `ri3` to
+  run. When `ri3` runs, it is told to `reload` after a restore.
+- **Not a dotfile manager for everything.** It backs up the files the
+  user lists, and offers the usual desktop ones. It does not install
+  packages. Outside `$HOME` it writes only the few
+  [system files](#system-files) `ri3` needs to be a session, and only
+  after asking.
+
+## Process
+
+- Its own program, `ri3-tool`, in its own crate `crates/ri3-tool`. It
+  reads the config with `ri3-core`, so the same file and the same
+  checks are used.
+- It talks to `ri3` only over [IPC](architecture.md#ipc) (`reload`),
+  and only when the socket exists.
+- Git work runs the `git` program. **(proposal)** Reason: it uses the
+  user's SSH keys, credential helpers, signing and `~/.gitconfig` as
+  they are, and needs no C library (`libgit2`) or `unsafe`. A missing
+  `git` is an error that says to install it.
+- GitHub and GitLab are reached over their HTTPS APIs, only to create a
+  repository and to check a token. Pushing and pulling is plain git.
+- It is a short-lived program, but the [never crash](../AGENTS.md)
+  rules apply as everywhere: every failure is an error message and a
+  non-zero exit code.
+
+## Command line
+
+**Parser.** Arguments are parsed with [clap](https://docs.rs/clap)
+(derive API): one `Cli` struct, one enum variant per command, one
+struct per command's options. Help (`-h`, `--help`, `help <command>`),
+`--version` and the error for a wrong argument come from clap. Every
+option and argument has a one-line doc comment, which is its help
+text. A wrong argument exits with code 2, as clap does.
+
+**Completion.** Shell completion comes from
+[clap_complete](https://docs.rs/clap_complete) with its unstable
+dynamic completion (feature `unstable-dynamic`, `CompleteEnv`):
+
+- The shell asks `ri3-tool` itself for the candidates, so they are
+  always the ones of the installed version, and values can be
+  completed from the live state, not only from fixed lists.
+- `main` calls `CompleteEnv::with_factory(Cli::command).complete()`
+  first. It does nothing unless the `COMPLETE` environment variable is
+  set; when it is, it prints the candidates or the shell script and
+  exits, before any other work.
+- All shells `clap_complete` supports: bash, zsh, fish, elvish and
+  PowerShell. Their scripts are printed by
+  `COMPLETE=<shell> ri3-tool`, and by the `completions <shell>`
+  command, which does the same so users need not know the variable.
+  `completions` with no shell takes it from `$SHELL`.
+- `completions --install` writes the script where the user's shell
+  finds it, under `$HOME`: bash
+  `$XDG_DATA_HOME/bash-completion/completions/ri3-tool`, zsh a
+  `_ri3-tool` file in the first writable directory of `fpath` under
+  `$HOME` (else it prints the line for `.zshrc`), fish
+  `$XDG_CONFIG_HOME/fish/completions/ri3-tool.fish`. Elvish and
+  PowerShell: it prints the line to add.
+- Values completed from live state, through `ArgValueCompleter`:
+
+  | Argument | Candidates |
+  |----------|------------|
+  | `<rev>` | Backups from `log`: short commit, date and message as help; `HEAD~N`; branches. |
+  | `<path>…` of `diff`, `restore`, `log` | Paths in the backup at the `<rev>` already typed, else at `HEAD`. |
+    | `<remote>` of `setup` | `github:` and `gitlab:` prefixes, then the user's repositories when a token is stored. **(proposal)** |
+  | `<check>` of `doctor` | The check names. |
+  | `<shell>` of `completions` | The supported shells. |
+
+- A completer never fails loudly: an error (no repository, no network)
+  gives no candidates. A completer does no network call unless a token
+  is stored, and gives up after one second.
+- The API is unstable, so `clap_complete` is pinned to one exact
+  version (`=x.y.z`) in `Cargo.toml`, and an update is a change of its
+  own, with the completion tests run again.
+
+## Files
+
+| Path | Holds |
+|------|-------|
+| `$XDG_DATA_HOME/ri3/backup/` | The backup repository (default; `[backup] repository`). |
+| `<repository>/files/` | The backed-up files, by their path under `$HOME`: `files/.config/ri3/config`. |
+| `<repository>/ri3-backup.toml` | What the backup holds: the list of paths, the `ri3` version, the host that last wrote it. |
+| `$XDG_STATE_HOME/ri3/tool.log` | One line per `backup`, `restore` and `setup`. |
+
+Files are **copied**, not linked. The live files stay ordinary files,
+so a broken or missing repository never breaks the desktop.
+
+## Configuration
+
+A `[backup]` section in the [config](configuration.md). `ri3` itself
+accepts and checks it but does not use it.
+
+```toml
+[backup]
+repository = "~/.local/share/ri3/backup"   # the default
+remote     = "git@github.com:alice/desktop-config.git"  # optional
+push       = true            # push after every backup when a remote is set
+sets       = ["ri3", "terminal", "gtk"]    # built-in sets, see below
+paths      = [               # more files or directories under $HOME
+  "~/.config/kanshi/config",
+  "~/.config/nvim/",
+]
+exclude    = ["~/.config/nvim/plugin/packer_compiled.lua"]
+max-size   = "1MiB"          # a larger file is skipped with a warning
+
+[backup.github]               # or [backup.gitlab]
+token = "keyring"             # "keyring", "env:GITHUB_TOKEN", or a file path
+# url = "https://gitlab.example.org"   # GitLab only: a self-hosted server
+```
+
+- **Sets** are named lists of usual desktop files that exist on the
+  machine. A path of a set that does not exist is skipped silently.
+
+  | Set | Paths |
+  |-----|-------|
+  | `ri3` (always on) | `~/.config/ri3/` (config and `themes/`) |
+  | `terminal` | `foot`, `alacritty`, `kitty`, `wezterm` configs |
+  | `shell` | `~/.bashrc`, `~/.zshrc`, `~/.config/fish/` |
+  | `gtk` | `~/.config/gtk-3.0/settings.ini`, `~/.config/gtk-4.0/settings.ini` |
+  | `wm` | `~/.config/i3/`, `~/.config/sway/`, `~/.config/hypr/`, `~/.config/waybar/` |
+  | `autostart` | `~/.config/autostart/` |
+
+- **Paths** must be under `$HOME`; another path rejects the config
+  with the line and the reason. A directory ends in `/` and is taken
+  whole, without `.git` directories.
+- **Exclude** takes paths and `*` patterns.
+
+## Secrets
+
+Never in a backup, whatever the config says:
+
+- Files under `~/.ssh/`, `~/.gnupg/`, `~/.password-store/`, the
+  keyring, and NetworkManager connections.
+- Files whose name looks like a secret: `*.pem`, `*.key`, `id_*`,
+  `.env`, `*token*`, `*secret*`, `credentials*`. **(proposal)**
+- Lines in a backed-up file that look like a key (`api-key = "sk-…"`,
+  a long random value after `token`, `password` or `secret`). The file
+  is skipped and the line number reported; `--allow <path>` takes it
+  once the user has looked. **(proposal)**
+
+Tokens for GitHub and GitLab are kept in the desktop keyring (Secret
+Service), as the [agent's API keys](agent.md#providers-and-models)
+are, or in an environment variable or a file readable only by the
+user. They are never written into the config or the repository.
+
+## Commands
+
+| Command | Does |
+|---------|------|
+| `ri3-tool init` | Write a default config, install and activate the `ri3` session, create the backup repository. |
+| `ri3-tool backup [-m <text>]` | Copy the listed files into the repository and commit. |
+| `ri3-tool status` | List files changed since the last backup, added or gone. |
+| `ri3-tool diff [<rev>] [<path>…]` | Show the changes of the live files against a backup. |
+| `ri3-tool log [<path>]` | List the backups, newest first. |
+| `ri3-tool restore [<rev>] [<path>…]` | Put files back as they were in a backup. |
+| `ri3-tool setup <remote>` | Set up this machine from a remote backup. |
+| `ri3-tool remote github\|gitlab [<name>]` | Create a private repository there and use it as the remote. |
+| `ri3-tool remote set <url>` / `remote none` | Use an existing remote, or none. |
+| `ri3-tool login github\|gitlab` | Store a token in the keyring and check it. |
+| `ri3-tool doctor [<check>…] [--fix]` | Find what keeps `ri3` from working, and repair it. |
+| `ri3-tool completions [<shell>] [--install]` | Print or install the shell completion script. |
+
+Common options: `--dry-run` shows what would change and changes
+nothing; `--yes` answers questions with yes, for scripts; `--json`
+prints the result as JSON. `<rev>` is anything git takes (`HEAD~2`, a
+commit, a date as `@{2026-11-01}`); without it, the last backup.
+
+### init
+
+Makes a machine ready to log in to `ri3`. It first shows every step it
+will take, files with their paths, and asks once; then it runs them in
+this order. A step that is already done is skipped, so `init` can run
+again at any time and only does what is missing.
+
+1. **Default config.** With no file at `$XDG_CONFIG_HOME/ri3/config`,
+   writes one:
+   - Generated from the defaults in `ri3-core`, the same values `ri3`
+     uses with an empty file, so it never goes out of date. Every
+     section and key is there with its default value, commented out,
+     with a one-line comment, so the user sees what can be set.
+   - Set (not commented) from the machine: `[keyboard] layout` and
+     `variant` from the system keyboard (`localectl`, else
+     `/etc/default/keyboard`); `[runner] terminal` and the `Mod+Return`
+     binding from the first terminal found on `PATH` (`foot`,
+     `alacritty`, `kitty`, `wezterm`, `gnome-terminal`, `konsole`,
+     `xterm`). **(proposal)**
+   - Checked with the checks of `reload` before it is written. A
+     generated config that fails is a bug: `init` stops and writes
+     nothing.
+   - An existing config is never changed. `--force` writes a new one
+     after moving the old one to `config.<date>.bak` next to it.
+   - An i3 or sway config, when there is one, is named in the output as
+     a source for key bindings to copy by hand.
+2. **User files**, under `$HOME`:
+   `$XDG_CONFIG_HOME/xdg-desktop-portal/ri3-portals.conf`, so screen
+   sharing and file dialogs work, and the shell completion as
+   `completions --install` writes it.
+3. **System files**: the session file and the PAM file, see
+   [System files](#system-files). `--no-system` skips this step.
+4. **Activate.** Makes `ri3` the user's session:
+   - With a display manager running (`display-manager.service` is
+     active), sets `ri3` as the user's default session through
+     AccountsService on D-Bus (`SetSession`), which GDM and LightDM
+     read. Other display managers, such as SDDM, remember the last
+     session chosen; `init` says to pick `ri3` once at the login
+     screen. **(proposal)**
+   - With no display manager, asks whether to start `ri3` on login on
+     the first TTY, and then adds to `~/.profile`, between two marked
+     comment lines that `init` finds again:
+     `[ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ] && exec ri3`.
+     Without yes, it prints the line.
+5. **Backup repository.** Creates it with `git init`, writes
+   `ri3-backup.toml` and a `.gitattributes` with `* text=auto`, and
+   runs a first `backup`. An existing repository is used as it is and
+   only checked. `--no-backup` skips this step.
+6. **Check.** Runs [`doctor`](#doctor) and prints its summary, then
+   what to do next: log out and choose `ri3`, or log in on TTY 1.
+
+Options: `--dry-run` shows the steps and the files with their content,
+and changes nothing; `--yes` skips the question (sudo may still ask for
+the password); `--force`, `--no-system`, `--no-backup` as above.
+
+### System files
+
+The files outside `$HOME` that `ri3` needs, written by `init` and by
+`doctor --fix`. Their content is built into `ri3-tool`, the same as
+in the repository, so `init` works from an installed binary alone.
+
+| File | Why | Content |
+|------|-----|---------|
+| `/usr/local/share/wayland-sessions/ri3.desktop` | Display managers list `ri3` as a session. | `Name=ri3`, `Comment=Tiling Wayland compositor`, `Exec=<path of ri3>`, `Type=Application`, `DesktopNames=ri3`. |
+| `/etc/pam.d/ri3-lock` | The lock screen checks passwords with its own PAM service. | As `crates/ri3-lock/pam.d/ri3-lock`. |
+
+- **Under `/usr/local`**, not `/usr`, so it never clashes with a
+  distribution package. When a package already installed
+  `/usr/share/wayland-sessions/ri3.desktop`, the session file is not
+  written.
+- **`Exec`** is the absolute path of the `ri3` found on `PATH`: a
+  display manager does not have the user's `PATH`, so `~/.cargo/bin`
+  would not be found. A path under a home directory gets a warning:
+  only this user can then start the session.
+- **How.** Each file is written to a temporary file first, then put in
+  place with `sudo install -m 0644 <temp> <path>`; with no `sudo`,
+  `pkexec`; with neither, or without a terminal, the commands are
+  printed for the user to run. The exact commands are shown before
+  they run.
+- **A file that exists with other content** is shown as a diff, and
+  replaced only after its own question; `--yes` does not answer it.
+  The old one is kept as `<path>.bak`.
+- `ri3-tool` never runs as root itself. Started as root, it refuses
+  and says to run it as the user.
+
+### backup
+
+- Copies every listed file that exists into `files/`, removes from
+  `files/` what is no longer listed or no longer exists, and commits
+  with the message `backup <host> <date>`, or the `-m` text.
+- Nothing changed: no commit, exit code 0, "nothing to back up".
+- Checks the `ri3` config first. An invalid config is still backed up,
+  with a warning, so a broken state can be found later.
+- Keeps file modes (executable or not); owners and times are not kept.
+- With a remote and `push = true`, pushes. A failed push keeps the
+  commit and says so; the next `backup` pushes again.
+
+### diff and status
+
+- `diff` compares the live files with `files/` at `<rev>`, as a
+  unified diff, coloured on a terminal. It also lists files that are
+  new or gone. `--stat` shows only the counts per file.
+- `status` is the short form: one line per file with `M`, `A` or `D`.
+- `diff <rev1>..<rev2>` compares two backups.
+- With the `ri3` session running, `diff --apply-check` also says
+  whether the live `ri3` config differs from what `ri3` has loaded
+  (`get_config`). **(proposal)**
+
+### restore
+
+1. Shows the files that would change, with `diff --stat`, and asks.
+2. Runs a `backup` with the message `before restore of <rev>`, so the
+   current state is never lost. `restore HEAD~1` then undoes a restore.
+3. Copies the files from `<rev>` to their places, creating directories.
+   A file that exists live but not in `<rev>` is left alone, unless
+   `--delete`.
+4. Checks the restored `ri3` config. If it is invalid, it says so and
+   does not reload; the user can fix it or `restore` again.
+5. Sends `reload` to `ri3` when the session runs.
+
+`<path>…` restores only those files, such as
+`ri3-tool restore HEAD~3 ~/.config/ri3/config`.
+
+### setup
+
+For a new machine, or a new user account:
+
+1. Clones `<remote>` into the repository path. An existing repository
+   there is an error, unless it has the same remote; then it pulls.
+2. Shows which files would be written and which live files would be
+   replaced, and asks.
+3. Runs `restore` of the newest backup, with the same safety backup of
+   what is replaced.
+4. Sets `[backup] remote` in the restored config if it was not there.
+
+`<remote>` takes a URL, or `github:<user>/<repo>` and
+`gitlab:<user>/<repo>` as short forms.
+
+### remote and login
+
+- `remote github [<name>]` creates a repository under the user's
+  account through the API, named `desktop-config` unless given,
+  **private**, without README. It adds it as `origin` and pushes.
+  `--public` makes it public, after a warning that every backed-up
+  file becomes readable by anyone.
+- `remote gitlab` does the same on `gitlab.com`, or on `url` from
+  `[backup.gitlab]`, as a private project.
+- The remote URL uses SSH when the user has an SSH key loaded in the
+  agent or in `~/.ssh/`, else HTTPS with the token through git's
+  credential helper. **(proposal)**
+- `login` asks for a token, checks it with one API call (the user
+  name), and stores it in the keyring. The scopes it needs are named in
+  the prompt: GitHub `repo` (or a fine-grained token with
+  *Administration* and *Contents* write); GitLab `api`.
+- API errors (bad token, name taken, rate limit, network down) are
+  shown in plain words with what to do next.
+
+### doctor
+
+Checks the `ri3` installation and the user's setup, says what is wrong
+in plain words, and repairs what it safely can. Without `--fix` it
+changes nothing.
+
+Each check has a name, a result (`ok`, `warn` or `fail`), a message,
+and a fix: one `ri3-tool` can do, or a command for the user to run.
+`doctor <check>…` runs only those; `doctor --list` lists them.
+
+| Check | Looks at | Fix with `--fix` |
+|-------|----------|------------------|
+| `config` | The config parses and passes the checks `reload` makes; line and reason of each error. | Offers the newest backup whose config is valid: shows its `diff` and restores the config only, after the safety backup of [restore](#restore). |
+| `themes` | Every file in `themes/` loads; names that clash with built-in themes. | None; names the file and the error. |
+| `bindings` | Key bindings that run an unknown command, or `exec` a program not on `PATH`. | None; lists them. |
+| `programs` | `ri3`, `ri3msg` and each built-in UI is on `PATH` and of the same version as `ri3-tool`. | None; prints the install command. |
+| `startup` | Each `[[startup]]` command is found on `PATH`. | None; lists them. |
+| `session` | A `ri3.desktop` file in `/usr/share/wayland-sessions/` or `/usr/local/share/wayland-sessions/`, so display managers offer `ri3`. | Installs it, as [System files](#system-files) says. |
+| `pam` | The PAM service `ri3-lock` or `login` exists, for the lock screen. | Installs `/etc/pam.d/ri3-lock`, as [System files](#system-files) says. |
+| `runtime` | `$XDG_RUNTIME_DIR` exists and is owned by the user with mode `0700`. | None; explains how the login sets it. |
+| `socket` | `$XDG_RUNTIME_DIR/ri3/ipc.sock`: a socket left by a dead `ri3` (it exists, nothing answers, no `ri3` process). | Removes the stale socket. |
+| `session-env` | Inside a session: `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=ri3` and `RI3_SOCK` reach the systemd user session and D-Bus. | Imports them again (`systemctl --user import-environment`, `dbus-update-activation-environment`). |
+| `portals` | An `xdg-desktop-portal` backend for screen sharing and file dialogs is installed, and a `ri3-portals.conf` picks it. | Writes `$XDG_CONFIG_HOME/xdg-desktop-portal/ri3-portals.conf` if missing. |
+| `xwayland` | `Xwayland` is installed. | None; prints the package to install. |
+| `gpu` | A DRM device the user may open (group `video` or a seat through logind), and whether a UI fell back to software drawing (the log line of [UI toolkit](architecture.md#ui-toolkit)). | None; explains. |
+| `services` | NetworkManager, BlueZ and the sound server answer on D-Bus, for the Wi-Fi, Bluetooth and Sound pages. | None; a missing one is `warn`, not `fail`. |
+| `backup` | `git` is installed; the repository exists and passes `git fsck`; the remote answers; the stored token works; the last backup is not older than 30 days. | Pushes commits that were not pushed. |
+
+- **Order.** Checks run in the order of the table; a check whose
+  ground is missing is skipped with a note (no `socket` check without
+  `runtime`).
+- **Asks first.** `--fix` asks before each repair, with what it will
+  do; `--yes` answers yes. A repair touches files under `$HOME` and
+  `$XDG_RUNTIME_DIR`, and the [system files](#system-files), which are
+  written the way `init` writes them.
+- **After a repair** the check runs again and its new result is shown.
+  When a repaired file is one `ri3` reads, and the session runs,
+  `doctor` sends `reload`.
+- **Output.** One line per check: `ok`, `warn` or `fail` in colour on a
+  terminal, the name, the message, then the fix indented below. A
+  summary line ends it. `--json` prints the checks as a list of objects
+  with `name`, `result`, `message` and `fix`.
+- **Works when `ri3` does not start.** `doctor` needs no running
+  session and no valid config; it is the first thing to run from a TTY
+  when the desktop does not come up. The error `ri3` prints on a failed
+  start points to it. **(proposal)**
+
+## Machines
+
+One repository can hold the config of several machines. **(proposal)**
+Each machine backs up to its own branch, named after the host
+(`host/<hostname>`); `main` holds what the user shares. `setup` asks
+which branch to start from. Settings that differ per machine, such as
+`[output.*]`, then stay on their own branch.
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | Done, or nothing to do. |
+| 1 | Error: the message says what failed and what to do. |
+| 2 | Wrong arguments. |
+| 3 | `diff` or `status` found changes (like `git diff --exit-code`); `doctor` found a `fail` that is still there. |
+
+## Later
+
+- A **Backup page** in the [settings window](settings.md): last
+  backup, changed files, *Back up now*, the list of backups with
+  *Restore*.
+- `ri3` commands `backup` and `backup restore <rev>`, so a key or the
+  command panel can run them.
+- A timer: back up once a day when something changed, through a
+  systemd user timer that `ri3-tool init --timer` installs.
+- Other forges (Gitea, Codeberg) through the same API shape.
+
+## Open questions
+
+- Does "other window managers" mean only backing up their configs (the
+  `wm` set), or also importing an i3 or sway config into `ri3`?
+- One branch per machine, or one branch with a per-host include file?
+- Should `setup` run the system and activate steps of `init` too, so a
+  new machine is ready in one command?
