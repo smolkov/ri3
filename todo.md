@@ -35,6 +35,7 @@ by area.
       files, directories and packages (RFC 0014)
 - [x] Window management improvements: border styles, `[floating]`,
       window rules, the settings window floats (RFC 0015)
+- [ ] Workspace settings: name, icon, output, layout, labels in the bar (RFC 0016)
 - [ ] Move and resize floating windows with the mouse (`Mod` + drag;
       needs an RFC)
 - [ ] Xwayland, so `class` and `instance` rules match (needs an RFC)
