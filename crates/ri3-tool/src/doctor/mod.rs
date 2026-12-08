@@ -58,6 +58,8 @@ pub enum Repair {
     /// Restore the config from this backup.
     RestoreConfig(String),
     InstallSession,
+    /// Remove `/usr/local`'s session file next to the package's.
+    RemoveLocalSession,
     InstallPam,
     RemoveSocket(std::path::PathBuf),
     ImportEnvironment,
@@ -232,6 +234,9 @@ fn repair(ctx: &Ctx, r: &Repair) -> Result<bool> {
             let f = crate::system::session_file(ctx)?
                 .ok_or_else(|| ToolError::new("a package installed the session file"))?;
             crate::system::install(ctx, &[f]).map(|_| false)
+        }
+        Repair::RemoveLocalSession => {
+            crate::system::remove(ctx, crate::system::SESSION_PATH).map(|_| false)
         }
         Repair::InstallPam => {
             crate::system::install(ctx, &[crate::system::pam_file()]).map(|_| false)

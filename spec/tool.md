@@ -232,9 +232,13 @@ again at any time and only does what is missing.
 2. **User files**, under `$HOME`:
    `$XDG_CONFIG_HOME/xdg-desktop-portal/ri3-portals.conf`, so screen
    sharing and file dialogs work, and the shell completion as
-   `completions --install` writes it.
+   `completions --install` writes it. Each is skipped when the package
+   or `ci/install.sh` installed it (see
+   [installation](installation.md#files)).
 3. **System files**: the session file and the PAM file, see
    [System files](#system-files). `--no-system` skips this step.
+   With the Debian package installed, `init` writes none and does not
+   ask for `sudo`.
 4. **Activate.** Makes `ri3` the user's session:
    - With a display manager running (`display-manager.service` is
      active), sets `ri3` as the user's default session through
@@ -344,7 +348,9 @@ in the repository, so `init` works from an installed binary alone.
 - **Under `/usr/local`**, not `/usr`, so it never clashes with a
   distribution package. When a package already installed
   `/usr/share/wayland-sessions/ri3.desktop`, the session file is not
-  written.
+  written, and the PAM file is not written either when it exists: it
+  is the package's conffile, kept by `dpkg`. See
+  [installation](installation.md).
 - **`Exec`** is the absolute path of the `ri3` found on `PATH`: a
   display manager does not have the user's `PATH`, so `~/.cargo/bin`
   would not be found. A path under a home directory gets a warning:
@@ -519,14 +525,14 @@ and a fix: one `ri3-tool` can do, or a command for the user to run.
 | `config` | The config parses and passes the checks `reload` makes; line and reason of each error. | Offers the newest backup whose config is valid: shows its `diff` and restores the config only, after the safety backup of [restore](#restore). |
 | `themes` | Every file in `themes/` loads; names that clash with built-in themes. | None; names the file and the error. |
 | `bindings` | Key bindings that run an unknown command, or `exec` a program not on `PATH`. | None; lists them. |
-| `programs` | `ri3`, `ri3msg` and each built-in UI is on `PATH` and of the same version as `ri3-tool`. | None; prints the install command. |
+| `programs` | `ri3`, `ri3msg` and each built-in UI is on `PATH` and of the same version as `ri3-tool`. | None; prints the install command: `sudo apt install ./ri3_<version>-1_<arch>.deb` when a package installed `ri3` (its `/usr/share/wayland-sessions/ri3.desktop` is there), else `ci/install.sh`. |
 | `startup` | Each `[[startup]]` command is found on `PATH`. | None; lists them. |
-| `session` | A `ri3.desktop` file in `/usr/share/wayland-sessions/` or `/usr/local/share/wayland-sessions/`, so display managers offer `ri3`. | Installs it, as [System files](#system-files) says. |
+| `session` | A `ri3.desktop` file in `/usr/share/wayland-sessions/` or `/usr/local/share/wayland-sessions/`, so display managers offer `ri3`; `warn` when both exist, as the login screen then lists `ri3` twice. | Installs it, as [System files](#system-files) says; of two, removes the `/usr/local` one (`sudo rm`). |
 | `pam` | The PAM service `ri3-lock` or `login` exists, for the lock screen. | Installs `/etc/pam.d/ri3-lock`, as [System files](#system-files) says. |
 | `runtime` | `$XDG_RUNTIME_DIR` exists and is owned by the user with mode `0700`. | None; explains how the login sets it. |
 | `socket` | `$XDG_RUNTIME_DIR/ri3/ipc.sock`: a socket left by a dead `ri3` (it exists, nothing answers, no `ri3` process). | Removes the stale socket. |
 | `session-env` | Inside a session: `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=ri3` and `RI3_SOCK` reach the systemd user session and D-Bus. | Imports them again (`systemctl --user import-environment`, `dbus-update-activation-environment`). |
-| `portals` | An `xdg-desktop-portal` backend for screen sharing and file dialogs is installed, and a `ri3-portals.conf` picks it. | Writes `$XDG_CONFIG_HOME/xdg-desktop-portal/ri3-portals.conf` if missing. |
+| `portals` | An `xdg-desktop-portal` backend for screen sharing and file dialogs is installed, and a `ri3-portals.conf` picks it: the user's, or the one in `/usr/share/xdg-desktop-portal/` or `/usr/local/share/xdg-desktop-portal/`. | Writes `$XDG_CONFIG_HOME/xdg-desktop-portal/ri3-portals.conf` if missing. |
 | `xwayland` | `Xwayland` is installed. | None; prints the package to install. |
 | `gpu` | A DRM device the user may open (group `video` or a seat through logind), and whether a UI fell back to software drawing (the log line of [UI toolkit](architecture.md#ui-toolkit)). | None; explains. |
 | `services` | NetworkManager, BlueZ and the sound server answer on D-Bus, for the Wi-Fi, Bluetooth and Sound pages. | None; a missing one is `warn`, not `fail`. |

@@ -4,6 +4,33 @@ A tiling Wayland compositor in Rust, a drop-in replacement for i3. See
 [`spec/`](spec/readme.md) for what it does and [`rfcs/`](rfcs/readme.md)
 for how it is built.
 
+## Installation
+
+From the Debian package (Debian 13, `amd64`), from the
+[releases](https://github.com/smolkov/ri3/releases):
+
+```sh
+sudo apt install ./ri3_0.1.0-1_amd64.deb   # all programs, session, PAM and portal files
+ri3-tool init                            # config, default session, backup
+```
+
+Display managers list "ri3" at once. `sudo apt remove ri3` removes it,
+`purge` also `/etc/pam.d/ri3-lock`; the config in `$HOME` stays.
+
+From source, for all users under `/usr/local`:
+
+```sh
+sudo apt install libseat-dev libinput-dev libudev-dev libgbm-dev \
+  libxkbcommon-dev libpam0g-dev libpulse-dev pkg-config
+ci/install.sh                # builds and installs, asks for sudo
+ci/install.sh --uninstall    # removes it again
+```
+
+`ci/package.sh` builds the package itself (needs `cargo-deb`). A
+release: set the version in `Cargo.toml`, tag `v<version>`, push the
+tag; CI builds, tests and attaches the package to the GitHub release.
+All of it: [`spec/installation.md`](spec/installation.md).
+
 ## Setup, backup and sync
 
 `ri3-tool` sets `ri3` up and keeps its config safe. On a new machine:

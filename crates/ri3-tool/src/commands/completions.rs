@@ -39,6 +39,34 @@ pub fn script(shell: Shell) -> Result<String> {
     String::from_utf8(buf).map_err(|e| ToolError::new(e.to_string()))
 }
 
+/// Where the package and `ci/install.sh` put the script for `shell`, in
+/// that order. Each is a directory the shell reads by itself.
+pub fn system_paths(shell: Shell) -> &'static [&'static str] {
+    match shell {
+        Shell::Bash => &[
+            "/usr/share/bash-completion/completions/ri3-tool",
+            "/usr/local/share/bash-completion/completions/ri3-tool",
+        ],
+        Shell::Zsh => &[
+            "/usr/share/zsh/vendor-completions/_ri3-tool",
+            "/usr/local/share/zsh/site-functions/_ri3-tool",
+        ],
+        Shell::Fish => &[
+            "/usr/share/fish/vendor_completions.d/ri3-tool.fish",
+            "/usr/local/share/fish/vendor_completions.d/ri3-tool.fish",
+        ],
+        Shell::Elvish | Shell::Powershell => &[],
+    }
+}
+
+/// The script a package or `ci/install.sh` installed for `shell`.
+pub fn system_script(ctx: &Ctx, shell: Shell) -> Option<&'static str> {
+    system_paths(shell)
+        .iter()
+        .copied()
+        .find(|p| ctx.env.sys(p).exists())
+}
+
 /// Where `--install` writes the script, or the line to add by hand.
 pub enum Place {
     File(PathBuf),

@@ -19,6 +19,12 @@ pub const SESSION_PATH: &str = "/usr/local/share/wayland-sessions/ri3.desktop";
 /// Where a distribution package puts it.
 pub const PACKAGE_SESSION_PATH: &str = "/usr/share/wayland-sessions/ri3.desktop";
 pub const PAM_PATH: &str = "/etc/pam.d/ri3-lock";
+/// Where the package and `ci/install.sh` put the portal config, in that
+/// order. `xdg-desktop-portal` reads both.
+pub const SYSTEM_PORTALS_PATHS: &[&str] = &[
+    "/usr/share/xdg-desktop-portal/ri3-portals.conf",
+    "/usr/local/share/xdg-desktop-portal/ri3-portals.conf",
+];
 
 const PROFILE_BEGIN: &str = "# >>> ri3-tool: start ri3 on TTY 1 >>>";
 const PROFILE_END: &str = "# <<< ri3-tool <<<";
@@ -56,6 +62,30 @@ pub fn desktop_file(ri3: &Path) -> String {
         + "\n"
 }
 
+/// Whether a distribution package installed `ri3`: its session file
+/// is there.
+pub fn packaged(ctx: &Ctx) -> bool {
+    ctx.env.sys(PACKAGE_SESSION_PATH).exists()
+}
+
+/// The Debian name of this machine's architecture.
+pub fn deb_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "x86" => "i386",
+        other => other,
+    }
+}
+
+/// The portal config a package or `ci/install.sh` installed, if any.
+pub fn system_portals(ctx: &Ctx) -> Option<&'static str> {
+    SYSTEM_PORTALS_PATHS
+        .iter()
+        .copied()
+        .find(|p| ctx.env.sys(p).exists())
+}
+
 /// The session file to install; `None` when a package installed one.
 /// Warns when `ri3` is under a home directory.
 pub fn session_file(ctx: &Ctx) -> Result<Option<SystemFile>> {
@@ -64,7 +94,7 @@ pub fn session_file(ctx: &Ctx) -> Result<Option<SystemFile>> {
     }
     let ri3 = ctx.env.which("ri3").ok_or_else(|| {
         ToolError::new("`ri3` is not on $PATH, so the session file cannot name it")
-            .hint("install ri3 first, such as `cargo install --path crates/ri3-wm`")
+            .hint("install ri3 first: the Debian package, or `ci/install.sh` from the source")
     })?;
     if ri3.starts_with("/home") || ri3.starts_with(&ctx.env.home) {
         ctx.ui.warn(format!(
@@ -78,6 +108,15 @@ pub fn session_file(ctx: &Ctx) -> Result<Option<SystemFile>> {
         path: SESSION_PATH,
         content: desktop_file(&ri3),
     }))
+}
+
+/// The PAM file to install; `None` when a package installed it, so
+/// `dpkg` keeps it as a conffile.
+pub fn pam_needed(ctx: &Ctx) -> Option<SystemFile> {
+    if packaged(ctx) && ctx.env.sys(PAM_PATH).exists() {
+        return None;
+    }
+    Some(pam_file())
 }
 
 pub fn pam_file() -> SystemFile {
@@ -170,6 +209,15 @@ pub fn install(ctx: &Ctx, files: &[SystemFile]) -> Result<bool> {
         let _ = std::fs::remove_dir_all(&stage);
     }
     Ok(done)
+}
+
+/// Removes the system file `path` with `sudo rm`. Returns whether it is
+/// gone.
+pub fn remove(ctx: &Ctx, path: &str) -> Result<bool> {
+    if !ctx.env.sys(path).exists() {
+        return Ok(true);
+    }
+    run_as_root(ctx, &[vec!["rm".into(), "-f".into(), path.into()]])
 }
 
 /// Runs `commands` as root, through `sudo`, else `pkexec`; with neither,

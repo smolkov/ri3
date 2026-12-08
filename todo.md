@@ -25,6 +25,8 @@ by area.
       and setup of the desktop config
       with git, GitHub and GitLab; `doctor`; clap with dynamic shell
       completion (RFC 0011)
+- [x] Installation: from source for all users, a Debian package, built
+      and published by a release tag (RFC 0012)
 
 ## Manual tests
 
@@ -40,6 +42,11 @@ by area.
       a classic and a fine-grained GitHub token, a GitLab token, a taken
       name, a bad token; the keyring with GNOME Keyring and KeePassXC.
 - [ ] `ri3-tool sync` and `setup` over SSH and HTTPS remotes.
+- [ ] The release workflow on a first tag `v0.1.0`: the package is
+      built, tested and attached to the release.
+- [ ] The Debian package on a trixie machine with GDM: log in to ri3,
+      lock the screen, share the screen in a browser; `ci/install.sh`
+      the same.
 
 ## Settings window
 

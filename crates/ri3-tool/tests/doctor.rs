@@ -118,3 +118,88 @@ fn a_stale_socket_is_removed() {
     assert_eq!(code, Ok(0), "{out}");
     assert!(!sock.exists());
 }
+
+/// The files the Debian package installs, under the test root.
+fn install_package(h: &Home) {
+    h.write(
+        "root/usr/share/wayland-sessions/ri3.desktop",
+        "[Desktop Entry]\nName=ri3\nExec=/usr/bin/ri3\n",
+    );
+    h.write("root/etc/pam.d/ri3-lock", "auth include login\n# edited\n");
+    h.write(
+        "root/usr/share/xdg-desktop-portal/ri3-portals.conf",
+        ri3_tool::system::PORTALS,
+    );
+    h.write("root/usr/share/bash-completion/completions/ri3-tool", "");
+}
+
+#[test]
+fn init_writes_no_system_files_over_a_package() {
+    let h = Home::new("init-package", "laptop");
+    install_package(&h);
+    let (code, out, recorded) = h.run_recorded("init --yes --no-backup", &[]);
+    assert!(code.is_ok(), "{code:?}\n{out}");
+    // Nothing for sudo: not the session file, not the edited PAM file.
+    assert!(recorded.is_empty(), "{recorded:?}");
+    assert!(!out.contains("(sudo)"), "{out}");
+    // No user copies of what the package installed.
+    assert!(
+        !h.path(".config/xdg-desktop-portal/ri3-portals.conf")
+            .exists()
+    );
+    assert!(
+        !h.path(".local/share/bash-completion/completions/ri3-tool")
+            .exists()
+    );
+    // The config is still written.
+    assert!(h.path(CONFIG).exists());
+}
+
+#[test]
+fn doctor_accepts_the_package_files() {
+    let h = Home::new("doctor-package", "laptop");
+    install_package(&h);
+    let (code, out) = h.run("doctor session pam portals");
+    assert!(code.is_ok(), "{out}");
+    assert!(line(&out, "session").starts_with("ok"), "{out}");
+    assert!(line(&out, "pam").starts_with("ok"), "{out}");
+    assert!(
+        !line(&out, "portals").contains("no ri3-portals.conf"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_second_session_file_is_found_and_removed() {
+    let h = Home::new("doctor-twice", "laptop");
+    install_package(&h);
+    h.write(
+        "root/usr/local/share/wayland-sessions/ri3.desktop",
+        "[Desktop Entry]\nName=ri3\nExec=/usr/local/bin/ri3\n",
+    );
+    let (code, out) = h.run("doctor session");
+    assert_eq!(code, Ok(0), "{out}");
+    let l = line(&out, "session");
+    assert!(l.starts_with("warn") && l.contains("twice"), "{out}");
+    let (_, out, recorded) = h.run_recorded("doctor --fix session", &[true]);
+    assert_eq!(recorded.len(), 1, "{out}");
+    assert!(
+        recorded[0].ends_with(" rm -f /usr/local/share/wayland-sessions/ri3.desktop"),
+        "{recorded:?}"
+    );
+}
+
+#[test]
+fn programs_names_the_deb_when_a_package_installed_ri3() {
+    let h = Home::new("doctor-programs", "laptop");
+    let (_, out) = h.run("doctor programs");
+    assert!(out.contains("ci/install.sh"), "{out}");
+    install_package(&h);
+    let (_, out) = h.run("doctor programs");
+    let deb = format!(
+        "sudo apt install ./ri3_{}-1_{}.deb",
+        env!("CARGO_PKG_VERSION"),
+        ri3_tool::system::deb_arch()
+    );
+    assert!(out.contains(&deb), "{out}");
+}

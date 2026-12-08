@@ -20,6 +20,7 @@ predictable for everyone involved.
 | [0009](0009-wifi-bluetooth-sound-settings.md) | Wi-Fi, Bluetooth and Sound settings | done |
 | [0010](0010-themes.md) | Themes | done |
 | [0011](0011-ri3-tool.md) | ri3-tool: setup, import, backup, sync, doctor | done |
+| [0012](0012-installation-debian-package.md) | Installation and a Debian package | done |
 
 
 

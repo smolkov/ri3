@@ -170,19 +170,8 @@ pub fn run_with(ctx: &Ctx, args: &InitArgs, confirmed: bool) -> Result<u8> {
         plan.host_file = Some((host_path, text));
     }
     // Step 2: user files.
-    let portals = ctx
-        .env
-        .config_home
-        .join("xdg-desktop-portal/ri3-portals.conf");
-    if !portals.exists() {
-        plan.portals = Some(portals);
-    }
-    if let Some(shell) = super::completions::from_env(ctx)
-        && let super::completions::Place::File(p) = super::completions::place(ctx, shell)
-        && !p.exists()
-    {
-        plan.completion = Some(shell);
-    }
+    plan.portals = portals_needed(ctx);
+    plan.completion = completion_needed(ctx);
     // Steps 3 and 4: system files and activate.
     if !args.no_system {
         let mut wanted = Vec::new();
@@ -191,7 +180,7 @@ pub fn run_with(ctx: &Ctx, args: &InitArgs, confirmed: bool) -> Result<u8> {
             Ok(None) => {}
             Err(e) => ctx.ui.warn(format!("{e}")),
         }
-        wanted.push(system::pam_file());
+        wanted.extend(system::pam_needed(ctx));
         plan.system = system::needed(ctx, &wanted);
         plan.activate = !system::activated(ctx);
     }
@@ -236,22 +225,44 @@ pub fn run_with(ctx: &Ctx, args: &InitArgs, confirmed: bool) -> Result<u8> {
     Ok(0)
 }
 
-/// The steps `init` would take now, for `setup` to show.
-pub fn preview(ctx: &Ctx, args: &InitArgs) -> Vec<String> {
-    let mut plan = Plan::default();
+/// The user's portal config to write; `None` when it exists, or a
+/// package or `ci/install.sh` installed one.
+fn portals_needed(ctx: &Ctx) -> Option<PathBuf> {
     let portals = ctx
         .env
         .config_home
         .join("xdg-desktop-portal/ri3-portals.conf");
-    if !portals.exists() {
-        plan.portals = Some(portals);
+    if portals.exists() || system::system_portals(ctx).is_some() {
+        return None;
     }
+    Some(portals)
+}
+
+/// The shell to install the completion for; `None` when it is there,
+/// in the user's or the system's directory.
+fn completion_needed(ctx: &Ctx) -> Option<crate::cli::Shell> {
+    let shell = super::completions::from_env(ctx)?;
+    if super::completions::system_script(ctx, shell).is_some() {
+        return None;
+    }
+    match super::completions::place(ctx, shell) {
+        super::completions::Place::File(p) if !p.exists() => Some(shell),
+        _ => None,
+    }
+}
+
+/// The steps `init` would take now, for `setup` to show.
+pub fn preview(ctx: &Ctx, args: &InitArgs) -> Vec<String> {
+    let mut plan = Plan {
+        portals: portals_needed(ctx),
+        ..Plan::default()
+    };
     if !args.no_system {
         let mut wanted = Vec::new();
         if let Ok(Some(f)) = system::session_file(ctx) {
             wanted.push(f);
         }
-        wanted.push(system::pam_file());
+        wanted.extend(system::pam_needed(ctx));
         plan.system = system::needed(ctx, &wanted);
         plan.activate = !system::activated(ctx);
     }

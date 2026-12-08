@@ -1,6 +1,6 @@
 [package]
 name = "ri3-wm"
-description = "The ri3 Wayland compositor and the ri3msg tool."
+description = "Tiling Wayland compositor in the spirit of i3, and its ri3msg tool"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -28,3 +28,42 @@ workspace = true
 
 [dev-dependencies]
 smithay-client-toolkit = { version = "0.19", default-features = false }
+
+# The Debian package `ri3`, with all programs: `ci/package.sh` builds
+# it. See `spec/installation.md`. Paths are relative to this crate;
+# `target/release/` is the workspace's, `target/deb-assets/` is made by
+# `ci/package.sh`.
+[package.metadata.deb]
+name = "ri3"
+maintainer = "Aleksandr Smolkov <sascha.smolkov@gmail.com>"
+copyright = "2026 Aleksandr Smolkov"
+license-file = "../../debian/copyright"
+changelog = "../../target/deb-assets/changelog"
+section = "x11"
+priority = "optional"
+revision = "1"
+extended-description = """\
+ri3 is a tiling Wayland compositor and window manager in the spirit of \
+i3, with its own status bar, application runner, lock screen and \
+settings window. ri3-tool sets it up, imports i3 and sway configs, and \
+backs up the desktop config with git."""
+# EGL and GLES are loaded at run time, so dpkg-shlibdeps does not see them.
+depends = "$auto, libegl1, libgles2, libegl-mesa0 | libegl-vendor"
+recommends = "xwayland, xdg-desktop-portal-wlr, xdg-desktop-portal-gtk, pipewire-pulse | pulseaudio, git, foot | x-terminal-emulator"
+suggests = "network-manager, bluez"
+assets = [
+    ["target/release/ri3", "usr/bin/", "755"],
+    ["target/release/ri3msg", "usr/bin/", "755"],
+    ["target/release/ri3-status", "usr/bin/", "755"],
+    ["target/release/ri3-run", "usr/bin/", "755"],
+    ["target/release/ri3-lock", "usr/bin/", "755"],
+    ["target/release/ri3-settings", "usr/bin/", "755"],
+    ["target/release/ri3-tool", "usr/bin/", "755"],
+    ["../../target/deb-assets/ri3.desktop", "usr/share/wayland-sessions/ri3.desktop", "644"],
+    ["../ri3-lock/pam.d/ri3-lock", "etc/pam.d/ri3-lock", "644"],
+    ["../ri3-tool/data/ri3-portals.conf", "usr/share/xdg-desktop-portal/ri3-portals.conf", "644"],
+    ["../../target/deb-assets/ri3-tool.bash", "usr/share/bash-completion/completions/ri3-tool", "644"],
+    ["../../target/deb-assets/_ri3-tool", "usr/share/zsh/vendor-completions/_ri3-tool", "644"],
+    ["../../target/deb-assets/ri3-tool.fish", "usr/share/fish/vendor_completions.d/ri3-tool.fish", "644"],
+    ["../../readme.md", "usr/share/doc/ri3/readme.md", "644"],
+]

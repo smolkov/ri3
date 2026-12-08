@@ -25,6 +25,19 @@ fn version(path: &std::path::Path) -> Option<String> {
     out.stdout().split_whitespace().last().map(str::to_owned)
 }
 
+/// How to install all programs at one version: the `.deb` when a
+/// package installed `ri3`, else `ci/install.sh`.
+fn install_hint(ctx: &Ctx, version: &str) -> String {
+    if system::packaged(ctx) {
+        format!(
+            "install the package of the release: `sudo apt install ./ri3_{version}-1_{}.deb`",
+            system::deb_arch()
+        )
+    } else {
+        "install them together from the ri3 source: `ci/install.sh`".to_owned()
+    }
+}
+
 pub fn programs(ctx: &Ctx) -> Check {
     let ours = env!("CARGO_PKG_VERSION");
     let mut missing = Vec::new();
@@ -39,8 +52,7 @@ pub fn programs(ctx: &Ctx) -> Check {
             },
         }
     }
-    let install = "install them from the ri3 source: `cargo install --path crates/<name>` for each, \
-                   or the package of your distribution";
+    let install = install_hint(ctx, ours);
     if !missing.is_empty() {
         Check::fail("programs", format!("not on $PATH: {}", missing.join(", "))).manual(install)
     } else if !other.is_empty() {
@@ -55,8 +67,27 @@ pub fn programs(ctx: &Ctx) -> Check {
 }
 
 pub fn session(ctx: &Ctx) -> Check {
-    for p in [system::PACKAGE_SESSION_PATH, system::SESSION_PATH] {
-        if ctx.env.sys(p).exists() {
+    let package = ctx.env.sys(system::PACKAGE_SESSION_PATH).exists();
+    let local = ctx.env.sys(system::SESSION_PATH).exists();
+    if package && local {
+        return Check::warn(
+            "session",
+            format!(
+                "both {} and {}: the login screen lists ri3 twice",
+                system::PACKAGE_SESSION_PATH,
+                system::SESSION_PATH
+            ),
+        )
+        .auto(
+            format!("remove {} (sudo)", system::SESSION_PATH),
+            Repair::RemoveLocalSession,
+        );
+    }
+    for (p, there) in [
+        (system::PACKAGE_SESSION_PATH, package),
+        (system::SESSION_PATH, local),
+    ] {
+        if there {
             return Check::ok("session", format!("{p} lets display managers offer ri3"));
         }
     }
@@ -98,9 +129,6 @@ pub fn portals(ctx: &Ctx) -> Check {
         .env
         .config_home
         .join("xdg-desktop-portal/ri3-portals.conf");
-    let system_conf = ctx
-        .env
-        .sys("/usr/share/xdg-desktop-portal/ri3-portals.conf");
     let mut missing = Vec::new();
     if !has(SCREEN) {
         missing.push("xdg-desktop-portal-wlr (screen sharing)");
@@ -108,7 +136,7 @@ pub fn portals(ctx: &Ctx) -> Check {
     if !has(DIALOGS) {
         missing.push("xdg-desktop-portal-gtk (file dialogs)");
     }
-    if !conf.exists() && !system_conf.exists() {
+    if !conf.exists() && system::system_portals(ctx).is_none() {
         return Check::warn("portals", "no ri3-portals.conf picks the portals for ri3").auto(
             format!("write {}", ctx.env.tilde(&conf)),
             Repair::WritePortals,

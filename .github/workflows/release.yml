@@ -1,0 +1,71 @@
+# A tag v<version> builds the Debian package on Debian 13 (trixie),
+# tests it in a clean container and attaches it to the GitHub release.
+# See spec/installation.md, "Release".
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Build tools and system libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git \
+            build-essential pkg-config dpkg-dev libudev-dev libinput-dev libseat-dev \
+            libgbm-dev libdrm-dev libxkbcommon-dev libwayland-dev libegl-dev \
+            libpixman-1-dev libpam0g-dev libpulse-dev
+      - uses: actions/checkout@v4
+      - name: The tag is the workspace version
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME is not the workspace version v$version" >&2
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+      - run: ci/check.sh
+      - run: ci/test.sh
+      - run: ci/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: |
+            target/debian/*.deb
+            target/debian/SHA256SUMS
+
+  test:
+    needs: package
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: dist
+      - run: ci/test-package.sh dist/ri3_*.deb
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.deb
+            dist/SHA256SUMS
