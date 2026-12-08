@@ -226,6 +226,10 @@ again at any time and only does what is missing.
      nothing.
    - An existing config is never changed. `--force` writes a new one
      after moving the old one to `config.<date>.bak` next to it.
+     A user who logged in to `ri3` before `init` already has the default
+     config, written at
+     [first start](configuration.md#first-start), without the machine
+     values; `init --force` writes it again with them.
    - When an i3 or sway config is found, `init` asks whether to
      [import](#import) it instead; yes writes the imported config in
      place of the default one.

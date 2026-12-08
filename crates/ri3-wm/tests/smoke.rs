@@ -27,10 +27,17 @@ impl Ri3 {
 
     /// Starts ri3 with extra environment variables.
     fn start_with(name: &str, config: &str, env: &[(&str, &str)]) -> Self {
+        Self::start_opt(name, Some(config), env)
+    }
+
+    /// Starts ri3; `None` leaves no file at the config path.
+    fn start_opt(name: &str, config: Option<&str>, env: &[(&str, &str)]) -> Self {
         let runtime = std::env::temp_dir().join(format!("ri3-smoke-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&runtime);
         std::fs::create_dir_all(&runtime).unwrap();
-        std::fs::write(runtime.join("config"), config).unwrap();
+        if let Some(config) = config {
+            std::fs::write(runtime.join("config"), config).unwrap();
+        }
         let child = Command::new(env!("CARGO_BIN_EXE_ri3"))
             .args(["--headless", "--config"])
             .arg(runtime.join("config"))
@@ -102,6 +109,21 @@ fn window(tree: &Value, app_id: &str) -> Option<Value> {
         .as_array()?
         .iter()
         .find_map(|n| window(n, app_id))
+}
+
+#[test]
+fn first_start_writes_the_default_config() {
+    let ri3 = Ri3::start_opt("first-start", None, &[]);
+    let path = ri3.runtime.join("config");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("# ri3 config."), "{text}");
+    assert!(text.contains("# max-size = \"1MiB\""), "{text}");
+    drop(ri3);
+
+    // A second start leaves the user's file alone.
+    let ri3 = Ri3::start_opt("first-start-again", Some("[bar]\nenabled = false\n"), &[]);
+    let text = std::fs::read_to_string(ri3.runtime.join("config")).unwrap();
+    assert_eq!(text, "[bar]\nenabled = false\n");
 }
 
 #[test]

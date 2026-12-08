@@ -17,6 +17,11 @@ ri3-tool init                            # config, default session, backup
 Display managers list "ri3" at once. `sudo apt remove ri3` removes it,
 `purge` also `/etc/pam.d/ri3-lock`; the config in `$HOME` stays.
 
+On the first login without a config, `ri3` writes `~/.config/ri3/config`
+with every option and its default, commented out. An existing file is
+never touched. `ri3-tool init` also sets the keyboard layout and terminal
+of the machine (`init --force` when the file is there already).
+
 From source, for all users under `/usr/local`:
 
 ```sh

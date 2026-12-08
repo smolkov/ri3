@@ -27,6 +27,8 @@ by area.
       completion (RFC 0011)
 - [x] Installation: from source for all users, a Debian package, built
       and published by a release tag (RFC 0012)
+- [x] Default config written at the first start of `ri3` when the user
+      has none (`spec/configuration.md`, "First start")
 - [ ] Notices (reload result, startup errors, `notify`) and the session
       dialog on `Mod+Shift+e` (RFC 0013, draft)
 - [ ] Notification server (`org.freedesktop.Notifications`) in
@@ -48,6 +50,8 @@ by area.
 - [ ] `ri3-tool sync` and `setup` over SSH and HTTPS remotes.
 - [ ] The release workflow on a first tag `v0.1.0`: the package is
       built, tested and attached to the release.
+- [ ] The Debian package on a trixie machine with a new user: the first
+      login writes `~/.config/ri3/config`.
 - [ ] The Debian package on a trixie machine with GDM: log in to ri3,
       lock the screen, share the screen in a browser; `ci/install.sh`
       the same.

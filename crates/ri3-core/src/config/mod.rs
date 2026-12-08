@@ -29,7 +29,7 @@ pub mod outputs;
 
 pub use backup::Backup;
 pub use bar::{Bar, Block, Font, Position};
-pub use defaults::{MachineDefaults, defaults_toml};
+pub use defaults::{MachineDefaults, defaults_toml, write_default_config};
 pub use input::{DeviceKind, InputRule, InputSettings};
 pub use lock::{Idle, LOCK_PROGRAM, Lock};
 pub use outputs::{ModeSpec, OutputRule, OutputSettings, Transform};

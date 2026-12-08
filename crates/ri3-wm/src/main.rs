@@ -24,7 +24,7 @@ mod winit;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ri3_core::config::Config;
+use ri3_core::config::{Config, write_default_config};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
 use smithay::reexports::wayland_server::Display;
@@ -78,6 +78,14 @@ fn parse_args() -> Result<Args, String> {
 fn load_config(path: Option<&PathBuf>) -> Config {
     if let Err(e) = ri3_core::config::host::read_host_name() {
         warn!("config: {e}");
+    }
+    if let Some(p) = path {
+        // First start: give the user a file that shows every option.
+        match write_default_config(p) {
+            Ok(true) => info!("config: wrote the default config to {}", p.display()),
+            Ok(false) => {}
+            Err(e) => warn!("config: {e}; running with the defaults"),
+        }
     }
     let result = match path {
         Some(p) => Config::load(p),

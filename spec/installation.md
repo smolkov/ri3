@@ -68,7 +68,9 @@ One binary package, `ri3`, file `ri3_<version>-1_<arch>.deb`.
   `foot | x-terminal-emulator`. **Suggests:** `network-manager`,
   `bluez`.
 - **No maintainer scripts.** The package installs files only. Setting
-  the user's session is per user and done by `ri3-tool init`.
+  the user's session is per user and done by `ri3-tool init`. A user
+  without a config gets the default one when `ri3` first starts
+  ([first start](configuration.md#first-start)).
 - `/etc/pam.d/ri3-lock` is a conffile: an edited one survives an
   upgrade; `apt purge` removes it.
 - **Checked** by `ci/test-package.sh`, in a clean `debian:trixie`

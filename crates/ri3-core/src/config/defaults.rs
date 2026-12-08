@@ -4,6 +4,8 @@
 //! See `spec/tool.md`, "init".
 
 use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::Path;
 
 use super::backup::{DEFAULT_MAX_SIZE, SETS};
 use super::bar::Block;
@@ -248,6 +250,39 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     o
 }
 
+/// Writes the default config (no machine values) to `path` when no file
+/// is there, creating its directory. `Ok(false)`: a file was there and
+/// is left alone. The text is checked like `reload` before it is
+/// written, and the file is created with `create_new`, so an existing
+/// file is never replaced. See `spec/configuration.md`, "First start".
+pub fn write_default_config(path: &Path) -> Result<bool, String> {
+    if path.exists() {
+        return Ok(false);
+    }
+    let text = defaults_toml(&MachineDefaults::default());
+    Config::parse(&text).map_err(|e| format!("the default config is invalid (a bug): {e}"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(f) => f,
+        // Written by someone else since the check above.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(format!("cannot create {}: {e}", path.display())),
+    };
+    if let Err(e) = file.write_all(text.as_bytes()) {
+        // A half-written file would be read as the user's config.
+        let _ = std::fs::remove_file(path);
+        return Err(format!("cannot write {}: {e}", path.display()));
+    }
+    Ok(true)
+}
+
 fn font(f: &super::Font) -> String {
     format!("{} {}", f.family, f.size)
 }
@@ -326,6 +361,22 @@ mod tests {
             }
         }
         assert_eq!(c, d, "{only_defaults}");
+    }
+
+    #[test]
+    fn a_missing_config_is_written_once() {
+        let dir = std::env::temp_dir().join(format!("ri3-first-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("ri3").join("config");
+        assert_eq!(write_default_config(&path), Ok(true));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text, defaults_toml(&MachineDefaults::default()));
+        assert_eq!(Config::load(&path).unwrap(), Config::default());
+        // An existing file, even an empty one, is never replaced.
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(write_default_config(&path), Ok(false));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

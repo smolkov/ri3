@@ -11,11 +11,35 @@ marked **(proposal)**.
 - `reload` reads it again without restarting. An invalid file is
   rejected with the line and the reason, and the old config stays.
 - Every option has a default, so an empty file gives a working session.
+- With no file there at start, `ri3` writes the default config; see
+  [First start](#first-start).
 - A [host file](#host-file) next to it holds what belongs to this
   machine only.
 
 The format is TOML: well known, has a Rust parser, and gives clear
 errors. (Decided in [RFC 0001](../rfcs/0001-first-implementation.md).)
+
+## First start
+
+When `ri3` starts and there is no file at the config path (the default
+one or `--config`), it writes the default config there, so a user who
+installed the package and logged in has a file to edit at once:
+
+- The text is the one [`ri3-tool init`](tool.md#init) writes, generated
+  from the defaults in `ri3-core`: every key with its default value,
+  commented out. Without the machine values `init` sets (keyboard
+  layout, terminal), so the file gives exactly the session `ri3` runs.
+- Only at start, not on `reload`. A file that exists, even an empty or
+  invalid one, is never changed: it is created with `create_new`, and a
+  file made by someone else in between is left alone.
+- The directory is created when missing. Failing to write (read-only
+  home, no space) is a warning in the log; `ri3` then runs with the
+  defaults, as it would with no file.
+- The host file is not written; it is made by `init` or the settings
+  window when needed.
+
+A Debian package cannot do this: it is installed once, as root, for
+every user, and has [no maintainer scripts](installation.md#debian-package).
 
 ## Host file
 
