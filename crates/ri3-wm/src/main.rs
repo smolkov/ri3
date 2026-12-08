@@ -164,6 +164,9 @@ fn run(args: Args) -> Result<(), String> {
     } else {
         backend::tty::init(&mut state, &handle)?;
         logind::init(&handle)?;
+        // Only the session that owns the screen: a nested or headless ri3
+        // must not take the environment of the session around it.
+        state.export_session_env();
     }
     info!(
         "listening on WAYLAND_DISPLAY={}",

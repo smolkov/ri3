@@ -336,8 +336,12 @@ xdg-autostart = true        # also start ~/.config/autostart/*.desktop
   program cannot block login.
 - **Environment:** programs get `WAYLAND_DISPLAY`, `DISPLAY` (for
   Xwayland), `XDG_CURRENT_DESKTOP=ri3`, `XDG_SESSION_TYPE=wayland` and
-  `RI3_SOCK`. `ri3` also passes these to the systemd user session and
-  D-Bus activation, so services started later see them too.
+  `RI3_SOCK`. Started from a TTY, `ri3` also passes these to the
+  systemd user session and D-Bus activation, so services started later
+  see them too: without them, `gpg-agent`'s `pinentry` finds no password
+  window (`gcr-prompter`) and asks in the terminal that ran `gpg`
+  instead. A nested or headless `ri3` does not, so it never takes over
+  the variables of the session around it.
 - **XDG autostart:** with `xdg-autostart = true` (the default), `ri3`
   also starts the `.desktop` files in `$XDG_CONFIG_HOME/autostart` and
   `/etc/xdg/autostart`, following their `Hidden`, `OnlyShowIn` and
