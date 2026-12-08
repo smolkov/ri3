@@ -31,7 +31,7 @@ other tools.
 | File | Describes |
 |------|-----------|
 | [`architecture.md`](architecture.md) | Crates, compositor, parts, UI toolkit, commands and IPC. |
-| [`window-management.md`](window-management.md) | The container tree, layouts, floating, focus and move keys. |
+| [`window-management.md`](window-management.md) | The container tree, layouts, floating, focus and move keys, borders, window rules. |
 | [`workspaces.md`](workspaces.md) | The 10 workspaces, their commands and keys. |
 | [`keybindings.md`](keybindings.md) | How key bindings and modes work. |
 | [`configuration.md`](configuration.md) | The config file: keys, displays, startup programs. |

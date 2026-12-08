@@ -172,6 +172,36 @@ pub enum Message {
     OwnColour(Key, String),
     OwnDone(Key),
     BorderWidth(u32),
+    /// A `[windows]` key and its new value.
+    Windows(WindowsKey, &'static str),
+}
+
+/// The keys of `[windows]` the page sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowsKey {
+    Border,
+    FloatingBorder,
+    HideEdgeBorders,
+}
+
+impl WindowsKey {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Border => "border",
+            Self::FloatingBorder => "floating-border",
+            Self::HideEdgeBorders => "hide-edge-borders",
+        }
+    }
+
+    /// Its value when the config does not set it.
+    fn default_value(self) -> &'static str {
+        let d = ri3_core::tree::TreeOptions::default();
+        match self {
+            Self::Border => d.border.name(),
+            Self::FloatingBorder => d.floating_border.name(),
+            Self::HideEdgeBorders => d.hide_edge_borders.name(),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -187,6 +217,51 @@ pub struct Appearance {
     /// Own colours being typed in the overrides.
     own: BTreeMap<String, String>,
     error: Option<String>,
+}
+
+/// Border styles of `[windows]`: for tiled and floating windows, and
+/// which edges lose their border.
+fn windows_view(config: &Config) -> Element<'_, Message> {
+    const STYLES: [&str; 3] = ["normal", "pixel", "none"];
+    const EDGES: [&str; 3] = ["none", "smart", "both"];
+    let t = &config.tree;
+    let pick = |key: WindowsKey, options: &'static [&'static str], current: &'static str| {
+        pick_list(options, Some(current), move |v: &'static str| {
+            Message::Windows(key, v)
+        })
+        .width(200)
+    };
+    column![
+        text("Windows").size(LABEL).style(text::secondary),
+        setting(
+            "Tiled windows",
+            Some("normal: a title bar and a border; pixel: a border only.".into()),
+            pick(WindowsKey::Border, &STYLES, t.border.name()),
+        ),
+        setting(
+            "Floating windows",
+            None,
+            pick(
+                WindowsKey::FloatingBorder,
+                &STYLES,
+                t.floating_border.name()
+            ),
+        ),
+        setting(
+            "Hide edge borders",
+            Some(
+                "smart: none on the only window of a workspace; both: none at the screen edges."
+                    .into()
+            ),
+            pick(
+                WindowsKey::HideEdgeBorders,
+                &EDGES,
+                t.hide_edge_borders.name()
+            ),
+        ),
+    ]
+    .spacing(10)
+    .into()
 }
 
 /// A name for a copy of `name` that no theme has yet.
@@ -435,6 +510,11 @@ impl Appearance {
                 i64::from(w),
                 i64::from(theme::BORDER_WIDTH),
             )]),
+            Message::Windows(key, value) => Change::Edits(vec![Edit::set_or_default(
+                &["windows", key.name()],
+                value,
+                key.default_value(),
+            )]),
         }
     }
 
@@ -453,6 +533,7 @@ impl Appearance {
             .push(self.light_dark(config))
             .push(self.manage(resolved))
             .push(self.colours(config, resolved))
+            .push(windows_view(config))
             .push(self.overrides_view(config, resolved));
         col.into()
     }
@@ -978,6 +1059,30 @@ mod tests {
             a.update(Message::Apply, &config, &resolved, None),
             Change::None
         ));
+    }
+
+    #[test]
+    fn window_borders_write_windows_keys() {
+        let config = Config::default();
+        let resolved = Resolved::default();
+        let mut a = Appearance::default();
+        let mut set = |key, v| match a.update(Message::Windows(key, v), &config, &resolved, None) {
+            Change::Edits(e) => e,
+            _ => Vec::new(),
+        };
+        assert_eq!(
+            set(WindowsKey::Border, "normal"),
+            vec![Edit::set(&["windows", "border"], "normal")]
+        );
+        assert_eq!(
+            set(WindowsKey::FloatingBorder, "normal"),
+            vec![Edit::remove(&["windows", "floating-border"])],
+            "the default is not written"
+        );
+        assert_eq!(
+            set(WindowsKey::HideEdgeBorders, "smart"),
+            vec![Edit::set(&["windows", "hide-edge-borders"], "smart")]
+        );
     }
 
     #[test]

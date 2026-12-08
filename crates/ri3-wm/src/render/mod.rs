@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use ri3_core::geometry::Rect;
 use ri3_core::theme::Rgba;
-use ri3_core::tree::{NodeId, OutputLayout, TitleState};
+use ri3_core::tree::{NodeId, OutputLayout, TitleBar, TitleState};
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
@@ -154,49 +154,80 @@ impl Ri3 {
             } else {
                 windows.unfocused_border
             };
-            let (outer, inner) = (physical(local(frame.rect), scale), physical(c, scale));
+            // A `normal` window's border starts below its title bar.
+            let mut bordered = frame.rect;
+            if let Some(title) = &frame.title {
+                bordered.y += title.rect.height;
+                bordered.height -= title.rect.height;
+            }
+            let (outer, inner) = (physical(local(bordered), scale), physical(c, scale));
             for (i, strip) in border_strips(outer, inner).into_iter().enumerate() {
                 let side = u8::try_from(i).unwrap_or(0);
                 if let Some(e) = self.decorations.element((frame.node, side), strip, border) {
                     elements.push(OutputElement::Solid(e));
                 }
             }
-        }
-        // Title bars: see the colour table in `spec/theme.md`.
-        for bar in &layout.title_bars {
-            let (fg, bg) = match bar.state {
-                TitleState::Focused => (windows.focused_title_text, windows.focused_title),
-                TitleState::Active | TitleState::Inactive => (windows.title_text, windows.title),
-            };
-            let rect = local(bar.rect);
-            let px = physical(rect, scale);
-            if px.width <= 0 || px.height <= 0 {
-                continue;
+            if let Some(title) = &frame.title
+                && let Some(e) = self.title_element(renderer, title, &local, scale)
+            {
+                elements.push(e);
             }
-            // Drawn at the physical size, shown at the logical one, so
-            // the text is sharp at any scale.
-            let buffer = self.titles.buffer(bar.node, &bar.title, px, scale, fg, bg);
-            let logical = smithay::utils::Size::from((
-                (f64::from(px.width) / scale).round() as i32,
-                (f64::from(px.height) / scale).round() as i32,
-            ));
-            match MemoryRenderBufferRenderElement::from_buffer(
-                renderer,
-                Point::<f64, Physical>::from((f64::from(px.x), f64::from(px.y))),
-                &buffer,
-                None,
-                None,
-                Some(logical),
-                Kind::Unspecified,
-            ) {
-                Ok(e) => elements.push(OutputElement::Memory(e)),
-                Err(e) => warn!("title bar: {e:?}"),
+        }
+        // Tabbed and stacked title bars.
+        for bar in &layout.title_bars {
+            if let Some(e) = self.title_element(renderer, bar, &local, scale) {
+                elements.push(e);
             }
         }
         self.titles.prune();
         elements.extend(layer_elements(renderer, output, &BELOW_WINDOWS, scale));
         self.decorations.prune();
         elements
+    }
+
+    /// A title bar in the colours of the theme (`spec/theme.md`).
+    fn title_element<R>(
+        &mut self,
+        renderer: &mut R,
+        bar: &TitleBar,
+        local: &impl Fn(Rect) -> Rect,
+        scale: f64,
+    ) -> Option<OutputElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let windows = self.theme.windows;
+        let (fg, bg) = match bar.state {
+            TitleState::Focused => (windows.focused_title_text, windows.focused_title),
+            TitleState::Active | TitleState::Inactive => (windows.title_text, windows.title),
+        };
+        let px = physical(local(bar.rect), scale);
+        if px.width <= 0 || px.height <= 0 {
+            return None;
+        }
+        // Drawn at the physical size, shown at the logical one, so the
+        // text is sharp at any scale.
+        let buffer = self.titles.buffer(bar.node, &bar.title, px, scale, fg, bg);
+        let logical = smithay::utils::Size::from((
+            (f64::from(px.width) / scale).round() as i32,
+            (f64::from(px.height) / scale).round() as i32,
+        ));
+        match MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            Point::<f64, Physical>::from((f64::from(px.x), f64::from(px.y))),
+            &buffer,
+            None,
+            None,
+            Some(logical),
+            Kind::Unspecified,
+        ) {
+            Ok(e) => Some(OutputElement::Memory(e)),
+            Err(e) => {
+                warn!("title bar: {e:?}");
+                None
+            }
+        }
     }
 
     /// Tells the clients shown on `output` that a frame was drawn, so they

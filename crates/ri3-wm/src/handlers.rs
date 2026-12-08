@@ -65,16 +65,20 @@ impl CompositorHandler for Ri3 {
             while let Some(parent) = get_parent(&root) {
                 root = parent;
             }
-            if let Some(window) = self
+            let found = self
                 .windows
-                .values()
-                .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &root))
-            {
+                .iter()
+                .find(|(_, w)| w.toplevel().is_some_and(|t| t.wl_surface() == &root))
+                .map(|(&id, w)| (id, w.clone()));
+            if let Some((id, window)) = found {
                 window.on_commit();
-                // The first commit asks for the first configure.
+                // The first commit places the window, now that its app id,
+                // title and parent are known, and asks for the first
+                // configure, with the size it got.
                 if let Some(t) = window.toplevel()
                     && !t.is_initial_configure_sent()
                 {
+                    self.map_toplevel(id);
                     t.send_configure();
                 }
             }

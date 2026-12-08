@@ -10,7 +10,8 @@ use std::fmt;
 use crate::config::{ModeSpec, Transform};
 use crate::geometry::Direction;
 use crate::notice::{Level, Notice};
-use crate::tree::{Layout, Tree, TreeError, WindowId, WorkspaceTarget};
+use crate::tree::style::MAX_BORDER_WIDTH;
+use crate::tree::{BorderCommand, BorderStyle, Layout, Tree, TreeError, WindowId, WorkspaceTarget};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -30,6 +31,8 @@ pub enum Command {
     Split(Layout),
     /// `None` toggles.
     Floating(Option<bool>),
+    /// `border normal|pixel [<n>]|none|toggle`.
+    Border(BorderCommand),
     FullscreenToggle,
     Kill,
     Exec(String),
@@ -574,6 +577,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         description: "Make the focused window float, or tile it again.",
     },
     CommandInfo {
+        name: "border",
+        args: &[Arg::Words(&["normal", "pixel", "none", "toggle"])],
+        description: "Change the focused window's border: title bar and border, border only, or none.",
+    },
+    CommandInfo {
         name: "fullscreen toggle",
         args: &[],
         description: "Show the focused window over the whole output.",
@@ -931,6 +939,24 @@ impl Command {
                 end(rest, Self::Floating(enable))
             }
             ["floating"] => Err("needs enable, disable or toggle".into()),
+            ["border", "pixel", n, rest @ ..] => {
+                let width = n
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|w| (0..=MAX_BORDER_WIDTH).contains(w))
+                    .ok_or_else(|| {
+                        format!("border width must be from 0 to {MAX_BORDER_WIDTH}, got `{n}`")
+                    })?;
+                end(rest, Self::Border(BorderCommand::Pixel(width)))
+            }
+            ["border", "toggle", rest @ ..] => end(rest, Self::Border(BorderCommand::Toggle)),
+            ["border", s, rest @ ..] => {
+                let style = BorderStyle::parse(s).ok_or_else(|| {
+                    format!("unknown border `{s}`; use normal, pixel, none or toggle")
+                })?;
+                end(rest, Self::Border(BorderCommand::Set(style)))
+            }
+            ["border"] => Err("needs normal, pixel, none or toggle".into()),
             ["fullscreen", "toggle", rest @ ..] | ["fullscreen", rest @ ..] => {
                 end(rest, Self::FullscreenToggle)
             }
@@ -1017,6 +1043,7 @@ impl Command {
             Self::LayoutToggleSplit => tree.toggle_split(),
             Self::Split(l) => tree.split(*l)?,
             Self::Floating(e) => tree.set_floating(*e)?,
+            Self::Border(b) => tree.set_border(*b)?,
             Self::FullscreenToggle => tree.fullscreen_toggle()?,
             Self::Kill => {
                 let focused = tree.focused();
@@ -1095,6 +1122,9 @@ impl fmt::Display for Command {
             Self::Floating(Some(true)) => f.write_str("floating enable"),
             Self::Floating(Some(false)) => f.write_str("floating disable"),
             Self::Floating(None) => f.write_str("floating toggle"),
+            Self::Border(BorderCommand::Set(s)) => write!(f, "border {}", s.name()),
+            Self::Border(BorderCommand::Pixel(n)) => write!(f, "border pixel {n}"),
+            Self::Border(BorderCommand::Toggle) => f.write_str("border toggle"),
             Self::FullscreenToggle => f.write_str("fullscreen toggle"),
             Self::Kill => f.write_str("kill"),
             Self::Exec(p) => write!(f, "exec {p}"),
@@ -1182,6 +1212,10 @@ mod tests {
             "layout toggle split",
             "split vertical",
             "floating toggle",
+            "border normal",
+            "border pixel 3",
+            "border none",
+            "border toggle",
             "fullscreen toggle",
             "kill",
             "exec foot -e htop",

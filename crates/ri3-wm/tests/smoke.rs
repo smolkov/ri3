@@ -111,6 +111,61 @@ fn window(tree: &Value, app_id: &str) -> Option<Value> {
         .find_map(|n| window(n, app_id))
 }
 
+/// The window named `app_id`, tiled or floating.
+fn any_window(tree: &Value, app_id: &str) -> Option<Value> {
+    if tree["type"] == "window" && tree["app_id"] == app_id {
+        return Some(tree.clone());
+    }
+    ["nodes", "floating_nodes"]
+        .iter()
+        .filter_map(|k| tree[k].as_array())
+        .flatten()
+        .find_map(|n| any_window(n, app_id))
+}
+
+#[test]
+fn rules_float_the_settings_window_and_set_borders() {
+    let config = "[bar]\nenabled = false\n\n\
+        [windows]\nborder = \"normal\"\n\n\
+        [[window]]\napp-id = \"^small$\"\nfloating = true\nsize = [400, 300]\n\
+        position = [\"0%\", \"100%\"]\nborder = \"none\"\n";
+    let ri3 = Ri3::start("rules", config);
+    let wayland = ri3.runtime.join("wayland-1");
+
+    // The built-in rule: floating, 900 × 640 inside a `normal` border of
+    // 2 pixels and a 20 pixel title bar, centred.
+    client::spawn(&wayland, client::Kind::Window("ri3-settings"));
+    ri3.wait_for(|| any_window(&ri3.json(&["-t", "get_tree"]), "ri3-settings").is_some());
+    let w = any_window(&ri3.json(&["-t", "get_tree"]), "ri3-settings").unwrap();
+    assert_eq!(w["floating"], true);
+    assert_eq!(w["border"], "normal");
+    assert_eq!(
+        w["rect"],
+        json!({"x": 508, "y": 209, "width": 904, "height": 662})
+    );
+
+    // A user rule: no border, at the bottom left.
+    client::spawn(&wayland, client::Kind::Window("small"));
+    ri3.wait_for(|| any_window(&ri3.json(&["-t", "get_tree"]), "small").is_some());
+    let w = any_window(&ri3.json(&["-t", "get_tree"]), "small").unwrap();
+    assert_eq!(w["floating"], true);
+    assert_eq!(w["border"], "none");
+    assert_eq!(
+        w["rect"],
+        json!({"x": 0, "y": 780, "width": 400, "height": 300})
+    );
+
+    // Others tile, with `[windows] border`; `border` changes one window.
+    client::spawn(&wayland, client::Kind::Window("tiled"));
+    ri3.wait_for(|| window(&ri3.json(&["-t", "get_tree"]), "tiled").is_some());
+    let w = window(&ri3.json(&["-t", "get_tree"]), "tiled").unwrap();
+    assert_eq!(w["floating"], false);
+    assert_eq!(w["border"], "normal");
+    assert_eq!(ri3.json(&["border", "toggle"]), json!({"ok": true}));
+    let w = window(&ri3.json(&["-t", "get_tree"]), "tiled").unwrap();
+    assert_eq!(w["border"], "pixel");
+}
+
 #[test]
 fn first_start_writes_the_default_config() {
     let ri3 = Ri3::start_opt("first-start", None, &[]);

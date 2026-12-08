@@ -6,7 +6,8 @@
 //! the `[bar]` of RFC 0002, the `[sound]` of RFC 0003, the `[runner]`
 //! of RFC 0004, the `[lock]` and `[idle]` of RFC 0006, and the
 //! `[output]`, `[input]` and `[workspace] output` of RFC 0007, the
-//! `[theme]` of RFC 0010, and the `[notices]` of RFC 0013.
+//! `[theme]` of RFC 0010, the `[notices]` of RFC 0013, and the
+//! `[windows]`, `[floating]` and `[[window]]` rules of RFC 0015.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -26,6 +27,7 @@ pub mod host;
 pub mod input;
 pub mod lock;
 pub mod outputs;
+pub mod windows;
 
 pub use backup::Backup;
 pub use bar::{Bar, Block, Font, Position};
@@ -184,6 +186,8 @@ pub struct Startup {
     pub command: String,
     /// Workspace the program's first window opens on.
     pub workspace: Option<u8>,
+    /// The program's first window floats.
+    pub floating: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -205,6 +209,8 @@ pub struct Config {
     /// `[input."<match>"]` tables.
     pub inputs: Vec<InputRule>,
     pub theme: ThemeConfig,
+    /// `[[window]]` rules, in file order.
+    pub rules: Vec<crate::rules::Rule>,
     /// `[backup]`, for `ri3-tool`; unused by `ri3`.
     pub backup: Backup,
     /// Things that load but are not used, such as sections not built yet.
@@ -252,6 +258,9 @@ struct RawConfig {
     workspace: RawWorkspace,
     output: BTreeMap<String, Spanned<outputs::RawOutput>>,
     input: BTreeMap<String, Spanned<input::RawInput>>,
+    windows: windows::RawWindows,
+    floating: windows::RawFloating,
+    window: Vec<Spanned<windows::RawRule>>,
     // Sections from the spec that are not built yet.
     bar: RawBar,
     sound: RawSound,
@@ -302,8 +311,8 @@ struct RawKeyboard {
 struct RawStartup {
     command: String,
     workspace: Option<Spanned<i64>>,
+    floating: Option<bool>,
     // Spec keys not built yet.
-    floating: Option<toml::Value>,
     restart: Option<toml::Value>,
     on_reload: Option<toml::Value>,
     delay: Option<toml::Value>,
@@ -523,7 +532,6 @@ impl Config {
                 return Err(at(span, "a `[[startup]]` entry needs a `command`".into()));
             }
             for (key, set) in [
-                ("floating", s.floating.is_some()),
                 ("restart", s.restart.is_some()),
                 ("on-reload", s.on_reload.is_some()),
                 ("delay", s.delay.is_some()),
@@ -558,12 +566,13 @@ impl Config {
             startup.push(Startup {
                 command: s.command,
                 workspace,
+                floating: s.floating.unwrap_or(false),
             });
         }
 
         // Everything else.
         let defaults = TreeOptions::default();
-        let tree = TreeOptions {
+        let mut tree = TreeOptions {
             focus_wrap: raw.focus.wrap.unwrap_or(defaults.focus_wrap),
             auto_back_and_forth: raw
                 .workspace
@@ -572,6 +581,8 @@ impl Config {
             workspace_outputs: outputs::build_workspace_outputs(raw.workspace.output, at)?,
             ..defaults
         };
+        windows::build_options(raw.windows, raw.floating, &mut tree, &at)?;
+        let rules = windows::build_rules(raw.window, &at)?;
         let theme = raw.theme.build(text, &mut warnings)?;
         let bar = raw.bar.build(text, &theme.font, &mut warnings)?;
         let sound = match raw.sound.step {
@@ -652,6 +663,7 @@ impl Config {
             outputs,
             inputs,
             theme,
+            rules,
             backup,
             warnings,
         })

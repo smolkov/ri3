@@ -704,3 +704,154 @@ fn tied_workspaces_open_on_their_output() {
     assert_eq!(t.output_of(three), dell);
     check(&t);
 }
+
+// ---- borders and placement -------------------------------------------------
+
+#[test]
+fn border_styles_set_content_and_title_bars() {
+    let mut t = Tree::new(TreeOptions {
+        border: BorderStyle::Normal,
+        ..TreeOptions::default()
+    });
+    t.add_output("DP-1", HD);
+    open(&mut t, 1);
+    let f = t.layout(t.focused_output()).frames[0].clone();
+    assert_eq!(f.content, Rect::new(2, 20, 1916, 1058));
+    let title = f.title.expect("normal has a title bar");
+    assert_eq!(title.rect, Rect::new(0, 0, 1920, 20));
+    assert_eq!(title.title, "a title");
+    assert_eq!(title.state, TitleState::Focused);
+
+    t.set_border(BorderCommand::Set(BorderStyle::None)).unwrap();
+    let f = t.layout(t.focused_output()).frames[0].clone();
+    assert_eq!((f.content, f.title), (HD, None));
+    t.set_border(BorderCommand::Pixel(5)).unwrap();
+    let f = t.layout(t.focused_output()).frames[0].clone();
+    assert_eq!(f.content, HD.shrink(5));
+    t.set_border(BorderCommand::Toggle).unwrap();
+    assert_eq!(t.border_of(win(&t, 1), false), (BorderStyle::None, 5));
+    t.set_border(BorderCommand::Toggle).unwrap();
+    assert_eq!(t.border_of(win(&t, 1), false).0, BorderStyle::Normal);
+
+    t.switch_workspace(WorkspaceTarget::Number(2));
+    assert_eq!(
+        t.set_border(BorderCommand::Toggle),
+        Err(TreeError::NotAWindow),
+        "a workspace has no border"
+    );
+}
+
+#[test]
+fn tabs_keep_their_title_bars_whatever_the_style() {
+    let mut t = Tree::new(TreeOptions {
+        border: BorderStyle::Normal,
+        ..TreeOptions::default()
+    });
+    t.add_output("DP-1", HD);
+    open(&mut t, 2);
+    t.set_layout(Layout::Tabbed);
+    let l = t.layout(t.focused_output());
+    assert_eq!(l.title_bars.len(), 2);
+    assert_eq!(l.frames[0].title, None, "the tab is its title");
+    assert_eq!(l.frames[0].content, l.frames[0].rect.shrink(2));
+}
+
+#[test]
+fn hide_edge_borders_smart_and_both() {
+    let mut t = Tree::new(TreeOptions {
+        hide_edge_borders: HideEdgeBorders::Smart,
+        ..TreeOptions::default()
+    });
+    t.add_output("DP-1", HD);
+    open(&mut t, 1);
+    assert_eq!(t.layout(t.focused_output()).frames[0].content, HD);
+    open_more(&mut t, 2);
+    let l = t.layout(t.focused_output());
+    assert_eq!(
+        l.frames[0].content,
+        l.frames[0].rect.shrink(2),
+        "two: borders"
+    );
+
+    t.options.hide_edge_borders = HideEdgeBorders::Both;
+    let l = t.layout(t.focused_output());
+    // Left window: no border on the left, top and bottom; one on the right.
+    assert_eq!(l.frames[0].content, Rect::new(0, 0, 958, 1080));
+    assert_eq!(l.frames[1].content, Rect::new(962, 0, 958, 1080));
+}
+
+/// Opens window `id` named by its number.
+fn open_more(t: &mut Tree, id: u64) {
+    t.add_window(WindowId(id), info(&id.to_string()));
+    check(t);
+}
+
+#[test]
+fn placed_windows_float_sized_and_on_their_workspace() {
+    let mut t = tree();
+    open(&mut t, 1);
+    let p = Placement {
+        floating: true,
+        size: Some([Length::Px(400), Length::Px(300)]),
+        position: Position::At([Length::Percent(100), Length::Percent(100)]),
+        ..Placement::default()
+    };
+    t.add_window_placed(WindowId(2), info("b"), &p);
+    check(&t);
+    assert!(t.is_floating(win(&t, 2)));
+    assert_eq!(focused_window(&t), Some(2));
+    // 400 × 300 inside a `normal` border, in the bottom right corner.
+    assert_eq!(rect_of(&t, 2), Rect::new(1516, 758, 404, 322));
+
+    // Elsewhere: opens there without taking the focus …
+    let away = Placement {
+        workspace: Some(5),
+        ..Placement::default()
+    };
+    t.add_window_placed(WindowId(3), info("c"), &away);
+    check(&t);
+    assert_eq!((ws_num(&t), focused_window(&t)), (1, Some(2)));
+    // … unless it has `focus`.
+    let prompt = Placement {
+        workspace: Some(6),
+        focus: true,
+        floating: true,
+        ..Placement::default()
+    };
+    t.add_window_placed(WindowId(4), info("d"), &prompt);
+    check(&t);
+    assert_eq!((ws_num(&t), focused_window(&t)), (6, Some(4)));
+    // Closed, the focus goes back to where it was on that workspace.
+    t.remove_window(WindowId(4)).unwrap();
+    check(&t);
+}
+
+#[test]
+fn a_dialog_is_centred_on_its_parent_and_clamped() {
+    let mut t = Tree::new(TreeOptions {
+        floating_border: BorderStyle::None,
+        ..TreeOptions::default()
+    });
+    t.add_output("DP-1", HD);
+    open(&mut t, 2);
+    let p = Placement {
+        floating: true,
+        parent: Some(WindowId(1)),
+        preferred: Some((300, 5000)),
+        ..Placement::default()
+    };
+    t.add_window_placed(WindowId(3), info("c"), &p);
+    let r = rect_of(&t, 3);
+    assert_eq!((r.width, r.height), (300, 1080), "clamped to max-size");
+    assert_eq!(r.center().0, rect_of(&t, 1).center().0);
+    // The window's own minimum wins over `[floating]`.
+    let p = Placement {
+        floating: true,
+        min_size: Some((50, 2000)),
+        size: Some([Length::Px(10), Length::Px(10)]),
+        ..Placement::default()
+    };
+    t.add_window_placed(WindowId(4), info("d"), &p);
+    let r = rect_of(&t, 4);
+    assert_eq!((r.width, r.height), (100, 2000));
+}

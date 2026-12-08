@@ -190,6 +190,46 @@ See [`spec/configuration.md`](spec/configuration.md#host-file).
 `keyboard-layout next`, `prev` or a number switches between the layouts
 of `[keyboard] layout`.
 
+## Borders, floating windows and window rules
+
+```toml
+[windows]
+border            = "pixel"    # tiled: normal (title bar), pixel or none
+floating-border   = "normal"
+hide-edge-borders = "smart"    # none, smart (only window) or both (screen edges)
+
+[floating]
+size    = ["60%", "60%"]       # first size of a window that floats
+step    = 20                   # pixels per `move`
+dialogs = true                 # dialogs and fixed-size windows float
+
+[[window]]                     # app-id, title, class, instance: regex
+app-id   = "^pavucontrol$"
+floating = true
+size     = [800, 500]
+
+[[window]]
+title    = "Picture-in-Picture"
+floating = true
+border   = "none"
+position = ["100%", "100%"]    # bottom right
+```
+
+- `border normal`, `border pixel 4`, `border none` and `border toggle`
+  change the focused window; bind them like any command, such as
+  `"Mod+Shift+b" = "border toggle"`.
+- The settings window and password prompts (`gcr-prompter`, `pinentry`,
+  Firefox's "Password Required") float, centred; prompts take the
+  focus, so the password goes to them. A `[[window]]` rule with
+  `floating = false` tiles one again.
+- A rule can also put a window on a `workspace`, and `focus = true`
+  focuses it there. `[[startup]] floating = true` floats a program's
+  first window.
+- `ri3-tool import` turns i3's `default_border`, `hide_edge_borders`,
+  `for_window` and `assign` into these.
+
+All of it: [`spec/window-management.md`](spec/window-management.md).
+
 ## Settings window
 
 `Mod+comma` or `ri3msg settings` opens `ri3-settings`;
@@ -202,8 +242,8 @@ keeping its comments, and reloads `ri3`:
 
 - **Appearance:** every theme as a small picture, click to use it; the
   light and dark themes; duplicate, rename and delete theme files; edit
-  the colours with a live preview; overrides for borders, the bar,
-  panels and the lock screen.
+  the colours with a live preview; border styles of tiled and floating
+  windows; overrides for borders, the bar, panels and the lock screen.
 - **Display:** drag the displays into place; resolution, refresh rate,
   scale, rotation, on and off, primary. A change that could leave the
   screen unreadable goes back after 15 seconds unless kept.

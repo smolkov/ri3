@@ -589,12 +589,14 @@ fn node_json(
             id: w,
             info,
             floating,
+            ..
         } => json!({
             "type": "window",
             "window": w.0,
             "app_id": info.app_id,
             "title": info.title,
             "floating": floating.is_some(),
+            "border": tree.border_of(id, floating.is_some()).0,
         }),
     };
     let obj = v.as_object_mut().expect("object");

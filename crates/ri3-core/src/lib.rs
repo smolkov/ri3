@@ -13,6 +13,7 @@ pub mod keys;
 pub mod notice;
 pub mod outputs;
 pub mod restart;
+pub mod rules;
 pub mod startup;
 pub mod theme;
 pub mod tree;

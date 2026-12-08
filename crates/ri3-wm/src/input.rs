@@ -2,6 +2,7 @@
 
 use ri3_core::command::Command;
 use ri3_core::keys::{Key, Modifiers};
+use ri3_core::tree::WindowId;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
     KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
@@ -207,6 +208,23 @@ impl Ri3 {
         })
     }
 
+    /// The window whose frame (title bar and border included) is under
+    /// the pointer, the topmost one first.
+    fn frame_under(&self, pos: Point<f64, Logical>) -> Option<WindowId> {
+        let (x, y) = (pos.x.floor() as i32, pos.y.floor() as i32);
+        self.tree.layout_all().into_iter().find_map(|(_, layout)| {
+            layout
+                .frames
+                .iter()
+                .rev()
+                .find(|f| {
+                    let r = f.rect;
+                    x >= r.x && x < r.right() && y >= r.y && y < r.bottom()
+                })
+                .map(|f| f.window)
+        })
+    }
+
     fn on_button<I: InputBackend>(&mut self, event: &I::PointerButtonEvent) {
         let pointer = self.seat.get_pointer().expect("seat has a pointer");
         let state = event.state();
@@ -223,11 +241,11 @@ impl Ri3 {
             let pos = pointer.current_location();
             if let Some((_, _, layer)) = self.layer_surface_under(pos, &ABOVE_WINDOWS) {
                 self.click_layer(&layer);
-            } else if let Some(id) = self
-                .space
-                .element_under(pos)
-                .and_then(|(w, _)| Self::window_id_of(w))
-            {
+            } else if let Some(id) = self.frame_under(pos).or_else(|| {
+                self.space
+                    .element_under(pos)
+                    .and_then(|(w, _)| Self::window_id_of(w))
+            }) {
                 if self.tree.keyboard_focus() != Some(id) || self.layer_focus.is_some() {
                     self.layer_focus = None;
                     let _ = self.tree.focus_window(id);

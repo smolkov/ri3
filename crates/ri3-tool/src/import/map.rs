@@ -89,6 +89,8 @@ pub struct Out {
     host: BTreeMap<String, Table>,
     host_order: Vec<String>,
     startup: Vec<(String, String, bool)>,
+    /// `[[window]]` rules: the comment and the keys with TOML values.
+    rules: Vec<(String, Vec<(String, String)>)>,
     pub report: Report,
 }
 
@@ -153,6 +155,7 @@ impl Out {
         map: &BTreeMap<String, Table>,
         order: &[String],
         startup: &[(String, String, bool)],
+        rules: &[(String, Vec<(String, String)>)],
     ) -> String {
         let mut o = String::new();
         for header in order {
@@ -175,6 +178,12 @@ impl Out {
                     }
                     (None, _) => {}
                 }
+            }
+        }
+        for (comment, keys) in rules {
+            let _ = writeln!(o, "\n# {comment}\n[[window]]");
+            for (k, v) in keys {
+                let _ = writeln!(o, "{} = {v}", key(k));
             }
         }
         for (comment, command, on_reload) in startup {
@@ -253,7 +262,7 @@ pub fn command(text: &str) -> Result<(String, bool), String> {
     let text = text.trim();
     if text.starts_with('[') {
         return Err(
-            "criteria such as [class=…] are not supported until ri3 has window rules".into(),
+            "criteria such as [class=…] only convert in for_window and assign rules".into(),
         );
     }
     let parts = split_commands(text);
@@ -555,34 +564,60 @@ fn top(
                     }
                 }
                 c if c.starts_with("client.") => client(out, &loc, c, rest, comment),
-                "default_border" | "new_window" => {
+                "default_border" | "new_window" | "default_floating_border" | "new_float" => {
+                    let floating =
+                        matches!(first.as_str(), "default_floating_border" | "new_float");
                     let w = words(rest);
                     let width = w
                         .get(1)
                         .and_then(|n| n.trim_end_matches("px").parse::<u32>().ok());
-                    match (w.first().map(String::as_str), width) {
-                        (Some("pixel" | "normal"), Some(n)) => {
-                            out.table(false, "theme.windows").set(
-                                "border-width",
-                                n.to_string(),
-                                comment,
-                            );
-                            out.ok(true);
-                        }
-                        (Some("none"), _) => {
-                            out.table(false, "theme.windows").set(
-                                "border-width",
-                                "0".into(),
-                                comment,
-                            );
+                    match w.first().map(String::as_str) {
+                        Some(style @ ("normal" | "pixel" | "none")) => {
+                            let key = if floating {
+                                "floating-border"
+                            } else {
+                                "border"
+                            };
+                            out.table(false, "windows")
+                                .set(key, q(style), comment.clone());
+                            // One width for all windows: the tiled one, or
+                            // the floating one when no other is set.
+                            let windows = out.table(false, "theme.windows");
+                            let has_width = windows.entries.iter().any(|e| e.key == "border-width");
+                            if let Some(n) = width
+                                && (!floating || !has_width)
+                            {
+                                windows.set("border-width", n.to_string(), comment);
+                            }
                             out.ok(true);
                         }
                         _ => out.note(
                             &loc,
                             &first,
-                            "only a width in pixels converts",
+                            "only normal, pixel or none converts",
                             Fate::Dropped,
                         ),
+                    }
+                }
+                "hide_edge_borders" => {
+                    let (v, _) = split_word(rest);
+                    let converted = match v.as_str() {
+                        "none" | "smart" | "both" => Some((v.clone(), false)),
+                        "vertical" | "horizontal" | "smart_no_gaps" => {
+                            Some(("smart".to_owned(), true))
+                        }
+                        _ => None,
+                    };
+                    match converted {
+                        Some((value, rewritten)) => {
+                            out.table(false, "windows").set(
+                                "hide-edge-borders",
+                                q(&value),
+                                comment,
+                            );
+                            out.ok(rewritten);
+                        }
+                        None => out.note(&loc, &first, "the value does not convert", Fate::Dropped),
                     }
                 }
                 "input" if wm == Wm::Sway => {
@@ -593,17 +628,19 @@ fn top(
                     let (name, setting) = split_word(rest);
                     output(out, &name, &loc, setting, wm, main);
                 }
-                "for_window" | "assign" | "no_focus" => {
-                    out.note(
-                        &loc,
-                        &first,
-                        "window rules are not supported until ri3 has them",
-                        Fate::Dropped,
-                    );
+                "for_window" | "assign" => match rule(&first, rest) {
+                    Ok(keys) => {
+                        out.rules.push((comment, keys));
+                        out.ok(true);
+                    }
+                    Err(why) => out.note(&loc, &first, &why, Fate::Dropped),
+                },
+                "no_focus" => {
+                    out.note(&loc, &first, "ri3 rules have no no_focus", Fate::Dropped);
                 }
                 other => {
                     let why = match other {
-                        "gaps" | "smart_gaps" | "smart_borders" | "hide_edge_borders" => {
+                        "gaps" | "smart_gaps" | "smart_borders" => {
                             "ri3 has no gaps or smart borders"
                         }
                         "floating_modifier" => "ri3 moves floating windows with the keyboard only",
@@ -616,6 +653,98 @@ fn top(
             }
         }
     }
+}
+
+/// A workspace number 1 to 10 from the words of a `move … to workspace`
+/// or `assign … workspace`, the filler words left out.
+fn workspace_of(words: &[String]) -> Option<String> {
+    let n: Vec<&str> = words
+        .iter()
+        .map(String::as_str)
+        .filter(|w| {
+            !matches!(
+                *w,
+                "move" | "container" | "window" | "to" | "workspace" | "number" | "→"
+            )
+        })
+        .collect();
+    match n.as_slice() {
+        [n] if n.parse::<u8>().is_ok_and(|n| (1..=10).contains(&n)) => Some((*n).to_owned()),
+        _ => None,
+    }
+}
+
+/// A `for_window [criteria] commands` or `assign [criteria] workspace`
+/// line as the keys of a `[[window]]` rule, with TOML values.
+fn rule(directive: &str, rest: &str) -> Result<Vec<(String, String)>, String> {
+    let (mut keys, after) = criteria(rest.trim())?;
+    if directive == "assign" {
+        let n = workspace_of(&words(after)).ok_or("only assign to workspaces 1 to 10 converts")?;
+        keys.push(("workspace".into(), n));
+        return Ok(keys);
+    }
+    for part in split_commands(after) {
+        let w = words(part);
+        match w.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["floating", "enable"] => keys.push(("floating".into(), "true".into())),
+            ["floating", "disable"] => keys.push(("floating".into(), "false".into())),
+            ["border", style @ ("normal" | "pixel" | "none"), ..] => {
+                keys.push(("border".into(), q(style)));
+            }
+            ["move", ..] => {
+                let n = workspace_of(&w)
+                    .ok_or_else(|| format!("`{}` does not convert", part.trim()))?;
+                keys.push(("workspace".into(), n));
+            }
+            [] => {}
+            _ => {
+                return Err(format!(
+                    "`{}` does not convert; rules take floating, border and move to workspace",
+                    part.trim()
+                ));
+            }
+        }
+    }
+    Ok(keys)
+}
+
+/// The match keys of `[app_id="x" title="y"] rest`, and `rest`.
+type Criteria<'a> = (Vec<(String, String)>, &'a str);
+
+fn criteria(text: &str) -> Result<Criteria<'_>, String> {
+    let needs = || "needs criteria such as [app_id=\"…\"]".to_owned();
+    let inner = text.strip_prefix('[').ok_or_else(needs)?;
+    let mut quote = false;
+    let end = inner
+        .char_indices()
+        .find(|&(_, c)| {
+            if c == '"' {
+                quote = !quote;
+            }
+            c == ']' && !quote
+        })
+        .map(|(i, _)| i)
+        .ok_or("criteria without a closing ]")?;
+    let list = inner.get(..end).unwrap_or_default();
+    let after = inner.get(end + 1..).unwrap_or_default();
+    let mut keys = Vec::new();
+    for item in words(list) {
+        let (k, v) = item
+            .split_once('=')
+            .ok_or_else(|| format!("criterion `{item}` does not convert"))?;
+        let v = v.trim_matches('"');
+        let key = match k {
+            "app_id" => "app-id",
+            "title" | "class" | "instance" => k,
+            _ => return Err(format!("criterion `{k}` does not convert")),
+        };
+        ri3_core::rules::Pattern::new(v)?;
+        keys.push((key.to_owned(), q(v)));
+    }
+    if keys.is_empty() {
+        return Err(needs());
+    }
+    Ok((keys, after))
 }
 
 /// `status_command` in a `bar { … }`.
@@ -1050,9 +1179,9 @@ fn output(out: &mut Out, name: &str, loc: &Loc, settings: &str, wm: Wm, main: &s
 pub fn render(out: &Out, header: &str) -> (String, String) {
     let config = format!(
         "{header}{}",
-        Out::render(&out.config, &out.config_order, &out.startup)
+        Out::render(&out.config, &out.config_order, &out.startup, &out.rules)
     );
-    let host_body = Out::render(&out.host, &out.host_order, &[]);
+    let host_body = Out::render(&out.host, &out.host_order, &[], &[]);
     let host = if host_body.trim().is_empty() {
         String::new()
     } else {
@@ -1109,6 +1238,44 @@ mod tests {
             c("floating toggle; focus left"),
             Ok("floating toggle; focus left".into())
         );
+    }
+
+    #[test]
+    fn rules_from_for_window_and_assign() {
+        let r = |d: &str, t: &str| rule(d, t);
+        assert_eq!(
+            r(
+                "for_window",
+                "[app_id=\"pavucontrol\"] floating enable, border pixel 1"
+            ),
+            Ok(vec![
+                ("app-id".into(), "\"pavucontrol\"".into()),
+                ("floating".into(), "true".into()),
+                ("border".into(), "\"pixel\"".into()),
+            ])
+        );
+        assert_eq!(
+            r(
+                "for_window",
+                "[class=\"^Steam$\" title=Friends] move container to workspace number 5"
+            ),
+            Ok(vec![
+                ("class".into(), "\"^Steam$\"".into()),
+                ("title".into(), "\"Friends\"".into()),
+                ("workspace".into(), "5".into()),
+            ])
+        );
+        assert_eq!(
+            r("assign", "[app_id=\"firefox\"] → workspace 2"),
+            Ok(vec![
+                ("app-id".into(), "\"firefox\"".into()),
+                ("workspace".into(), "2".into()),
+            ])
+        );
+        assert!(r("for_window", "[window_role=\"pop-up\"] floating enable").is_err());
+        assert!(r("for_window", "[app_id=x] sticky enable").is_err());
+        assert!(r("assign", "[app_id=x] output DP-1").is_err());
+        assert!(r("for_window", "floating enable").is_err());
     }
 
     #[test]

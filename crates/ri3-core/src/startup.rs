@@ -1,28 +1,30 @@
-//! Which workspace a startup program's first window opens on.
+//! Where a startup program's first window opens, and whether it floats.
 //!
-//! When ri3 starts a `[[startup]]` program with a `workspace`, it records
-//! the process id here. A new window's client process, or one of its
+//! When ri3 starts a `[[startup]]` program with a `workspace` or
+//! `floating`, it records the process id here. A new window's client process, or one of its
 //! ancestors, is matched against these records; the first match places
 //! that window and is then forgotten, so later windows open as usual.
 
 /// Startup programs still waiting for their first window.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Placements {
-    pending: Vec<(u32, u8)>,
+    pending: Vec<(u32, Launch)>,
 }
+
+pub use crate::rules::Launch;
 
 /// Processes deeper than this are not followed up to their ancestors.
 pub const MAX_DEPTH: usize = 64;
 
 impl Placements {
-    /// Program `pid` was started for `workspace`.
-    pub fn add(&mut self, pid: u32, workspace: u8) {
-        self.pending.push((pid, workspace));
+    /// Program `pid` was started with `launch`.
+    pub fn add(&mut self, pid: u32, launch: Launch) {
+        self.pending.push((pid, launch));
     }
 
-    /// The workspace for a window from a process whose `lineage` is given
+    /// The launch settings for a window from a process whose `lineage` is given
     /// (the process first, then its parent, and so on). A match is used up.
-    pub fn take(&mut self, lineage: impl IntoIterator<Item = u32>) -> Option<u8> {
+    pub fn take(&mut self, lineage: impl IntoIterator<Item = u32>) -> Option<Launch> {
         for pid in lineage.into_iter().take(MAX_DEPTH) {
             if let Some(i) = self.pending.iter().position(|&(p, _)| p == pid) {
                 return Some(self.pending.remove(i).1);
@@ -49,15 +51,19 @@ mod tests {
 
     #[test]
     fn first_window_of_a_program_or_its_children_is_placed() {
+        let on = |n| Launch {
+            workspace: Some(n),
+            floating: false,
+        };
         let mut p = Placements::default();
-        p.add(100, 2);
-        p.add(200, 9);
+        p.add(100, on(2));
+        p.add(200, on(9));
         // A window from 300, a child of the shell 200.
-        assert_eq!(p.take([300, 200, 1]), Some(9));
+        assert_eq!(p.take([300, 200, 1]), Some(on(9)));
         // Used up: its second window opens as usual.
         assert_eq!(p.take([300, 200, 1]), None);
         assert_eq!(p.take([555, 1]), None);
-        assert_eq!(p.take([100]), Some(2));
+        assert_eq!(p.take([100]), Some(on(2)));
         assert!(p.is_empty());
     }
 

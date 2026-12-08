@@ -163,10 +163,12 @@ restart = true
         c.startup,
         [
             Startup {
+                floating: false,
                 command: "firefox".into(),
                 workspace: Some(2)
             },
             Startup {
+                floating: false,
                 command: "nm-applet".into(),
                 workspace: None
             },
@@ -724,4 +726,113 @@ fn notices_section() {
     assert_eq!(e.line, Some(2));
     assert!(e.message.contains("from 1 to 600"), "{e}");
     assert!(Config::parse("[notices]\nloud = true\n").is_err());
+}
+
+#[test]
+fn windows_floating_and_rules_load() {
+    use crate::rules::NewWindow;
+    use crate::tree::{BorderStyle, HideEdgeBorders, Length, Position};
+    let c = Config::parse(
+        r#"
+[windows]
+border = "normal"
+floating-border = "none"
+hide-edge-borders = "smart"
+
+[floating]
+size = ["60%", 400]
+min-size = [200, 120]
+max-size = ["90%", "90%"]
+step = 40
+dialogs = false
+
+[[window]]
+app-id = "^pavucontrol$"
+floating = true
+size = [800, 500]
+
+[[window]]
+title = "Picture-in-Picture"
+position = ["100%", 0]
+border = "none"
+workspace = 2
+focus = true
+
+[[startup]]
+command = "foot -e htop"
+floating = true
+"#,
+    )
+    .unwrap();
+    assert_eq!(c.tree.border, BorderStyle::Normal);
+    assert_eq!(c.tree.floating_border, BorderStyle::None);
+    assert_eq!(c.tree.hide_edge_borders, HideEdgeBorders::Smart);
+    assert_eq!(c.tree.floating_step, 40);
+    let f = c.tree.floating;
+    assert_eq!(f.size, Some([Length::Percent(60), Length::Px(400)]));
+    assert_eq!(f.min_size, [Length::Px(200), Length::Px(120)]);
+    assert_eq!(f.max_size, [Length::Percent(90), Length::Percent(90)]);
+    assert!(!f.dialogs);
+    assert_eq!(c.rules.len(), 2);
+    let pip = &c.rules[1].actions;
+    assert_eq!(
+        pip.position,
+        Some(Position::At([Length::Percent(100), Length::Px(0)]))
+    );
+    assert_eq!(pip.border, Some(BorderStyle::None));
+    assert_eq!((pip.workspace, pip.focus), (Some(2), Some(true)));
+    let w = NewWindow {
+        app_id: "pavucontrol",
+        ..NewWindow::default()
+    };
+    assert!(c.rules[0].matches(&w));
+    assert!(c.startup[0].floating);
+    assert!(
+        !c.warnings.iter().any(|w| w.contains("floating")),
+        "{:?}",
+        c.warnings
+    );
+    // Defaults.
+    let d = Config::default();
+    assert_eq!(d.tree.border, BorderStyle::Pixel);
+    assert_eq!(d.tree.floating_border, BorderStyle::Normal);
+    assert!(d.rules.is_empty());
+}
+
+#[test]
+fn windows_floating_and_rule_errors_have_lines() {
+    assert_eq!(
+        err("[windows]\nborder = \"thick\"\n"),
+        "line 2: unknown border `thick`; use normal, pixel or none"
+    );
+    assert!(
+        err("[windows]\nhide-edge-borders = \"vertical\"\n")
+            .starts_with("line 2: unknown hide-edge-borders")
+    );
+    assert_eq!(
+        err("[floating]\nmin-size = [500, 100]\nmax-size = [400, 400]\n"),
+        "line 2: `min-size` is larger than `max-size`"
+    );
+    assert!(err("[floating]\nsize = [100]\n").starts_with("line 2: `size`: needs two values"));
+    assert!(err("[floating]\nsize = [\"0%\", 10]\n").starts_with("line 2: `size`: `0%`"));
+    assert!(err("[floating]\nsize = [0, 10]\n").starts_with("line 2: `size`: 0 pixels"));
+    assert!(err("[floating]\nstep = 0\n").starts_with("line 2: floating step must be"));
+    assert!(
+        err("[[window]]\nfloating = true\n")
+            .starts_with("line 1: a `[[window]]` rule needs `app-id`")
+    );
+    assert!(
+        err("[[window]]\napp-id = \"(\"\n").starts_with("line 2: invalid regular expression `(`")
+    );
+    assert!(
+        err("[[window]]\napp-id = \"x\"\nworkspace = 0\n").starts_with("line 3: workspace must be")
+    );
+    assert!(
+        err("[[window]]\napp-id = \"x\"\nposition = \"middle\"\n")
+            .starts_with("line 3: unknown position `middle`")
+    );
+    assert!(
+        err("[[window]]\napp-id = \"x\"\nsticky = true\n")
+            .starts_with("line 3: unknown field `sticky`")
+    );
 }

@@ -73,6 +73,14 @@ marked **(proposal)**.
       config.
   - **Windows and text:** border width, whether title bars are shown,
     and the font, picked from the installed fonts with a size.
+    - Three drop-downs, built in RFC 0015: *Tiled windows* and
+      *Floating windows* (`normal`, `pixel`, `none`) and *Hide edge
+      borders* (`none`, `smart`, `both`). They write
+      [`[windows]`](window-management.md#borders), leaving out a value
+      that is the default, and apply at once. Window rules are edited
+      in the config file only.
+- The settings window opens floating, 900 × 640, centred, by a
+  [built-in rule](window-management.md#window-rules).
   - **Background (proposal):** what the desktop shows where no window
     covers it, on every display.
     - **Kind:** *Colour* or *Image*.

@@ -1,6 +1,10 @@
 //! Changes to the tree, one per command or compositor event.
 
-use super::{Layout, NodeId, NodeKind, Tree, TreeError, WORKSPACES, WindowId, WindowInfo};
+use super::style::{self, BorderCommand, Insets};
+use super::{
+    Border, BorderStyle, Layout, NodeId, NodeKind, Placement, Tree, TreeError, WORKSPACES,
+    WindowId, WindowInfo,
+};
 use crate::geometry::{Direction, Rect};
 
 /// Which workspace a workspace command means.
@@ -211,24 +215,7 @@ impl Tree {
 
     /// A new window opens next to the focused one and takes focus.
     pub fn add_window(&mut self, window: WindowId, info: WindowInfo) -> NodeId {
-        if let Some(existing) = self.window_node(window) {
-            return existing;
-        }
-        let id = self.alloc(
-            NodeKind::Window {
-                id: window,
-                info,
-                floating: None,
-            },
-            Layout::SplitH,
-        );
-        let ws = self.focused_workspace();
-        if let NodeKind::Workspace { fullscreen, .. } = &mut self.node_mut(ws).kind {
-            *fullscreen = None;
-        }
-        self.insert_tiled(id, ws);
-        self.set_focus(id);
-        id
+        self.add_window_placed(window, info, &Placement::default())
     }
 
     /// A new window opens on workspace `num` (created on the focused output
@@ -244,27 +231,153 @@ impl Tree {
         if !(1..=WORKSPACES).contains(&num) {
             return Err(TreeError::InvalidWorkspace(num.to_string()));
         }
-        if let Some(existing) = self.window_node(window) {
-            return Ok(existing);
-        }
-        if num == self.workspace_num(self.focused_workspace()) {
-            return Ok(self.add_window(window, info));
-        }
-        let ws = match self.find_workspace(num) {
-            Some(ws) => ws,
-            None => self.create_workspace(num, self.home_of(num, self.focused_output())),
+        let placement = Placement {
+            workspace: Some(num),
+            ..Placement::default()
         };
+        Ok(self.add_window_placed(window, info, &placement))
+    }
+
+    /// A new window opens as `placement` says: tiled next to the focused
+    /// window or floating, on the focused workspace or another one. On the
+    /// focused workspace, or with `focus`, it takes the focus; elsewhere it
+    /// becomes that workspace's focus while the user's focus stays. A
+    /// workspace number out of range is ignored.
+    pub fn add_window_placed(
+        &mut self,
+        window: WindowId,
+        info: WindowInfo,
+        placement: &Placement,
+    ) -> NodeId {
+        if let Some(existing) = self.window_node(window) {
+            return existing;
+        }
+        let border = placement.border.map(|style| Border { style, width: None });
         let id = self.alloc(
             NodeKind::Window {
                 id: window,
                 info,
                 floating: None,
+                border,
             },
             Layout::SplitH,
         );
-        self.insert_tiled(id, ws);
-        self.bump(id, true);
-        Ok(id)
+        let focused_ws = self.focused_workspace();
+        let ws = match placement.workspace.filter(|n| (1..=WORKSPACES).contains(n)) {
+            Some(num) if num != self.workspace_num(focused_ws) => match self.find_workspace(num) {
+                Some(ws) => ws,
+                None => self.create_workspace(num, self.home_of(num, self.focused_output())),
+            },
+            _ => focused_ws,
+        };
+        let takes_focus = ws == focused_ws || placement.focus;
+        if takes_focus && let NodeKind::Workspace { fullscreen, .. } = &mut self.node_mut(ws).kind {
+            *fullscreen = None;
+        }
+        if placement.floating {
+            let rect = self.floating_rect(id, ws, placement);
+            if let NodeKind::Window { floating, .. } = &mut self.node_mut(id).kind {
+                *floating = Some(rect);
+            }
+            self.attach_floating(id, ws);
+        } else {
+            self.insert_tiled(id, ws);
+        }
+        if takes_focus {
+            self.set_focus(id);
+        } else {
+            self.bump(id, true);
+        }
+        id
+    }
+
+    /// The rectangle, border included, of window `id` floating on `ws`:
+    /// its size from `placement`, `[floating]` or the window, clamped by
+    /// `[floating]`, and placed by `placement.position`.
+    fn floating_rect(&self, id: NodeId, ws: NodeId, placement: &Placement) -> Rect {
+        let output = self.output_of(ws);
+        let area = self.output_usable(output);
+        let base = placement
+            .preferred
+            .unwrap_or((area.width / 2, area.height / 2));
+        let (w, h) = self.options.floating.clamp(placement.size, base, area);
+        let (w, h) = placement
+            .min_size
+            .map_or((w, h), |(mw, mh)| (w.max(mw), h.max(mh)));
+        let insets = self.insets(id, true, false);
+        let outer = (
+            w + insets.left + insets.right,
+            h + insets.top + insets.bottom,
+        );
+        let parent = placement
+            .parent
+            .and_then(|p| self.window_node(p))
+            .filter(|&p| self.contains(p) && self.output_of(p) == output)
+            .and_then(|p| self.layout(output).rects.get(&p).copied());
+        style::place(outer, placement.position, area, parent)
+    }
+
+    /// The border style and width window `id` is drawn with, floating or
+    /// tiled: its own, else `[windows]`'s and the theme's.
+    pub fn border_of(&self, id: NodeId, floating: bool) -> (BorderStyle, i32) {
+        let own = match self.get(id).map(|n| &n.kind) {
+            Some(NodeKind::Window { border, .. }) => *border,
+            _ => None,
+        };
+        let default = if floating {
+            self.options.floating_border
+        } else {
+            self.options.border
+        };
+        let style = own.map_or(default, |b| b.style);
+        let width = own
+            .and_then(|b| b.width)
+            .unwrap_or(self.options.border_width)
+            .clamp(0, style::MAX_BORDER_WIDTH);
+        (style, width)
+    }
+
+    /// The decoration around window `id`. In a tabbed or stacked split a
+    /// `normal` window has its tab as title, so it draws a border only.
+    pub(super) fn insets(&self, id: NodeId, floating: bool, in_tabs: bool) -> Insets {
+        let (style, w) = self.border_of(id, floating);
+        match style {
+            BorderStyle::Normal if !in_tabs => Insets {
+                left: w,
+                top: self.options.title_height,
+                right: w,
+                bottom: w,
+            },
+            BorderStyle::Normal | BorderStyle::Pixel => Insets {
+                left: w,
+                top: w,
+                right: w,
+                bottom: w,
+            },
+            BorderStyle::None => Insets::default(),
+        }
+    }
+
+    /// `border normal|pixel [<n>]|none|toggle` on the focused window.
+    pub fn set_border(&mut self, command: BorderCommand) -> Result<(), TreeError> {
+        let cur = self.focused;
+        let floating = self.is_floating(cur);
+        let (style, _) = self.border_of(cur, floating);
+        let NodeKind::Window { border, .. } = &mut self.node_mut(cur).kind else {
+            return Err(TreeError::NotAWindow);
+        };
+        *border = Some(match command {
+            BorderCommand::Set(style) => Border { style, width: None },
+            BorderCommand::Pixel(n) => Border {
+                style: BorderStyle::Pixel,
+                width: Some(n.clamp(0, style::MAX_BORDER_WIDTH)),
+            },
+            BorderCommand::Toggle => Border {
+                style: style.next(),
+                width: border.and_then(|b| b.width),
+            },
+        });
+        Ok(())
     }
 
     /// Puts a detached node into `ws`'s tiling, after the workspace's most
@@ -723,23 +836,28 @@ impl Tree {
         }
         let ws = self.workspace_of(cur);
         if enable {
-            let output = self.output_rect(self.output_of(ws));
+            let output = self.output_of(ws);
+            let area = self.output_usable(output);
             let tiled = self
-                .layout(self.output_of(ws))
-                .rects
-                .get(&cur)
-                .copied()
+                .layout(output)
+                .frames
+                .iter()
+                .find(|f| f.node == cur)
+                .map(|f| f.content)
                 .unwrap_or_default();
-            let size = Rect::new(
-                0,
-                0,
-                tiled.width.clamp(100, output.width * 2 / 3),
-                tiled.height.clamp(100, output.height * 2 / 3),
-            );
-            let old_parent = self.detach(cur).expect("has a parent");
+            let placement = Placement {
+                floating: true,
+                preferred: Some((
+                    tiled.width.clamp(100, (area.width * 2 / 3).max(100)),
+                    tiled.height.clamp(100, (area.height * 2 / 3).max(100)),
+                )),
+                ..Placement::default()
+            };
+            let old_parent = self.detach(cur).ok_or(TreeError::NotAWindow)?;
             self.cleanup(old_parent);
+            let rect = self.floating_rect(cur, ws, &placement);
             if let NodeKind::Window { floating, .. } = &mut self.node_mut(cur).kind {
-                *floating = Some(size.centered_in(&output));
+                *floating = Some(rect);
             }
             self.attach_floating(cur, ws);
         } else {

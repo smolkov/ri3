@@ -8,12 +8,13 @@ marked **(proposal)**.
   of four layouts: horizontal, vertical, tabbed, stacked.
 - A new window opens next to the focused one, in the focused split.
 - Windows can be floating: placed above the tree, moved and resized with
-  the mouse or keys.
+  the mouse or keys (the mouse: later). See [Floating windows](#floating-windows).
 - A window can be fullscreen on its output.
 - Focus moves by direction (`focus left`) or by click. Focus follows the
   mouse is a config option, off by default.
-- Rules in the config match windows by app id, title or class and set
-  where they open, whether they float, and their size.
+- [Rules](#window-rules) in the config match windows by app id, title
+  or class and set where they open, whether they float, and their size.
+- Each window has a [border style](#borders).
 
 ## Focus and move keys
 
@@ -61,3 +62,119 @@ do the same, for users who do not use vi.
 `h`, `j`, `k`, `l`, so `Mod+h` is no longer *split horizontal* as in
 i3. Split bindings move to `Mod+b` (`split horizontal`) and `Mod+v`
 (`split vertical`).
+
+## Borders
+
+Built in [RFC 0015](../rfcs/0015-window-management-improvements.md).
+
+```toml
+[windows]
+border            = "pixel"   # tiled windows: normal | pixel | none
+floating-border   = "normal"  # floating windows
+hide-edge-borders = "none"    # none | smart | both
+```
+
+- **Styles:** `normal` draws a title bar with the window title above the
+  window and a border on the other three sides; `pixel` a border on all
+  four sides; `none` nothing. The width is `[theme.windows]
+  border-width`, the colours are the [theme](theme.md)'s; a title bar is
+  20 pixels high.
+- In a tabbed or stacked split the tabs are the titles: a `normal`
+  window there draws a border only.
+- **`hide-edge-borders`:** `smart` draws no border on the only tiled
+  window of a workspace (a `normal` window keeps its title bar); `both`
+  draws none where a tiled window touches the edge of the output's
+  usable area. Floating and fullscreen windows are not affected;
+  fullscreen never has a border.
+- **`border` command:** `border normal|pixel|none|toggle`, and `border
+  pixel <n>` (0 to 20) for a width of that window only. It sets the
+  focused window's own style, which wins over `[windows]` and its rule
+  until the window closes. `toggle` goes `normal` → `pixel` → `none` →
+  `normal`. On a workspace or split it fails: not a window. No key is
+  bound by default.
+- A click on a title bar or border focuses its window.
+- **IPC:** `get_tree` gives every window `"border": "normal"|"pixel"|"none"`,
+  the style it is drawn with.
+- The Appearance page of the [settings window](settings.md) sets the
+  three keys.
+
+## Floating windows
+
+```toml
+[floating]
+size     = ["60%", "60%"]     # first size of a window that floats
+min-size = [100, 100]
+max-size = ["100%", "100%"]
+step     = 20                 # pixels per `move`, 1 to 500
+dialogs  = true
+```
+
+- Sizes are the window's own size, without border and title bar: two
+  values, width and height, each pixels or a percentage (1 % to 100 %)
+  of the output's usable area.
+- A window that starts to float (`floating enable`, a rule, `dialogs`)
+  gets, in order: its rule's `size`, `[floating] size`, its own fixed
+  size, its tiled size for `floating enable`, else half the usable
+  area. That is clamped to `min-size` and `max-size`, and never below
+  the window's own minimum size. `min-size` over `max-size` in the same
+  unit rejects the config.
+- **Place:** centred on its parent window when it has one on the same
+  output, else on the output's usable area; a rule's `position` places
+  it otherwise. It is kept inside the usable area where it fits.
+- **`dialogs`:** a new window floats when it has an `xdg_toplevel`
+  parent or a fixed size (minimum and maximum size the same). Off, they
+  tile like other windows.
+
+## Window rules
+
+```toml
+[[window]]
+app-id   = "^pavucontrol$"
+floating = true
+size     = [800, 500]
+
+[[window]]
+title    = "Picture-in-Picture"
+floating = true
+border   = "none"
+position = ["100%", "100%"]   # bottom right corner
+```
+
+- **Match keys:** `app-id`, `title`, and for X11 windows `class` and
+  `instance`. Each is a regular expression (`regex` crate syntax)
+  matched anywhere in the value, as in i3. A rule needs at least one;
+  all it has must match. `ri3` has no Xwayland yet, so `class` and
+  `instance` match nothing.
+- **Actions:** `floating` (bool); `size` (as in `[floating]`);
+  `position`: `"center"` (default) or `[x, y]`, each pixels from the
+  usable area's top left corner or a percentage of the room left, so
+  `"0%"` puts the window at the left or top edge and `"100%"` at the
+  right or bottom edge; `border` (a style); `workspace` (1 to 10: opens
+  there without switching to it); `focus` (bool: the window takes the
+  focus even on another workspace, which is then shown, so typed text
+  goes to it; when it closes the focus goes back to where it was).
+  `size` and `position` only act on a window that floats.
+- **When:** at a window's first commit, with the app id and title it
+  has then. Rules do not run again when a title changes. `reload`
+  changes the rules for windows that open afterwards only.
+- **Order:** the built-in rules, then `dialogs`, then the `[[window]]`
+  rules in file order, then the `[[startup]]` entry that started the
+  program. Each sets only the keys it has; the last one wins, key by
+  key. So a user rule with `floating = false` undoes a built-in rule or
+  `dialogs`.
+- An invalid expression, a rule without match keys, or an unknown key
+  rejects the config with the line and the reason.
+
+**Built-in rules.**
+
+| Match | Actions | For |
+|-------|---------|-----|
+| `app-id = "^ri3-settings$"` | floating, 900 × 640, centred | the [settings window](settings.md) |
+| `app-id = "^gcr-prompter$"` | floating, centred, `focus` | the keyring's password prompt (Firefox, Chromium, `gpg`) |
+| `app-id = "^pinentry"` | floating, centred, `focus` | `gpg` and `ssh` passphrases |
+| `class = "^Pinentry"` | floating, centred, `focus` | the same, for X11 |
+| `app-id = "^firefox$"`, `title = "^Password Required"` | floating, centred, `focus` | Firefox's primary password |
+
+Firefox's primary password prompt with a parent window floats by
+`dialogs` already; the title rule catches it without one. It knows the
+English title only; another language needs a rule of its own.

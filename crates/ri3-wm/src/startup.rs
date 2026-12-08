@@ -1,8 +1,8 @@
 //! `[[startup]]` programs: started once the session is ready, and the
-//! first window of each one with a `workspace` placed there.
+//! first window of each one with a `workspace` or `floating` placed so.
 
 use ri3_core::notice::Notice;
-use ri3_core::startup::{MAX_DEPTH, parent_from_stat};
+use ri3_core::startup::{Launch, MAX_DEPTH, parent_from_stat};
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::calloop::channel;
 use smithay::reexports::wayland_server::Resource;
@@ -79,8 +79,14 @@ impl Ri3 {
         let entries = self.config.startup.clone();
         for entry in entries {
             info!("startup: {}", entry.command);
-            if let (Some(pid), Some(ws)) = (self.spawn_startup(&entry.command), entry.workspace) {
-                self.placements.add(pid, ws);
+            let launch = Launch {
+                workspace: entry.workspace,
+                floating: entry.floating,
+            };
+            if let Some(pid) = self.spawn_startup(&entry.command)
+                && (launch.workspace.is_some() || launch.floating)
+            {
+                self.placements.add(pid, launch);
             }
         }
     }
@@ -109,9 +115,9 @@ impl Ri3 {
         }
     }
 
-    /// The workspace for a new window from `surface`'s client, if it
-    /// belongs to a startup program waiting for its first window.
-    pub fn startup_workspace(&mut self, surface: &WlSurface) -> Option<u8> {
+    /// Where a new window from `surface`'s client opens, if it belongs to
+    /// a startup program waiting for its first window.
+    pub fn startup_launch(&mut self, surface: &WlSurface) -> Option<Launch> {
         if self.placements.is_empty() {
             return None;
         }

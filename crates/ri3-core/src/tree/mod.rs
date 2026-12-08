@@ -21,11 +21,16 @@ use crate::geometry::{Axis, Rect};
 
 mod layout;
 mod ops;
+pub mod style;
 #[cfg(test)]
 mod tests;
 
 pub use layout::{Frame, OutputLayout, TitleBar, TitleState};
 pub use ops::WorkspaceTarget;
+pub use style::{
+    Border, BorderCommand, BorderStyle, FloatingOptions, HideEdgeBorders, Length, Placement,
+    Position, Size2,
+};
 
 /// Number of workspaces. They are numbered `1..=WORKSPACES`.
 pub const WORKSPACES: u8 = 10;
@@ -124,6 +129,8 @@ pub enum NodeKind {
         info: WindowInfo,
         /// `Some` while the window floats: its rectangle.
         floating: Option<Rect>,
+        /// Its own border, from the `border` command or a rule.
+        border: Option<Border>,
     },
 }
 
@@ -168,8 +175,16 @@ pub struct TreeOptions {
     pub auto_back_and_forth: bool,
     pub border_width: i32,
     pub title_height: i32,
+    /// `[windows] border`: the style of tiled windows.
+    pub border: BorderStyle,
+    /// `[windows] floating-border`.
+    pub floating_border: BorderStyle,
+    /// `[windows] hide-edge-borders`.
+    pub hide_edge_borders: HideEdgeBorders,
     /// Pixels a floating window moves per `move` command.
     pub floating_step: i32,
+    /// `[floating]` sizes and dialogs.
+    pub floating: FloatingOptions,
     /// `[workspace] output`: workspace number to an output name or match
     /// string; the workspace opens there when that output is connected.
     pub workspace_outputs: std::collections::BTreeMap<u8, String>,
@@ -182,7 +197,11 @@ impl Default for TreeOptions {
             auto_back_and_forth: false,
             border_width: 2,
             title_height: 20,
+            border: BorderStyle::Pixel,
+            floating_border: BorderStyle::Normal,
+            hide_edge_borders: HideEdgeBorders::None,
             floating_step: 20,
+            floating: FloatingOptions::default(),
             workspace_outputs: std::collections::BTreeMap::new(),
         }
     }

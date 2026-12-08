@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
+use super::style::{BorderStyle, HideEdgeBorders};
 use super::{Layout, NodeId, NodeKind, Tree, WindowId};
 use crate::geometry::Rect;
 
@@ -12,10 +13,13 @@ use crate::geometry::Rect;
 pub struct Frame {
     pub node: NodeId,
     pub window: WindowId,
-    /// The window with its border.
+    /// The window with its border and title bar.
     pub rect: Rect,
     /// The window's own surface, inside the border.
     pub content: Rect,
+    /// The window's own title bar, for border style `normal`; tabbed and
+    /// stacked splits draw theirs in [`OutputLayout::title_bars`].
+    pub title: Option<TitleBar>,
     /// The window, or a container holding it, is focused.
     pub focused: bool,
     pub floating: bool,
@@ -71,6 +75,7 @@ impl Tree {
                 window: self.node(fs).window_id().expect("fullscreen is a window"),
                 rect,
                 content: rect,
+                title: None,
                 focused: self.is_within(self.focused, fs),
                 floating: self.is_floating(fs),
                 fullscreen: true,
@@ -79,6 +84,7 @@ impl Tree {
         }
 
         self.layout_children(ws, usable, &mut out);
+        self.decorate_tiled(usable, &mut out.frames);
         for &f in &self.node(ws).floating {
             if let NodeKind::Window {
                 id,
@@ -101,15 +107,84 @@ impl Tree {
             .collect()
     }
 
+    /// A frame with its decoration; tiled frames get theirs again from
+    /// [`Tree::decorate_tiled`], which knows the hidden edges.
     fn frame(&self, node: NodeId, window: WindowId, rect: Rect, floating: bool) -> Frame {
-        Frame {
+        let mut f = Frame {
             node,
             window,
             rect,
-            content: rect.shrink(self.options.border_width),
+            content: rect,
+            title: None,
             focused: self.is_within(node, self.focused),
             floating,
             fullscreen: false,
+        };
+        self.decorate(&mut f, Edges::default());
+        f
+    }
+
+    /// Sets a frame's content and title bar from its border style, leaving
+    /// out the border on `hidden` sides.
+    fn decorate(&self, f: &mut Frame, hidden: Edges) {
+        let in_tabs = !f.floating
+            && self
+                .get(f.node)
+                .and_then(|n| n.parent)
+                .and_then(|p| self.get(p))
+                .is_some_and(|p| matches!(p.layout, Layout::Tabbed | Layout::Stacked));
+        let (style, _) = self.border_of(f.node, f.floating);
+        let mut insets = self.insets(f.node, f.floating, in_tabs);
+        let titled = style == BorderStyle::Normal && !in_tabs;
+        if hidden.left {
+            insets.left = 0;
+        }
+        if hidden.right {
+            insets.right = 0;
+        }
+        if hidden.top && !titled {
+            insets.top = 0;
+        }
+        if hidden.bottom {
+            insets.bottom = 0;
+        }
+        f.content = insets.inside(f.rect);
+        f.title = titled.then(|| {
+            let height = self.options.title_height.min(f.rect.height).max(0);
+            let state = if self.is_within(self.focused, f.node) {
+                TitleState::Focused
+            } else {
+                TitleState::Inactive
+            };
+            TitleBar {
+                node: f.node,
+                rect: Rect::new(f.rect.x, f.rect.y, f.rect.width, height),
+                title: self.title(f.node),
+                state,
+            }
+        });
+    }
+
+    /// Hides the borders `[windows] hide-edge-borders` leaves out of the
+    /// tiled `frames` of a workspace whose usable area is `usable`.
+    fn decorate_tiled(&self, usable: Rect, frames: &mut [Frame]) {
+        let hide = self.options.hide_edge_borders;
+        let only = frames.len() == 1;
+        for f in frames.iter_mut() {
+            let hidden = match hide {
+                HideEdgeBorders::None => Edges::default(),
+                HideEdgeBorders::Smart if only => Edges::all(),
+                HideEdgeBorders::Smart => Edges::default(),
+                HideEdgeBorders::Both => Edges {
+                    left: f.rect.x <= usable.x,
+                    top: f.rect.y <= usable.y,
+                    right: f.rect.right() >= usable.right(),
+                    bottom: f.rect.bottom() >= usable.bottom(),
+                },
+            };
+            if hidden != Edges::default() {
+                self.decorate(f, hidden);
+            }
         }
     }
 
@@ -212,6 +287,26 @@ impl Tree {
                     .collect();
                 format!("{}[{}]", node.layout.letter(), inner.join(" "))
             }
+        }
+    }
+}
+
+/// Sides of a window whose border is left out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Edges {
+    left: bool,
+    top: bool,
+    right: bool,
+    bottom: bool,
+}
+
+impl Edges {
+    const fn all() -> Self {
+        Self {
+            left: true,
+            top: true,
+            right: true,
+            bottom: true,
         }
     }
 }

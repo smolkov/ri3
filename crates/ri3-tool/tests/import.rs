@@ -143,7 +143,10 @@ fn a_sway_config_with_outputs_inputs_modes_and_includes() {
     assert_eq!(find("output bg").unwrap().line, 12);
     assert!(find("bindcode").is_some());
     assert!(find("gaps").is_some());
-    assert!(find("for_window").is_some());
+    assert!(find("for_window").is_none(), "converted to a rule");
+    assert_eq!(c.rules.len(), 1);
+    assert_eq!(c.rules[0].actions.floating, Some(true));
+    assert_eq!(c.tree.border, ri3_core::tree::BorderStyle::Pixel);
     assert!(find("bindsym Mod4+x").unwrap().why.contains("criteria"));
 }
 

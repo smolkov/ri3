@@ -11,6 +11,8 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 toml_edit = "0.25"
+# Window rules match app ids and titles by regular expression, as in i3.
+regex = "1"
 
 [lints]
 workspace = true

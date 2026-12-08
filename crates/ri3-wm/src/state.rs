@@ -14,6 +14,7 @@ use ri3_core::idle::IdleTimer;
 use ri3_core::ipc::{Event, EventKind, SOCKET_ENV};
 use ri3_core::keys::Key;
 use ri3_core::notice::Notice;
+use ri3_core::rules::{self, NewWindow};
 use ri3_core::tree::{Tree, WindowId, WindowInfo};
 use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
 use smithay::input::keyboard::{Keycode, XkbConfig, xkb};
@@ -25,6 +26,7 @@ use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
+use smithay::wayland::compositor::with_states;
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
@@ -32,7 +34,9 @@ use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
-use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState, XdgToplevelSurfaceData};
+use smithay::wayland::shell::xdg::{
+    SurfaceCachedState, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData,
+};
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::viewporter::ViewporterState;
 use tracing::{info, warn};
@@ -233,25 +237,66 @@ impl Ri3 {
 
     // ---- windows -------------------------------------------------------
 
+    /// A new toplevel. It goes into the tree at its first commit, in
+    /// [`Ri3::map_toplevel`], when its app id, title, parent and size are
+    /// known, so window rules can match them.
     pub fn add_toplevel(&mut self, toplevel: ToplevelSurface) {
         let id = WindowId(self.next_window);
         self.next_window += 1;
-        let info = toplevel_info(&toplevel);
-        let workspace = self.startup_workspace(toplevel.wl_surface());
         let window = Window::new_wayland_window(toplevel);
         window.user_data().insert_if_missing(|| id);
         self.windows.insert(id, window);
-        match workspace {
-            Some(num) => {
-                info!("startup window goes to workspace {num}");
-                if let Err(e) = self.tree.add_window_on(id, info, num) {
-                    warn!("{e}");
-                }
-            }
-            None => {
-                self.tree.add_window(id, info);
-            }
+    }
+
+    /// Puts window `id` into the tree where the window rules, `[floating]`
+    /// and `[[startup]]` say. Does nothing if it is there already.
+    pub fn map_toplevel(&mut self, id: WindowId) {
+        if self.tree.window_node(id).is_some() {
+            return;
         }
+        let Some(toplevel) = self.windows.get(&id).and_then(|w| w.toplevel()).cloned() else {
+            return;
+        };
+        let info = toplevel_info(&toplevel);
+        let launch = self.startup_launch(toplevel.wl_surface());
+        let parent = toplevel.parent().and_then(|p| self.window_id_for(&p));
+        let (min, max) = with_states(toplevel.wl_surface(), |states| {
+            let mut cached = states.cached_state.get::<SurfaceCachedState>();
+            let c = cached.current();
+            (c.min_size, c.max_size)
+        });
+        let sized = min.w > 0 && min.h > 0;
+        let new = NewWindow {
+            app_id: &info.app_id,
+            title: &info.title,
+            class: None,
+            instance: None,
+            parent,
+            fixed_size: sized && min == max,
+            preferred: (sized && min == max).then_some((min.w, min.h)),
+        };
+        let mut placement = rules::placement(
+            &self.config.rules,
+            self.tree.options.floating.dialogs,
+            &new,
+            launch,
+        );
+        placement.min_size = sized.then_some((min.w, min.h));
+        info!(
+            "window {} `{}`: {}{}",
+            id.0,
+            info.app_id,
+            if placement.floating {
+                "floating"
+            } else {
+                "tiled"
+            },
+            placement
+                .workspace
+                .map(|n| format!(", workspace {n}"))
+                .unwrap_or_default()
+        );
+        self.tree.add_window_placed(id, info, &placement);
         self.relayout();
     }
 
@@ -566,6 +611,11 @@ impl Ri3 {
         }
         self.tree.options.focus_wrap = config.tree.focus_wrap;
         self.tree.options.auto_back_and_forth = config.tree.auto_back_and_forth;
+        self.tree.options.border = config.tree.border;
+        self.tree.options.floating_border = config.tree.floating_border;
+        self.tree.options.hide_edge_borders = config.tree.hide_edge_borders;
+        self.tree.options.floating_step = config.tree.floating_step;
+        self.tree.options.floating = config.tree.floating;
         self.tree
             .options
             .workspace_outputs
@@ -623,7 +673,7 @@ pub fn check_key_names(config: &Config) -> Result<(), ConfigError> {
 }
 
 fn toplevel_info(toplevel: &ToplevelSurface) -> WindowInfo {
-    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+    with_states(toplevel.wl_surface(), |states| {
         let data = states
             .data_map
             .get::<XdgToplevelSurfaceData>()

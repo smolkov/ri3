@@ -49,6 +49,7 @@ fn group_of(command: &str) -> &'static str {
         "layout",
         "split",
         "floating",
+        "border",
         "fullscreen",
         "kill",
     ]

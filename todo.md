@@ -33,10 +33,21 @@ by area.
       dialog on `Mod+Shift+e` (RFC 0013)
 - [x] `ri3-tool`: Debian packages in the backup, `backup add` and `backup remove` of
       files, directories and packages (RFC 0014)
+- [x] Window management improvements: border styles, `[floating]`,
+      window rules, the settings window floats (RFC 0015)
+- [ ] Move and resize floating windows with the mouse (`Mod` + drag;
+      needs an RFC)
+- [ ] Xwayland, so `class` and `instance` rules match (needs an RFC)
 - [ ] Notification server (`org.freedesktop.Notifications`) in
       `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
 
 ## Manual tests
+
+- [ ] Borders and rules on a real screen (RFC 0015): title bars of
+      `normal` windows, `hide-edge-borders`, the settings window
+      floating; a file chooser floats over its window; Firefox with a
+      primary password set and with the keyring locked; `gpg --sign`
+      with `pinentry-gnome3`; the Appearance page drop-downs.
 
 - [ ] Notices and the session dialog on a real screen (RFC 0013): a
       notice and the dialog over a fullscreen video; keys go nowhere

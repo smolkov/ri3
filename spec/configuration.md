@@ -5,7 +5,9 @@ marked **(proposal)**.
 
 - One file at `$XDG_CONFIG_HOME/ri3/config`.
 - Holds key bindings, window rules, bar, appearance, outputs, input
-  devices, and programs to start (see [Startup](#startup)). The lock
+  devices, and programs to start (see [Startup](#startup)). Borders
+  (`[windows]`), `[floating]` and window rules (`[[window]]`) are in
+  [Window management](window-management.md#borders). The lock
   screen and idle times (`[lock]`, `[idle]`) are in
   [Lock screen](lock-screen.md).
 - `reload` reads it again without restarting. An invalid file is
@@ -348,7 +350,8 @@ xdg-autostart = true        # also start ~/.config/autostart/*.desktop
   process ID, and by the startup notification token
   (`xdg-activation`) when the program uses one. Without `workspace` the
   window opens on the focused workspace.
-- **`floating`** opens that first window floating.
+- **`floating`** opens that first window floating. It and `workspace`
+  come after the [window rules](window-management.md#window-rules).
 - **`restart`**: when the program exits, `ri3` starts it again, waiting
   1, 2, 4 … up to 60 seconds between tries. After 5 exits in a minute
   it gives up and shows an error [notice](status-bar.md#notices).

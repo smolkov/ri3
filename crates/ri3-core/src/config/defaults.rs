@@ -136,6 +136,44 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     line("# output = { 9 = \"HDMI-A-1\" }");
     line("");
 
+    line("[windows]");
+    line("# Border of tiled and floating windows: normal (a title bar and a");
+    line("# border), pixel (a border only) or none; the width is in [theme.windows].");
+    line(&format!("# border = \"{}\"", d.tree.border.name()));
+    line(&format!(
+        "# floating-border = \"{}\"",
+        d.tree.floating_border.name()
+    ));
+    line("# Borders left out: none, smart (the only window of a workspace) or");
+    line("# both (at the edges of the screen).");
+    line(&format!(
+        "# hide-edge-borders = \"{}\"",
+        d.tree.hide_edge_borders.name()
+    ));
+    line("");
+    line("[floating]");
+    line("# First size of a window that floats, in pixels or percent of the screen;");
+    line("# without it, a window's own size, or half the screen.");
+    line("# size = [\"50%\", \"50%\"]");
+    line("# min-size = [100, 100]");
+    line("# max-size = [\"100%\", \"100%\"]");
+    line("# Pixels a floating window moves per `move`.");
+    line(&format!("# step = {}", d.tree.floating_step));
+    line("# Dialogs and windows of a fixed size float.");
+    line(&format!("# dialogs = {}", d.tree.floating.dialogs));
+    line("");
+    line("# Window rules, by app id, title, or for X11 apps class and instance,");
+    line("# each a regular expression. Built in: the settings window and password");
+    line("# prompts (gcr-prompter, pinentry, Firefox) float; a rule here wins.");
+    line("# [[window]]");
+    line("# app-id = \"^pavucontrol$\"");
+    line("# floating = true");
+    line("# size = [800, 500]");
+    line("# position = \"center\"");
+    line("# border = \"normal\"");
+    line("# workspace = 3");
+    line("");
+
     line("# Displays by connector or by \"<make> <model> <serial>\"; best in the");
     line("# host file, hosts/<hostname>.toml next to this one.");
     line("# [output.\"eDP-1\"]");
@@ -354,7 +392,7 @@ mod tests {
             .lines()
             .filter(|l| {
                 // `repository` is `None` for the default path.
-                !["output = {", "remote = ", "repository = "]
+                !["output = {", "remote = ", "repository = ", "size = ["]
                     .iter()
                     .any(|x| l.starts_with(x))
             })
