@@ -104,8 +104,10 @@ managers look, and all programs at once.
 
 1. Set the version in `[workspace.package]` of `Cargo.toml`.
 2. Tag `v<version>` and push the tag.
-3. `.github/workflows/release.yml` checks that the tag is the
-   workspace version, runs `ci/check.sh`, `ci/test.sh` and
-   `ci/package.sh` in a `debian:trixie` container, runs
-   `ci/test-package.sh` in a clean one, and attaches the `.deb` and
-   `SHA256SUMS` to the GitHub release of the tag.
+3. `.github/workflows/release.yml` runs `ci/check.sh` and
+   `ci/test.sh` as a user, as `ci.yml` does (`ri3-tool` does not run
+   as root, and a container job runs as root); then, in a
+   `debian:trixie` container, checks that the tag is the workspace
+   version and runs `ci/package.sh`; runs `ci/test-package.sh` in a
+   clean one; and attaches the `.deb` and `SHA256SUMS` to the GitHub
+   release of the tag.

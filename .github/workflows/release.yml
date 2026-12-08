@@ -8,7 +8,26 @@ on:
 permissions:
   contents: write
 jobs:
+  # The checks and tests as in ci.yml, as a user: ri3-tool does not run
+  # as root, and the container jobs run as root.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev libinput-dev libseat-dev libgbm-dev \
+            libdrm-dev libxkbcommon-dev libwayland-dev libegl-dev libpixman-1-dev \
+            libpam0g-dev libpulse-dev libclang-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: ci/check.sh
+      - run: ci/test.sh
+
   package:
+    needs: check
     runs-on: ubuntu-latest
     container: debian:trixie
     steps:
@@ -29,13 +48,9 @@ jobs:
             exit 1
           fi
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deb
-      - run: ci/check.sh
-      - run: ci/test.sh
       - run: ci/package.sh
       - uses: actions/upload-artifact@v4
         with:

@@ -200,5 +200,9 @@ Answered by the user on 2026-12-08:
   not run as root and the build container runs as root.
 - `cargo-deb` takes the package summary from the crate description, so
   `ri3-wm`'s description became the package's summary line.
+- The release workflow runs `ci/check.sh` and `ci/test.sh` in their own
+  job on the runner, not in the container: the container runs as root,
+  and the tests run `ri3-tool`, which refuses root. The first run on
+  `v0.1.0` failed so; the workflow also lacked `libclang-dev`.
 - `lintian` gives no errors; warnings: no man pages (out of scope) and
   `initial-upload-closes-no-bugs`.
