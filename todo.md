@@ -31,6 +31,8 @@ by area.
       has none (`spec/configuration.md`, "First start")
 - [ ] Notices (reload result, startup errors, `notify`) and the session
       dialog on `Mod+Shift+e` (RFC 0013, draft)
+- [ ] `ri3-tool`: Debian packages in the backup, `add` and `remove` of
+      files, directories and packages (RFC 0014, draft)
 - [ ] Notification server (`org.freedesktop.Notifications`) in
       `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
 

@@ -22,6 +22,7 @@ predictable for everyone involved.
 | [0011](0011-ri3-tool.md) | ri3-tool: setup, import, backup, sync, doctor | done |
 | [0012](0012-installation-debian-package.md) | Installation and a Debian package | done |
 | [0013](0013-notices-and-dialogs.md) | Notices and dialogs | draft |
+| [0014](0014-backup-packages-add-remove.md) | Packages in the backup, add and remove | draft |
 
 
 
