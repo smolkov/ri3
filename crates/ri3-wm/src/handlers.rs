@@ -26,6 +26,8 @@ use smithay::wayland::selection::data_device::{
 };
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
+use smithay::wayland::shell::xdg::dialog::XdgDialogHandler;
+use smithay::wayland::xdg_foreign::{XdgForeignHandler, XdgForeignState};
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
@@ -33,7 +35,7 @@ use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_fractional_scale, delegate_viewporter, delegate_xdg_decoration,
-    delegate_xdg_shell,
+    delegate_xdg_dialog, delegate_xdg_foreign, delegate_xdg_shell,
 };
 use tracing::warn;
 
@@ -158,6 +160,26 @@ impl XdgShellHandler for Ri3 {
         // an answer.
         answer_state_request(&surface);
     }
+
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        // A parent set after the window was placed, such as one imported
+        // through `xdg_foreign`, makes it a dialog.
+        self.recheck_dialog(&surface);
+    }
+}
+
+impl XdgDialogHandler for Ri3 {
+    fn modal_changed(&mut self, toplevel: ToplevelSurface, is_modal: bool) {
+        if is_modal {
+            self.recheck_dialog(&toplevel);
+        }
+    }
+}
+
+impl XdgForeignHandler for Ri3 {
+    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
+        &mut self.xdg_foreign_state
+    }
 }
 
 /// Answers a maximize or fullscreen request with the state ri3 chose.
@@ -241,6 +263,8 @@ delegate_seat!(Ri3);
 delegate_data_device!(Ri3);
 delegate_output!(Ri3);
 delegate_xdg_decoration!(Ri3);
+delegate_xdg_dialog!(Ri3);
+delegate_xdg_foreign!(Ri3);
 delegate_viewporter!(Ri3);
 
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Ri3 {

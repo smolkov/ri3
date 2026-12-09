@@ -166,6 +166,36 @@ fn rules_float_the_settings_window_and_set_borders() {
     assert_eq!(w["border"], "pixel");
 }
 
+/// A window that says it is a dialog only after ri3 placed it (its parent
+/// through `xdg_foreign`, or modal) floats then, without a border.
+#[test]
+fn a_window_that_turns_out_to_be_a_dialog_floats() {
+    use client::Late;
+    let ri3 = Ri3::start("late-dialog", "");
+    let wayland = ri3.runtime.join("wayland-1");
+    for (parent, dialog, how) in [
+        ("code", "code-dialog", Late::ForeignParent),
+        ("gtk4", "gtk4-dialog", Late::Modal),
+    ] {
+        client::spawn(
+            &wayland,
+            client::Kind::LateDialog {
+                parent,
+                dialog,
+                how,
+            },
+        );
+        ri3.wait_for(|| {
+            any_window(&ri3.json(&["-t", "get_tree"]), dialog)
+                .is_some_and(|w| w["floating"] == true && w["border"] == "none")
+        });
+        assert!(
+            window(&ri3.json(&["-t", "get_tree"]), parent).is_some(),
+            "the parent stays tiled"
+        );
+    }
+}
+
 /// GTK apps that remember being maximized (Nautilus) ask for it before
 /// their first commit; the window must still be placed in the tree.
 #[test]
@@ -173,9 +203,10 @@ fn a_window_that_asks_to_be_maximized_first_is_placed() {
     let ri3 = Ri3::start("maximized", "");
     let wayland = ri3.runtime.join("wayland-1");
     client::spawn(&wayland, client::Kind::Maximized("maximized"));
+    // Tiled across the output; the bar may take the top edge.
     ri3.wait_for(|| {
         window(&ri3.json(&["-t", "get_tree"]), "maximized")
-            .is_some_and(|w| w["rect"] == json!({"x": 0, "y": 0, "width": 1920, "height": 1080}))
+            .is_some_and(|w| w["rect"]["x"] == 0 && w["rect"]["width"] == 1920)
     });
 }
 

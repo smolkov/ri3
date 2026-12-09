@@ -189,6 +189,8 @@ pub struct FloatingOptions {
     pub max_size: Size2,
     /// Dialogs and fixed-size windows float.
     pub dialogs: bool,
+    /// The border style of a window that floats because it is a dialog.
+    pub dialog_border: BorderStyle,
 }
 
 impl Default for FloatingOptions {
@@ -198,11 +200,21 @@ impl Default for FloatingOptions {
             min_size: [Length::Px(100), Length::Px(100)],
             max_size: [Length::Percent(100), Length::Percent(100)],
             dialogs: true,
+            dialog_border: BorderStyle::None,
         }
     }
 }
 
 impl FloatingOptions {
+    /// The border dialogs get, when `dialogs` makes them float.
+    pub const fn dialogs(&self) -> Option<BorderStyle> {
+        if self.dialogs {
+            Some(self.dialog_border)
+        } else {
+            None
+        }
+    }
+
     /// `size` (or `base`) for a window on an output whose usable area is
     /// `area`, clamped to `min-size` and `max-size`; at least 1 pixel.
     pub fn clamp(&self, size: Option<Size2>, base: (i32, i32), area: Rect) -> (i32, i32) {

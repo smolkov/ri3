@@ -238,6 +238,7 @@ mouse-warping     = "output"   # the pointer follows the focus to another displa
 size    = ["60%", "60%"]       # first size of a window that floats
 step    = 20                   # pixels per `move`
 dialogs = true                 # dialogs and fixed-size windows float
+dialog-border = "none"         # dialogs draw their own title bar
 
 [[window]]                     # app-id, title, class, instance: regex
 app-id   = "^pavucontrol$"

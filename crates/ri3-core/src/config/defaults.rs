@@ -175,8 +175,13 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     line("# max-size = [\"100%\", \"100%\"]");
     line("# Pixels a floating window moves per `move`.");
     line(&format!("# step = {}", d.tree.floating_step));
-    line("# Dialogs and windows of a fixed size float.");
+    line("# Dialogs and windows of a fixed size float, with this border:");
+    line("# normal, pixel or none (they draw their own title bar).");
     line(&format!("# dialogs = {}", d.tree.floating.dialogs));
+    line(&format!(
+        "# dialog-border = \"{}\"",
+        d.tree.floating.dialog_border.name()
+    ));
     line("");
     line("# Window rules, by app id, title, or for X11 apps class and instance,");
     line("# each a regular expression. Built in: the settings window and password");

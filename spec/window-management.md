@@ -135,6 +135,7 @@ min-size = [100, 100]
 max-size = ["100%", "100%"]
 step     = 20                 # pixels per `move`, 1 to 500
 dialogs  = true
+dialog-border = "none"        # normal | pixel | none
 ```
 
 - Sizes are the window's own size, without border and title bar: two
@@ -149,9 +150,15 @@ dialogs  = true
 - **Place:** centred on its parent window when it has one on the same
   output, else on the output's usable area; a rule's `position` places
   it otherwise. It is kept inside the usable area where it fits.
-- **`dialogs`:** a new window floats when it has an `xdg_toplevel`
-  parent or a fixed size (minimum and maximum size the same). Off, they
-  tile like other windows.
+- **`dialogs`:** a dialog floats, with the border style
+  `dialog-border` (default `none`: dialogs draw their own title bar).
+  A dialog is a window with an `xdg_toplevel` parent, also one named
+  through `xdg_foreign` by another connection (the GTK dialogs of
+  Electron apps such as VS Code, portal file choosers), a modal window
+  (`xdg-dialog-v1`, GTK 4), or one of a fixed size (minimum and maximum
+  size the same). A tiled window that gets a parent or becomes modal
+  after it was placed floats then, centred on its parent. Off, dialogs
+  tile like other windows, with `[windows] border`.
 
 ## Window rules
 

@@ -291,6 +291,40 @@ impl Tree {
         id
     }
 
+    /// Makes the tiled `window` float as `placement` says, with its border:
+    /// a window that turns out to be a dialog after it was placed, when it
+    /// gets a parent or becomes modal (`spec/window-management.md`,
+    /// "Floating windows"). A floating window, or a placement that does
+    /// not float, changes nothing.
+    pub fn float_placed(
+        &mut self,
+        window: WindowId,
+        placement: &Placement,
+    ) -> Result<(), TreeError> {
+        let id = self.window_node(window).ok_or(TreeError::NotAWindow)?;
+        if !placement.floating || self.is_floating(id) {
+            return Ok(());
+        }
+        let was_focused = self.focused == id;
+        let ws = self.workspace_of(id);
+        let old_parent = self.detach(id).ok_or(TreeError::NotAWindow)?;
+        self.cleanup(old_parent);
+        if let NodeKind::Window { border, .. } = &mut self.node_mut(id).kind
+            && let Some(style) = placement.border
+        {
+            *border = Some(Border { style, width: None });
+        }
+        let rect = self.floating_rect(id, ws, placement);
+        if let NodeKind::Window { floating, .. } = &mut self.node_mut(id).kind {
+            *floating = Some(rect);
+        }
+        self.attach_floating(id, ws);
+        if was_focused {
+            self.set_focus(id);
+        }
+        Ok(())
+    }
+
     /// The rectangle, border included, of window `id` floating on `ws`:
     /// its size from `placement`, `[floating]` or the window, clamped by
     /// `[floating]`, and placed by `placement.position`.

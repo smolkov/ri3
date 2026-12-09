@@ -15,7 +15,7 @@ use ri3_core::ipc::{Event, EventKind, SOCKET_ENV};
 use ri3_core::keys::Key;
 use ri3_core::notice::Notice;
 use ri3_core::rules::{self, NewWindow};
-use ri3_core::tree::{NodeId, Tree, WindowId, WindowInfo};
+use ri3_core::tree::{NodeId, Placement, Tree, WindowId, WindowInfo};
 use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
 use smithay::input::keyboard::{Keycode, XkbConfig, xkb};
 use smithay::input::{Seat, SeatState};
@@ -34,11 +34,13 @@ use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
+use smithay::wayland::shell::xdg::dialog::XdgDialogState;
 use smithay::wayland::shell::xdg::{
     SurfaceCachedState, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::viewporter::ViewporterState;
+use smithay::wayland::xdg_foreign::XdgForeignState;
 use tracing::{info, warn};
 
 use crate::backend::Backend;
@@ -85,6 +87,13 @@ pub struct Ri3 {
     /// Not read, but owns the `wp_fractional_scale_manager_v1` global.
     #[allow(dead_code)]
     pub fractional_scale_state: FractionalScaleManagerState,
+    /// `zxdg_exporter_v2` and `zxdg_importer_v2`: a dialog of another
+    /// connection (GTK dialogs of Electron apps, portal file choosers)
+    /// names its parent window with them.
+    pub xdg_foreign_state: XdgForeignState,
+    /// Not read, but owns the `xdg_wm_dialog_v1` global: modal dialogs.
+    #[allow(dead_code)]
+    pub xdg_dialog_state: XdgDialogState,
     /// A layer surface the user clicked that takes the keyboard on demand.
     pub layer_focus: Option<WlSurface>,
     pub popups: PopupManager,
@@ -152,6 +161,8 @@ impl Ri3 {
         let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
         let viewporter_state = ViewporterState::new::<Self>(dh);
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
+        let xdg_foreign_state = XdgForeignState::new::<Self>(dh);
+        let xdg_dialog_state = XdgDialogState::new::<Self>(dh);
         let lock = crate::lock::SessionLock::new(dh);
         let idle = crate::idle::Idle::new(
             IdleTimer::new(config.idle, Instant::now()),
@@ -200,6 +211,8 @@ impl Ri3 {
             xdg_decoration_state,
             viewporter_state,
             fractional_scale_state,
+            xdg_foreign_state,
+            xdg_dialog_state,
             layer_focus: None,
             popups: PopupManager::default(),
             seat,
@@ -257,31 +270,8 @@ impl Ri3 {
         let Some(toplevel) = self.windows.get(&id).and_then(|w| w.toplevel()).cloned() else {
             return;
         };
-        let info = toplevel_info(&toplevel);
         let launch = self.startup_launch(toplevel.wl_surface());
-        let parent = toplevel.parent().and_then(|p| self.window_id_for(&p));
-        let (min, max) = with_states(toplevel.wl_surface(), |states| {
-            let mut cached = states.cached_state.get::<SurfaceCachedState>();
-            let c = cached.current();
-            (c.min_size, c.max_size)
-        });
-        let sized = min.w > 0 && min.h > 0;
-        let new = NewWindow {
-            app_id: &info.app_id,
-            title: &info.title,
-            class: None,
-            instance: None,
-            parent,
-            fixed_size: sized && min == max,
-            preferred: (sized && min == max).then_some((min.w, min.h)),
-        };
-        let mut placement = rules::placement(
-            &self.config.rules,
-            self.tree.options.floating.dialogs,
-            &new,
-            launch,
-        );
-        placement.min_size = sized.then_some((min.w, min.h));
+        let (info, placement) = self.placement_of(&toplevel, launch);
         info!(
             "window {} `{}`: {}{}",
             id.0,
@@ -297,6 +287,69 @@ impl Ri3 {
                 .unwrap_or_default()
         );
         self.tree.add_window_placed(id, info, &placement);
+        self.relayout();
+    }
+
+    /// What a toplevel is (`[[window]]` rules see it) and where it goes.
+    fn placement_of(
+        &self,
+        toplevel: &ToplevelSurface,
+        launch: Option<rules::Launch>,
+    ) -> (WindowInfo, Placement) {
+        let info = toplevel_info(toplevel);
+        let parent = toplevel.parent().and_then(|p| self.window_id_for(&p));
+        let (min, max, modal) = with_states(toplevel.wl_surface(), |states| {
+            let modal = states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|d| d.lock().ok())
+                .is_some_and(|d| d.modal);
+            let mut cached = states.cached_state.get::<SurfaceCachedState>();
+            let c = cached.current();
+            (c.min_size, c.max_size, modal)
+        });
+        let sized = min.w > 0 && min.h > 0;
+        let new = NewWindow {
+            app_id: &info.app_id,
+            title: &info.title,
+            class: None,
+            instance: None,
+            parent,
+            fixed_size: sized && min == max,
+            modal,
+            preferred: (sized && min == max).then_some((min.w, min.h)),
+        };
+        let mut placement = rules::placement(
+            &self.config.rules,
+            self.tree.options.floating.dialogs(),
+            &new,
+            launch,
+        );
+        placement.min_size = sized.then_some((min.w, min.h));
+        (info, placement)
+    }
+
+    /// A placed window got a parent or became modal: a tiled window that
+    /// is a dialog now floats, as it would have when it opened.
+    pub fn recheck_dialog(&mut self, toplevel: &ToplevelSurface) {
+        let Some(id) = self.window_id_for(toplevel.wl_surface()) else {
+            return;
+        };
+        let Some(node) = self.tree.window_node(id) else {
+            // Not placed yet: its first commit places it.
+            return;
+        };
+        if self.tree.is_floating(node) {
+            return;
+        }
+        let (info, placement) = self.placement_of(toplevel, None);
+        if !placement.floating {
+            return;
+        }
+        info!("window {} `{}`: a dialog, floats", id.0, info.app_id);
+        if let Err(e) = self.tree.float_placed(id, &placement) {
+            warn!("window {}: {e}", id.0);
+        }
         self.relayout();
     }
 

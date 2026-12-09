@@ -82,6 +82,8 @@ pub struct NewWindow<'a> {
     pub parent: Option<WindowId>,
     /// Its minimum and maximum size are the same: it cannot be resized.
     pub fixed_size: bool,
+    /// It said it is a modal dialog (`xdg-dialog-v1`).
+    pub modal: bool,
     /// The size it asked for, such as its minimum size.
     pub preferred: Option<(i32, i32)>,
 }
@@ -162,13 +164,21 @@ pub fn built_in() -> Vec<Rule> {
     ]
 }
 
+impl NewWindow<'_> {
+    /// A dialog: it has a parent, is modal, or cannot be resized.
+    pub const fn is_dialog(&self) -> bool {
+        self.parent.is_some() || self.modal || self.fixed_size
+    }
+}
+
 /// Where a new window opens. What decides, the last one that sets a key
-/// winning: the built-in rules, then `dialogs` (a window with a parent or
-/// a fixed size floats), then the user's `rules` in file order, then the
-/// `[[startup]]` entry that started it.
+/// winning: the built-in rules, then `dialogs` (a dialog floats, with the
+/// border style `dialogs` holds; `None` when `[floating] dialogs` is off),
+/// then the user's `rules` in file order, then the `[[startup]]` entry
+/// that started it.
 pub fn placement(
     rules: &[Rule],
-    dialogs: bool,
+    dialogs: Option<BorderStyle>,
     w: &NewWindow,
     launch: Option<Launch>,
 ) -> Placement {
@@ -176,9 +186,12 @@ pub fn placement(
     for rule in built_in().iter().filter(|r| r.matches(w)) {
         a.merge(&rule.actions);
     }
-    if dialogs && (w.parent.is_some() || w.fixed_size) {
+    if let Some(border) = dialogs
+        && w.is_dialog()
+    {
         a.merge(&Actions {
             floating: Some(true),
+            border: Some(border),
             ..Actions::default()
         });
     }
@@ -209,6 +222,9 @@ pub fn placement(
 mod tests {
     use super::*;
     use crate::tree::Length;
+
+    /// `[floating] dialogs` on, with its default border.
+    const D: Option<BorderStyle> = Some(BorderStyle::None);
 
     fn window<'a>(app_id: &'a str, title: &'a str) -> NewWindow<'a> {
         NewWindow {
@@ -277,17 +293,17 @@ mod tests {
                 },
             ),
         ];
-        let p = placement(&rules, true, &window("foot", ""), None);
+        let p = placement(&rules, D, &window("foot", ""), None);
         assert!(p.floating);
         assert_eq!(p.workspace, Some(4));
         assert_eq!(p.border, Some(BorderStyle::None));
-        let p = placement(&rules, true, &window("kitty", ""), None);
+        let p = placement(&rules, D, &window("kitty", ""), None);
         assert_eq!(p, Placement::default());
     }
 
     #[test]
     fn built_in_rules_float_settings_and_prompts() {
-        let p = placement(&[], true, &window("ri3-settings", "Settings"), None);
+        let p = placement(&[], D, &window("ri3-settings", "Settings"), None);
         assert!(p.floating);
         assert!(!p.focus);
         assert_eq!(p.size, Some([Length::Px(900), Length::Px(640)]));
@@ -300,11 +316,11 @@ mod tests {
                 ..window("", "")
             },
         ] {
-            let p = placement(&[], true, &w, None);
+            let p = placement(&[], D, &w, None);
             assert!(p.floating && p.focus, "{w:?}");
             assert_eq!(p.position, Position::Center);
         }
-        assert!(!placement(&[], true, &window("firefox", "Mozilla Firefox"), None).floating);
+        assert!(!placement(&[], D, &window("firefox", "Mozilla Firefox"), None).floating);
         // A user rule undoes a built-in one.
         let tile = rule(
             "^ri3-settings$",
@@ -313,7 +329,7 @@ mod tests {
                 ..Actions::default()
             },
         );
-        assert!(!placement(&[tile], true, &window("ri3-settings", ""), None).floating);
+        assert!(!placement(&[tile], D, &window("ri3-settings", ""), None).floating);
     }
 
     #[test]
@@ -322,15 +338,27 @@ mod tests {
             parent: Some(WindowId(7)),
             ..window("firefox", "Open File")
         };
-        let p = placement(&[], true, &dialog, None);
+        let p = placement(&[], D, &dialog, None);
         assert!(p.floating);
         assert_eq!(p.parent, Some(WindowId(7)));
-        assert!(!placement(&[], false, &dialog, None).floating);
+        assert_eq!(p.border, Some(BorderStyle::None), "no decoration");
+        let p = placement(&[], Some(BorderStyle::Pixel), &dialog, None);
+        assert_eq!(p.border, Some(BorderStyle::Pixel), "`dialog-border`");
+        let modal = NewWindow {
+            modal: true,
+            ..window("code", "")
+        };
+        assert!(placement(&[], D, &modal, None).floating, "a modal dialog");
+        let plain = window("code", "Visual Studio Code");
+        let p = placement(&[], D, &plain, None);
+        assert!(!p.floating);
+        assert_eq!(p.border, None, "other windows keep `[windows] border`");
+        assert!(!placement(&[], None, &dialog, None).floating);
         let fixed = NewWindow {
             fixed_size: true,
             ..window("x", "")
         };
-        assert!(placement(&[], true, &fixed, None).floating);
+        assert!(placement(&[], D, &fixed, None).floating);
         let tile = rule(
             "firefox",
             Actions {
@@ -338,7 +366,7 @@ mod tests {
                 ..Actions::default()
             },
         );
-        assert!(!placement(&[tile], true, &dialog, None).floating);
+        assert!(!placement(&[tile], D, &dialog, None).floating);
     }
 
     #[test]
@@ -354,14 +382,14 @@ mod tests {
             workspace: Some(9),
             floating: false,
         };
-        let p = placement(&rules, true, &window("htop", ""), Some(launch));
+        let p = placement(&rules, D, &window("htop", ""), Some(launch));
         assert_eq!(p.workspace, Some(9));
         assert!(p.floating, "`floating = false` in startup is not a setting");
         let launch = Launch {
             workspace: None,
             floating: true,
         };
-        let p = placement(&[], true, &window("foot", ""), Some(launch));
+        let p = placement(&[], D, &window("foot", ""), Some(launch));
         assert!(p.floating);
     }
 }

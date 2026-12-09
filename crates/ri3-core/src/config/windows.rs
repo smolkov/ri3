@@ -34,6 +34,7 @@ pub struct RawFloating {
     max_size: Option<Spanned<Value>>,
     step: Option<Spanned<i64>>,
     dialogs: Option<bool>,
+    dialog_border: Option<Spanned<String>>,
 }
 
 #[derive(Deserialize)]
@@ -109,6 +110,10 @@ pub fn build_options(
         min_size: size2(&floating.min_size, "min-size")?.unwrap_or(d.min_size),
         max_size: size2(&floating.max_size, "max-size")?.unwrap_or(d.max_size),
         dialogs: floating.dialogs.unwrap_or(d.dialogs),
+        dialog_border: match &floating.dialog_border {
+            Some(s) => style(s, "dialog-border", at)?,
+            None => d.dialog_border,
+        },
     };
     // Both in pixels, or both in percent: then the minimum must not be
     // over the maximum.

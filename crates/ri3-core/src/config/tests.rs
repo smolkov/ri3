@@ -746,6 +746,7 @@ min-size = [200, 120]
 max-size = ["90%", "90%"]
 step = 40
 dialogs = false
+dialog-border = "pixel"
 
 [[window]]
 app-id = "^pavucontrol$"
@@ -775,6 +776,7 @@ floating = true
     assert_eq!(f.min_size, [Length::Px(200), Length::Px(120)]);
     assert_eq!(f.max_size, [Length::Percent(90), Length::Percent(90)]);
     assert!(!f.dialogs);
+    assert_eq!(f.dialog_border, BorderStyle::Pixel);
     assert_eq!(c.rules.len(), 2);
     let pip = &c.rules[1].actions;
     assert_eq!(
@@ -799,6 +801,7 @@ floating = true
     assert_eq!(d.tree.border, BorderStyle::Pixel);
     assert_eq!(d.tree.floating_border, BorderStyle::Normal);
     assert_eq!(d.tree.mouse_warping, MouseWarping::Output);
+    assert_eq!(d.tree.floating.dialog_border, BorderStyle::None);
     assert!(d.rules.is_empty());
 }
 
@@ -815,6 +818,10 @@ fn windows_floating_and_rule_errors_have_lines() {
     assert_eq!(
         err("[windows]\nmouse-warping = \"container\"\n"),
         "line 2: unknown mouse-warping `container`; use output or none"
+    );
+    assert_eq!(
+        err("[floating]\ndialog-border = \"thin\"\n"),
+        "line 2: unknown dialog-border `thin`; use normal, pixel or none"
     );
     assert_eq!(
         err("[floating]\nmin-size = [500, 100]\nmax-size = [400, 400]\n"),

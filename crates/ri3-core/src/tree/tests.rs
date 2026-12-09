@@ -834,6 +834,34 @@ fn placed_windows_float_sized_and_on_their_workspace() {
 }
 
 #[test]
+fn a_window_that_turns_out_to_be_a_dialog_floats_on_its_parent() {
+    let mut t = tree();
+    open(&mut t, 2);
+    assert_eq!(ws_shape(&t), "H[1 2]");
+    let dialog = Placement {
+        floating: true,
+        border: Some(BorderStyle::None),
+        parent: Some(WindowId(1)),
+        preferred: Some((400, 300)),
+        ..Placement::default()
+    };
+    t.float_placed(WindowId(2), &dialog).unwrap();
+    check(&t);
+    assert!(t.is_floating(win(&t, 2)));
+    assert_eq!(ws_shape(&t), "H[1]", "window 1 takes the space back");
+    assert_eq!(focused_window(&t), Some(2), "it keeps the focus");
+    assert_eq!(t.border_of(win(&t, 2), true).0, BorderStyle::None);
+    // Centred on its parent, which now fills the output.
+    assert_eq!(rect_of(&t, 2), Rect::new(760, 390, 400, 300));
+    // Again, or a placement that tiles: nothing changes.
+    t.float_placed(WindowId(2), &dialog).unwrap();
+    t.float_placed(WindowId(1), &Placement::default()).unwrap();
+    check(&t);
+    assert_eq!(ws_shape(&t), "H[1]");
+    assert!(t.float_placed(WindowId(9), &dialog).is_err());
+}
+
+#[test]
 fn a_dialog_is_centred_on_its_parent_and_clamped() {
     let mut t = Tree::new(TreeOptions {
         floating_border: BorderStyle::None,

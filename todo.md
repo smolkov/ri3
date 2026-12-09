@@ -47,6 +47,9 @@ by area.
 
 ## Manual tests
 
+- [ ] Dialogs on a real screen: VS Code's *Open Folder* and message
+      dialogs, a portal file chooser (Firefox *Save as*) and a GTK 4
+      dialog float centred on their window, without an ri3 border.
 - [ ] Focus border and mouse warping on real screens (RFC 0017): the
       softer border in a dark and a light theme; with two displays,
       `Mod+<n>` to a workspace on the other one moves the pointer to

@@ -10,7 +10,16 @@ use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_shm, wl_surface};
-use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::client::{Connection, Dispatch, QueueHandle, delegate_noop};
+use smithay_client_toolkit::reexports::protocols::xdg::dialog::v1::client::{
+    xdg_dialog_v1::XdgDialogV1, xdg_wm_dialog_v1::XdgWmDialogV1,
+};
+use smithay_client_toolkit::reexports::protocols::xdg::foreign::zv2::client::{
+    zxdg_exported_v2::{self, ZxdgExportedV2},
+    zxdg_exporter_v2::ZxdgExporterV2,
+    zxdg_imported_v2::ZxdgImportedV2,
+    zxdg_importer_v2::ZxdgImporterV2,
+};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
@@ -35,6 +44,23 @@ pub enum Kind {
     Maximized(&'static str),
     /// A panel along the top edge, this tall, that keeps its space.
     Panel(u32),
+    /// A window `parent`, then a window `dialog` that ri3 places first and
+    /// that only then says it is a dialog, as `How` says.
+    LateDialog {
+        parent: &'static str,
+        dialog: &'static str,
+        how: Late,
+    },
+}
+
+/// How a window says it is a dialog after it was placed.
+#[derive(Clone, Copy)]
+pub enum Late {
+    /// Its parent, exported and imported through `xdg_foreign`, as GTK
+    /// dialogs of Electron apps and portal file choosers do.
+    ForeignParent,
+    /// Modal, through `xdg-dialog-v1`, as GTK 4 dialogs do.
+    Modal,
 }
 
 enum Surface {
@@ -51,6 +77,12 @@ struct Client {
     surface: Surface,
     size: (u32, u32),
     closed: bool,
+    /// The second window of [`Kind::LateDialog`].
+    dialog: Option<Window>,
+    /// Configures received, of any window.
+    configures: usize,
+    /// The handle `xdg_foreign` exported.
+    handle: Option<String>,
 }
 
 /// Connects to the compositor socket at `path` and runs the client in a
@@ -68,6 +100,14 @@ fn run(stream: UnixStream, kind: Kind) {
     let shm = Shm::bind(&globals, &qh).expect("wl_shm");
     let wl_surface = compositor.create_surface(&qh);
     let (surface, size) = match kind {
+        Kind::LateDialog { parent, .. } => {
+            let xdg = XdgShell::bind(&globals, &qh).expect("xdg_wm_base");
+            let w = xdg.create_window(wl_surface, WindowDecorations::RequestServer, &qh);
+            w.set_app_id(parent);
+            w.set_title(parent);
+            w.commit();
+            (Surface::Window(w), (100, 100))
+        }
         Kind::Window(app_id) | Kind::Maximized(app_id) => {
             let xdg = XdgShell::bind(&globals, &qh).expect("xdg_wm_base");
             let w = xdg.create_window(wl_surface, WindowDecorations::RequestServer, &qh);
@@ -102,7 +142,52 @@ fn run(stream: UnixStream, kind: Kind) {
         surface,
         size,
         closed: false,
+        dialog: None,
+        configures: 0,
+        handle: None,
     };
+    if let Kind::LateDialog { dialog, how, .. } = kind {
+        // The parent shows, then the dialog, which ri3 places as it is.
+        while client.configures < 1 {
+            queue.blocking_dispatch(&mut client).expect("dispatch");
+        }
+        let xdg = XdgShell::bind(&globals, &qh).expect("xdg_wm_base");
+        let surface = client._compositor.create_surface(&qh);
+        let d = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
+        d.set_app_id(dialog);
+        d.set_title(dialog);
+        d.commit();
+        client.dialog = Some(d.clone());
+        while client.configures < 2 {
+            queue.blocking_dispatch(&mut client).expect("dispatch");
+        }
+        queue.roundtrip(&mut client).expect("roundtrip");
+        match how {
+            Late::ForeignParent => {
+                let exporter: ZxdgExporterV2 = globals.bind(&qh, 1..=1, ()).expect("exporter");
+                let importer: ZxdgImporterV2 = globals.bind(&qh, 1..=1, ()).expect("importer");
+                let Surface::Window(p) = &client.surface else {
+                    unreachable!()
+                };
+                let _exported = exporter.export_toplevel(p.wl_surface(), &qh, ());
+                while client.handle.is_none() {
+                    queue.blocking_dispatch(&mut client).expect("dispatch");
+                }
+                let handle = client.handle.clone().unwrap();
+                let imported = importer.import_toplevel(handle, &qh, ());
+                imported.set_parent_of(d.wl_surface());
+                // Kept alive: destroying it would take the parent away.
+                std::mem::forget(imported);
+            }
+            Late::Modal => {
+                let wm: XdgWmDialogV1 = globals.bind(&qh, 1..=1, ()).expect("xdg_wm_dialog_v1");
+                let dialog = wm.get_xdg_dialog(d.xdg_toplevel(), &qh, ());
+                dialog.set_modal();
+                std::mem::forget(dialog);
+            }
+        }
+        conn.flush().expect("flush");
+    }
     while !client.closed {
         if queue.blocking_dispatch(&mut client).is_err() {
             break;
@@ -122,7 +207,12 @@ impl Client {
     }
 
     fn draw(&mut self) {
-        let (w, h) = (self.size.0.max(1), self.size.1.max(1));
+        let surface = self.wl_surface().clone();
+        self.draw_on(&surface, self.size);
+    }
+
+    fn draw_on(&mut self, surface: &wl_surface::WlSurface, size: (u32, u32)) {
+        let (w, h) = (size.0.max(1), size.1.max(1));
         let stride = i32::try_from(w * 4).unwrap();
         let (buffer, canvas) = self
             .pool
@@ -131,9 +221,8 @@ impl Client {
         for px in canvas.chunks_exact_mut(4) {
             px.copy_from_slice(&0xff_33_66_99u32.to_le_bytes());
         }
-        let surface = self.wl_surface().clone();
         surface.damage_buffer(0, 0, w as i32, h as i32);
-        buffer.attach_to(&surface).expect("attach");
+        buffer.attach_to(surface).expect("attach");
         surface.commit();
     }
 }
@@ -183,12 +272,23 @@ impl WindowHandler for Client {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &Window,
+        window: &Window,
         configure: WindowConfigure,
         _: u32,
     ) {
-        if let (Some(w), Some(h)) = configure.new_size {
-            self.size = (NonZeroU32::get(w), NonZeroU32::get(h));
+        self.configures += 1;
+        let size = configure
+            .new_size
+            .0
+            .zip(configure.new_size.1)
+            .map(|(w, h)| (NonZeroU32::get(w), NonZeroU32::get(h)));
+        if self.dialog.as_ref() == Some(window) {
+            let surface = window.wl_surface().clone();
+            self.draw_on(&surface, size.unwrap_or((100, 100)));
+            return;
+        }
+        if let Some(size) = size {
+            self.size = size;
         }
         self.draw();
     }
@@ -246,3 +346,23 @@ delegate_xdg_shell!(Client);
 delegate_xdg_window!(Client);
 delegate_layer!(Client);
 delegate_registry!(Client);
+delegate_noop!(Client: ZxdgExporterV2);
+delegate_noop!(Client: ZxdgImporterV2);
+delegate_noop!(Client: ignore ZxdgImportedV2);
+delegate_noop!(Client: XdgWmDialogV1);
+delegate_noop!(Client: XdgDialogV1);
+
+impl Dispatch<ZxdgExportedV2, ()> for Client {
+    fn event(
+        client: &mut Self,
+        _: &ZxdgExportedV2,
+        event: zxdg_exported_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_exported_v2::Event::Handle { handle } = event {
+            client.handle = Some(handle);
+        }
+    }
+}
