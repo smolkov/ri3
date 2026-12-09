@@ -128,6 +128,7 @@ impl SessionLockHandler for Ri3 {
             info!("lock refused: the session is locked already");
             return;
         }
+        self.cancel_screenshot();
         let was_locked = self.lock.is_locked();
         self.lock.holder = Some(confirmation.ext_session_lock().clone());
         self.lock.surfaces.clear();

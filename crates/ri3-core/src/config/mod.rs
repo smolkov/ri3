@@ -8,7 +8,8 @@
 //! `[output]`, `[input]` and `[workspace] output` of RFC 0007, the
 //! `[theme]` of RFC 0010, the `[notices]` of RFC 0013, and the
 //! `[windows]`, `[floating]` and `[[window]]` rules of RFC 0015, and
-//! the `[workspace.<n>]` tables and `[bar.workspaces]` of RFC 0016.
+//! the `[workspace.<n>]` tables and `[bar.workspaces]` of RFC 0016, and
+//! the `[screenshot]` of RFC 0022.
 //! Sections the spec defines but `ri3` does not build yet load with a
 //! warning; anything else is an error with its line.
 
@@ -153,6 +154,12 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Mod+Shift+t", "theme-panel"),
     ("Mod+Ctrl+l", "lock"),
     ("Mod+comma", "settings"),
+    ("Print", "screenshot area"),
+    ("Mod+Shift+s", "screenshot area"),
+    ("Shift+Print", "screenshot area --file"),
+    ("Ctrl+Print", "screenshot output"),
+    ("Ctrl+Shift+Print", "screenshot output --file"),
+    ("Alt+Print", "screenshot window"),
 ];
 
 /// Top-level sections the spec defines that are not built yet.
@@ -218,6 +225,7 @@ pub struct Config {
     pub sound: Sound,
     pub runner: Runner,
     pub notices: Notices,
+    pub screenshot: crate::screenshot::Files,
     pub lock: Lock,
     pub idle: Idle,
     pub xwayland: Xwayland,
@@ -281,6 +289,7 @@ struct RawConfig {
     sound: RawSound,
     runner: RawRunner,
     notices: RawNotices,
+    screenshot: RawScreenshot,
     lock: lock::RawLock,
     idle: lock::RawIdle,
     xwayland: RawXwayland,
@@ -353,6 +362,13 @@ struct RawRunner {
 struct RawNotices {
     enabled: Option<bool>,
     timeout: Option<Spanned<i64>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct RawScreenshot {
+    directory: Option<Spanned<String>>,
+    name: Option<Spanned<String>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -677,6 +693,15 @@ impl Config {
                 },
             },
         };
+        let mut screenshot = crate::screenshot::Files::default();
+        if let Some(d) = raw.screenshot.directory {
+            crate::screenshot::check_directory(d.get_ref()).map_err(|e| at(d.span(), e))?;
+            screenshot.directory = Some(d.into_inner());
+        }
+        if let Some(n) = raw.screenshot.name {
+            crate::screenshot::check_name(n.get_ref()).map_err(|e| at(n.span(), e))?;
+            screenshot.name = n.into_inner();
+        }
         let lock = raw.lock.build(at)?;
         let idle = raw.idle.build(at)?;
         let outputs = outputs::build_outputs(raw.output, at, |s| line_of(text, s), &mut warnings)?;
@@ -701,6 +726,7 @@ impl Config {
             sound,
             runner,
             notices,
+            screenshot,
             lock,
             idle,
             xwayland: Xwayland {

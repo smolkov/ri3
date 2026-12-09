@@ -724,6 +724,40 @@ fn host_names() {
 }
 
 #[test]
+fn screenshot_section_and_keys() {
+    let c = Config::parse("").unwrap();
+    assert_eq!(c.screenshot, crate::screenshot::Files::default());
+    let c = Config::parse("[screenshot]\ndirectory = \"~/shots\"\nname = \"%H\"\n").unwrap();
+    assert_eq!(c.screenshot.directory.as_deref(), Some("~/shots"));
+    assert_eq!(c.screenshot.name, "%H");
+    for (bad, line) in [
+        ("directory = \"shots\"", "absolute"),
+        ("name = \"\"", "empty"),
+        ("name = \"a/b\"", "must not contain `/`"),
+        ("name = \"%Q\"", "not a time format"),
+    ] {
+        let e = Config::parse(&format!("[screenshot]\n{bad}\n")).unwrap_err();
+        assert_eq!(e.line, Some(2));
+        assert!(e.message.contains(line), "{e}");
+    }
+    assert!(Config::parse("[screenshot]\nquality = 1\n").is_err());
+
+    // The keys are bindings like any other.
+    let text = "[keys.bindings]\n\"Print\" = \"screenshot area --both\"\n\"Alt+Print\" = \"\"\n";
+    let c = Config::parse(text).unwrap();
+    let key = |k: &str| {
+        let combo = KeyCombo::parse(k, c.modifier).unwrap();
+        c.bindings(DEFAULT_MODE)
+            .iter()
+            .find(|b| b.combo == combo)
+            .map(|b| b.text.clone())
+    };
+    assert_eq!(key("Print").as_deref(), Some("screenshot area --both"));
+    assert_eq!(key("Alt+Print"), None);
+    assert_eq!(key("Mod+Shift+s").as_deref(), Some("screenshot area"));
+}
+
+#[test]
 fn notices_section() {
     let c = Config::parse("").unwrap();
     assert_eq!(c.notices, Notices::default());

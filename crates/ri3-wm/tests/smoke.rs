@@ -9,7 +9,7 @@ mod locker;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output};
 use std::time::{Duration, Instant};
 
@@ -1032,9 +1032,14 @@ mod x11 {
         /// The text in `selection` (`CLIPBOARD`, `PRIMARY`), if an owner
         /// answers within a second.
         pub fn read(&self, selection: &str) -> Option<String> {
+            String::from_utf8(self.read_target(selection, "UTF8_STRING")?).ok()
+        }
+
+        /// `selection` as `target`, such as `image/png`.
+        pub fn read_target(&self, selection: &str, target: &str) -> Option<Vec<u8>> {
             let (selection, utf8, prop) = (
                 self.atom(selection),
-                self.atom("UTF8_STRING"),
+                self.atom(target),
                 self.atom("RI3_TEST"),
             );
             self.conn
@@ -1054,7 +1059,7 @@ mod x11 {
                             .unwrap()
                             .reply()
                             .unwrap();
-                        return String::from_utf8(reply.value).ok();
+                        return Some(reply.value);
                     }
                     Some(_) => {}
                     None => std::thread::sleep(Duration::from_millis(10)),
@@ -1181,6 +1186,159 @@ fn x11_windows_and_the_shared_clipboard() {
     // it without the X11 program having the focus.
     x11::X11::connect(&display, "Owner").own_clipboard("from x11");
     ri3.wait_for(|| pasted.lock().unwrap().iter().any(|t| t == "from x11"));
+}
+
+/// The screenshots saved in `dir`, sorted.
+fn pngs(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Width and height from a PNG's header.
+fn png_size(path: &Path) -> Option<(u32, u32)> {
+    let data = std::fs::read(path).ok()?;
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") || !data.ends_with(b"IEND\xaeB`\x82") {
+        return None;
+    }
+    let number = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
+    Some((number(16)?, number(20)?))
+}
+
+/// Screenshots to files: the output, a window, names, errors, and a
+/// selection that other things end. Headless draws an empty desktop.
+#[test]
+fn screenshots_go_to_files() {
+    let shots = std::env::temp_dir().join(format!("ri3-smoke-shots-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&shots);
+    let ri3 = Ri3::start(
+        "screenshots",
+        &format!(
+            "[bar]\nenabled = false\n[lock]\ncommand = \"true\"\n\
+             [screenshot]\ndirectory = \"{}\"\nname = \"shot\"\n\
+             [[window]]\napp-id = \"^small$\"\nfloating = true\nsize = [400, 300]\n",
+            shots.display()
+        ),
+    );
+    let ok = json!({"ok": true});
+    let fails = |args: &[&str], why: &str| {
+        let out = ri3.msg(args);
+        let text = String::from_utf8_lossy(&out.stderr).into_owned()
+            + &String::from_utf8_lossy(&out.stdout);
+        assert!(!out.status.success() && text.contains(why), "{text}");
+    };
+    let mut notices = subscribe(&ri3, "notice");
+    fails(&["screenshot", "window"], "no window is focused");
+    assert_eq!(ri3.json(&["screenshot", "output", "--file"]), ok);
+    let n = next_event(&mut notices);
+    assert_eq!(n["level"], "info");
+    assert!(
+        n["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Screenshot saved\n"),
+        "{n}"
+    );
+    assert_eq!(png_size(&shots.join("shot.png")), Some((1920, 1080)));
+
+    client::spawn(
+        &ri3.runtime.join("wayland-1"),
+        client::Kind::Window("small"),
+    );
+    ri3.wait_for(|| any_window(&ri3.json(&["-t", "get_tree"]), "small").is_some());
+    assert_eq!(ri3.json(&["screenshot", "window", "--both"]), ok);
+    let n = next_event(&mut notices);
+    assert!(n["text"].as_str().unwrap().contains("copied and saved"));
+    assert_eq!(pngs(&shots), ["shot-2.png", "shot.png"]);
+    assert_eq!(png_size(&shots.join("shot-2.png")), Some((400, 300)));
+
+    // One selection at a time; a changed output ends it.
+    assert_eq!(ri3.json(&["screenshot", "--file"]), ok);
+    fails(&["screenshot", "output"], "already being selected");
+    assert_eq!(ri3.json(&["output", "headless", "scale", "2"]), ok);
+    assert_eq!(ri3.json(&["screenshot", "output", "--file"]), ok);
+    next_event(&mut notices);
+    // Physical pixels, whatever the scale.
+    assert_eq!(png_size(&shots.join("shot-3.png")), Some((1920, 1080)));
+
+    // So does a lock, and no picture is taken while locked.
+    assert_eq!(ri3.json(&["screenshot"]), ok);
+    let holder = locker::spawn(&ri3.runtime.join("wayland-1"));
+    ri3.wait_for(|| holder.status().locked);
+    fails(&["screenshot", "output"], "session is locked");
+    holder.unlock();
+    ri3.wait_for(|| !locked(&ri3));
+    assert_eq!(ri3.json(&["screenshot", "output"]), ok);
+    let _ = std::fs::remove_dir_all(&shots);
+}
+
+/// A directory that cannot be made: an error notice, and no file.
+#[test]
+fn a_screenshot_that_cannot_be_saved_says_so() {
+    let ri3 = Ri3::start(
+        "screenshot-error",
+        "[bar]\nenabled = false\n[screenshot]\ndirectory = \"/proc/ri3\"\n",
+    );
+    let mut notices = subscribe(&ri3, "notice");
+    ri3.json(&["screenshot", "output", "--file"]);
+    let n = next_event(&mut notices);
+    assert_eq!(n["level"], "error");
+    assert!(n["text"].as_str().unwrap().contains("/proc/ri3"), "{n}");
+}
+
+/// A screenshot in the clipboard: Wayland and X11 programs read it, and
+/// a later copy replaces it.
+#[test]
+fn screenshots_go_to_the_clipboard() {
+    if !have_wl_clipboard() || !have_xwayland() {
+        eprintln!("skipped: no wl-copy, wl-paste or Xwayland");
+        return;
+    }
+    let ri3 = Ri3::start("screenshot-clipboard", "[bar]\nenabled = false\n");
+    let file = ri3.runtime.join("display");
+    let display = || std::fs::read_to_string(&file).unwrap_or_default();
+    ri3.wait_for(|| {
+        let cmd = format!("exec echo $DISPLAY > {}", file.display());
+        ri3.json(&[cmd.as_str()]);
+        std::thread::sleep(Duration::from_millis(100));
+        !display().trim().is_empty()
+    });
+    let display = display().trim().to_owned();
+    let wayland = ri3.runtime.join("wayland-1");
+    let paste = || {
+        Command::new("wl-paste")
+            .args(["--type", "image/png"])
+            .env("WAYLAND_DISPLAY", &wayland)
+            .output()
+            .unwrap()
+            .stdout
+    };
+    ri3.json(&["screenshot", "output"]);
+    ri3.wait_for(|| paste().starts_with(b"\x89PNG"));
+    let png = paste();
+    assert!(png.ends_with(b"IEND\xaeB`\x82"), "{} bytes", png.len());
+
+    // X11: without any Wayland window that could answer. Larger pictures
+    // come in pieces (INCR), which the test client does not read; that
+    // an answer comes shows ri3 gave it.
+    let reader = x11::X11::connect(&display, "Reader");
+    let got = reader.read_target("CLIPBOARD", "image/png").unwrap();
+    assert!(
+        got == png || got.len() == 4,
+        "{} of {} bytes",
+        got.len(),
+        png.len()
+    );
+    // The X11 program that asked never owned it: it is still there.
+    assert_eq!(paste(), png);
+
+    x11::X11::connect(&display, "Owner").own_clipboard("from x11");
+    ri3.wait_for(|| reader.read("CLIPBOARD").as_deref() == Some("from x11"));
+    ri3.wait_for(|| !paste().starts_with(b"\x89PNG"));
 }
 
 /// Whether `wl-copy` and `wl-paste` are installed; the test that uses

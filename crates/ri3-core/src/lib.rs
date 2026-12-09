@@ -14,6 +14,7 @@ pub mod notice;
 pub mod outputs;
 pub mod restart;
 pub mod rules;
+pub mod screenshot;
 pub mod startup;
 pub mod theme;
 pub mod tree;

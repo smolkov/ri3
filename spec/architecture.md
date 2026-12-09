@@ -124,7 +124,7 @@ do.
 
 Examples: `focus left`, `focus parent`, `move right`, `workspace 3`, `layout tabbed`,
 `split vertical`, `floating toggle`, `border toggle`, `fullscreen toggle`, `kill`,
-`exec <program>`, `reload`, `exit`.
+`exec <program>`, `screenshot area`, `reload`, `exit`.
 
 ## IPC
 

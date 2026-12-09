@@ -10,6 +10,7 @@ use std::fmt;
 use crate::config::{ModeSpec, Transform};
 use crate::geometry::Direction;
 use crate::notice::{Level, Notice};
+use crate::screenshot::Screenshot;
 use crate::tree::style::MAX_BORDER_WIDTH;
 use crate::tree::{BorderCommand, BorderStyle, Layout, Tree, TreeError, WindowId, WorkspaceTarget};
 
@@ -61,6 +62,8 @@ pub enum Command {
     Notify(Notice),
     /// `suspend`, `reboot` or `poweroff`, through logind.
     Power(PowerAction),
+    /// `screenshot …` (`spec/screenshots.md`).
+    Screenshot(Screenshot),
 }
 
 /// What `suspend`, `reboot` and `poweroff` ask logind for.
@@ -458,6 +461,8 @@ pub enum Effect {
     Notice(Notice),
     /// Ask logind to suspend, reboot or power off.
     Power(PowerAction),
+    /// Take a picture of the screen, or let the user select an area.
+    Screenshot(Screenshot),
 }
 
 /// A command that could not be parsed or run.
@@ -645,6 +650,36 @@ pub const COMMANDS: &[CommandInfo] = &[
         name: "lock",
         args: &[],
         description: "Lock the session.",
+    },
+    CommandInfo {
+        name: "screenshot area",
+        args: &[],
+        description: "Copy an area selected with the mouse to the clipboard.",
+    },
+    CommandInfo {
+        name: "screenshot area --file",
+        args: &[],
+        description: "Save an area selected with the mouse to a file.",
+    },
+    CommandInfo {
+        name: "screenshot window",
+        args: &[],
+        description: "Copy a picture of the focused window to the clipboard.",
+    },
+    CommandInfo {
+        name: "screenshot window --file",
+        args: &[],
+        description: "Save a picture of the focused window to a file.",
+    },
+    CommandInfo {
+        name: "screenshot output",
+        args: &[],
+        description: "Copy a picture of the focused output to the clipboard.",
+    },
+    CommandInfo {
+        name: "screenshot output --file",
+        args: &[],
+        description: "Save a picture of the focused output to a file.",
     },
     CommandInfo {
         name: "output",
@@ -994,6 +1029,7 @@ impl Command {
             ["mic", ..] => Err("needs mute toggle".into()),
             ["runner", rest @ ..] => end(rest, Self::Runner),
             ["lock", rest @ ..] => end(rest, Self::Lock),
+            ["screenshot", rest @ ..] => Ok(Self::Screenshot(Screenshot::parse(rest)?)),
             ["output"] => Err("needs a display: a connector, a match string or `current`".into()),
             ["output", ..] => Self::parse_output(text),
             ["command-panel", rest @ ..] => end(rest, Self::Ui(UiAction::CommandPanel)),
@@ -1070,6 +1106,7 @@ impl Command {
             Self::Theme(t) => return Ok(vec![Effect::Theme(t.clone())]),
             Self::Notify(n) => return Ok(vec![Effect::Notice(n.clone())]),
             Self::Power(p) => return Ok(vec![Effect::Power(*p)]),
+            Self::Screenshot(s) => return Ok(vec![Effect::Screenshot(*s)]),
             Self::Output { output, change } => {
                 let output = if output == "current" {
                     tree.output_name(tree.focused_output()).to_owned()
@@ -1147,6 +1184,7 @@ impl fmt::Display for Command {
                 level => write!(f, "notify --{level} {}", n.text),
             },
             Self::Power(p) => f.write_str(p.name()),
+            Self::Screenshot(s) => write!(f, "screenshot {s}"),
         }
     }
 }
@@ -1259,6 +1297,9 @@ mod tests {
             "notify Backup done",
             "notify --warning Disk almost full",
             "notify --error Backup failed",
+            "screenshot area",
+            "screenshot window --file",
+            "screenshot output --both",
         ] {
             let cmds = parse(text).unwrap();
             assert_eq!(cmds.len(), 1, "{text}");

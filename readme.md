@@ -133,6 +133,35 @@ Recently run commands come first, and an error from `ri3` is shown in
 the panel. Typing `wifi` and `Enter` opens the Wi-Fi panel. All of it:
 [`spec/panels.md`](spec/panels.md#command-panel).
 
+## Screenshots
+
+| Keys | Takes | Goes to |
+|------|-------|---------|
+| `Print` or `Mod+Shift+s` | selected area | clipboard |
+| `Shift+Print` | selected area | file |
+| `Ctrl+Print` | focused output | clipboard |
+| `Ctrl+Shift+Print` | focused output | file |
+| `Alt+Print` | focused window | clipboard |
+
+To select, drag with the left mouse button. A click takes the window
+under the pointer, `Enter` the whole output; `Escape` or the right
+button cancels.
+
+The command panel lists all of them, and scripts can run
+`ri3msg screenshot [area|window|output] [--clipboard|--file|--both]`.
+Files are PNGs in `~/Pictures/Screenshots` (or your own pictures
+directory); this and the keys can be changed:
+
+```toml
+[keys.bindings]
+"Print" = "screenshot area --both"     # another action on a key
+"Alt+Print" = ""                       # no key
+
+[screenshot]
+directory = "~/Pictures/Screenshots"
+name = "%Y-%m-%d-%H%M%S"               # without `.png`; time as in strftime
+```
+
 ## Lock screen
 
 `Mod+Ctrl+l` or `ri3msg lock` locks the session with `ri3-lock`: the

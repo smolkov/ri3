@@ -127,6 +127,27 @@ impl TtyData {
         }
     }
 
+    /// Pictures of `outputs`, drawn on the primary GPU.
+    pub fn capture(
+        &mut self,
+        state: &mut Ri3,
+        outputs: &[Output],
+    ) -> Result<Vec<crate::screenshot::Image>, String> {
+        let node = self
+            .gpu
+            .as_ref()
+            .map(|g| g.render_node)
+            .ok_or("no GPU is open")?;
+        let mut renderer = self
+            .gpus
+            .single_renderer(&node)
+            .map_err(|e| format!("renderer: {e}"))?;
+        outputs
+            .iter()
+            .map(|o| crate::screenshot::draw(state, &mut renderer, o))
+            .collect()
+    }
+
     pub fn schedule_render(&self) {
         if !self.render_scheduled.replace(true) {
             self.handle.insert_idle(|state| {
@@ -182,13 +203,17 @@ impl TtyData {
     }
 }
 
-/// Runs `f` with the TTY data taken out of the state, then puts it back.
+/// Runs `f` with the TTY data taken out of the state, then puts it back;
+/// does nothing with another backend.
 fn with_tty(state: &mut Ri3, f: impl FnOnce(&mut TtyData, &mut Ri3)) {
-    let Backend::Tty(mut t) = std::mem::take(&mut state.backend) else {
-        return;
-    };
-    f(&mut t, state);
-    state.backend = Backend::Tty(t);
+    match std::mem::take(&mut state.backend) {
+        Backend::Tty(mut t) => {
+            f(&mut t, state);
+            state.backend = Backend::Tty(t);
+        }
+        // Not from a TTY: the other backend stays.
+        other => state.backend = other,
+    }
 }
 
 pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), String> {
@@ -261,7 +286,10 @@ pub fn init(state: &mut Ri3, handle: &LoopHandle<'static, Ri3>) -> Result<(), St
     handle
         .insert_source(notifier, |event, (), state| {
             with_tty(state, |t, state| match event {
-                SessionEvent::PauseSession => t.pause(),
+                SessionEvent::PauseSession => {
+                    t.pause();
+                    state.cancel_screenshot();
+                }
                 SessionEvent::ActivateSession => t.resume(state),
             });
         })

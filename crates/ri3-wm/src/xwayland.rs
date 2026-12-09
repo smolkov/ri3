@@ -27,6 +27,7 @@ use smithay::xwayland::xwm::{Reorder, ResizeEdge, WmWindowProperty, WmWindowType
 use smithay::xwayland::{X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler};
 use tracing::{info, warn};
 
+use crate::screenshot::SelectionData;
 use crate::state::Ri3;
 
 /// How long `[[startup]]` programs wait for Xwayland, so they get
@@ -505,6 +506,19 @@ impl XwmHandler for Ri3 {
         mime_type: String,
         fd: OwnedFd,
     ) {
+        // A screenshot is ri3's own: no Wayland client to ask.
+        let screenshot = match selection {
+            SelectionTarget::Clipboard => current_data_device_selection_userdata(&self.seat)
+                .and_then(|d| match &*d {
+                    SelectionData::Screenshot(png) => Some(png.clone()),
+                    SelectionData::X11 => None,
+                }),
+            SelectionTarget::Primary => None,
+        };
+        if let Some(png) = screenshot {
+            crate::screenshot::send(png, fd);
+            return;
+        }
         let result = match selection {
             SelectionTarget::Clipboard => {
                 request_data_device_client_selection(&self.seat, mime_type, fd)
@@ -521,8 +535,12 @@ impl XwmHandler for Ri3 {
     fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
         let dh = &self.display_handle;
         match selection {
-            SelectionTarget::Clipboard => set_data_device_selection(dh, &self.seat, mime_types, ()),
-            SelectionTarget::Primary => set_primary_selection(dh, &self.seat, mime_types, ()),
+            SelectionTarget::Clipboard => {
+                set_data_device_selection(dh, &self.seat, mime_types, SelectionData::X11);
+            }
+            SelectionTarget::Primary => {
+                set_primary_selection(dh, &self.seat, mime_types, SelectionData::X11);
+            }
         }
     }
 
@@ -531,7 +549,9 @@ impl XwmHandler for Ri3 {
         let dh = &self.display_handle;
         match selection {
             SelectionTarget::Clipboard => {
-                if current_data_device_selection_userdata(&self.seat).is_some() {
+                let from_x11 = current_data_device_selection_userdata(&self.seat)
+                    .is_some_and(|d| matches!(*d, SelectionData::X11));
+                if from_x11 {
                     clear_data_device_selection(dh, &self.seat);
                 }
             }

@@ -264,6 +264,13 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     line("# Seconds an info notice stays; a warning twice that, an error until clicked.");
     line(&format!("# timeout = {}", d.notices.timeout.as_secs()));
     line("");
+    line("[screenshot]");
+    line("# Where screenshots are saved; without it, Screenshots in the pictures");
+    line("# directory.");
+    line("# directory = \"~/Pictures/Screenshots\"");
+    line("# Their name, with the date and time, without `.png`.");
+    line(&format!("# name = {}", q(&d.screenshot.name)));
+    line("");
     line("[xwayland]");
     line("# X11 programs (VirtualBox, older apps) and their clipboard; false: none.");
     line(&format!("# enabled = {}", d.xwayland.enabled));
@@ -436,9 +443,15 @@ mod tests {
             .lines()
             .filter(|l| {
                 // `repository` is `None` for the default path.
-                !["output = {", "remote = ", "repository = ", "size = ["]
-                    .iter()
-                    .any(|x| l.starts_with(x))
+                ![
+                    "output = {",
+                    "remote = ",
+                    "repository = ",
+                    "size = [",
+                    "directory = ",
+                ]
+                .iter()
+                .any(|x| l.starts_with(x))
             })
             .collect::<Vec<_>>()
             .join("\n");

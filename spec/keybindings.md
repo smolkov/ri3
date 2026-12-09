@@ -21,6 +21,8 @@ marked **(proposal)**.
   and `Super+Shift+I` → `agent-panel`, which opens the
   [agent panel](agent.md#agent-panel) **(later)**. Until the agent
   exists, `Super+Shift+I` is reserved and does nothing.
+- `Print`, with and without modifiers, and `Super+Shift+S` take
+  [screenshots](screenshots.md#keys).
 - Modes: a named set of bindings, such as `resize`, entered and left by
   command. Only the bindings of the current mode are active.
 - Bindings match by key symbol, so they follow the keyboard layout.

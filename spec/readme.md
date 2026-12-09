@@ -38,6 +38,7 @@ other tools.
 | [`theme.md`](theme.md) | Colours for windows, the bar and all UIs; theme files and commands. |
 | [`status-bar.md`](status-bar.md) | The bar, workspace labels and its blocks. |
 | [`panels.md`](panels.md) | Application runner, command panel, theme panel. |
+| [`screenshots.md`](screenshots.md) | Screenshots: the command, keys, selecting with the mouse, clipboard and files. |
 | [`lock-screen.md`](lock-screen.md) | The lock screen. |
 | [`settings.md`](settings.md) | The settings window and its pages. |
 | [`sound.md`](sound.md) | Sound management, the sound quick panel, and Bluetooth audio. |

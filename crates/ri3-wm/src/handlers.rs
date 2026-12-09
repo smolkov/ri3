@@ -45,6 +45,7 @@ use smithay::{
 use tracing::warn;
 
 use crate::focus::KeyboardFocus;
+use crate::screenshot::SelectionData;
 use crate::state::{ClientState, Ri3};
 
 impl CompositorHandler for Ri3 {
@@ -268,9 +269,9 @@ impl SeatHandler for Ri3 {
 }
 
 /// Selections a Wayland client sets reach X11 programs; ones X11
-/// programs set (the server's, with `()`) are read through Xwayland.
+/// programs set are read through Xwayland, and a screenshot from `ri3`.
 impl SelectionHandler for Ri3 {
-    type SelectionUserData = ();
+    type SelectionUserData = SelectionData;
 
     fn new_selection(
         &mut self,
@@ -287,9 +288,12 @@ impl SelectionHandler for Ri3 {
         mime_type: String,
         fd: OwnedFd,
         _seat: Seat<Self>,
-        _user_data: &(),
+        data: &SelectionData,
     ) {
-        self.x11_selection_to_wayland(ty, mime_type, fd);
+        match data {
+            SelectionData::X11 => self.x11_selection_to_wayland(ty, mime_type, fd),
+            SelectionData::Screenshot(png) => crate::screenshot::send(png.clone(), fd),
+        }
     }
 }
 

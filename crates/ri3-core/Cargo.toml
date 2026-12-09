@@ -13,6 +13,8 @@ toml.workspace = true
 toml_edit = "0.25"
 # Window rules match app ids and titles by regular expression, as in i3.
 regex = "1"
+# Names of screenshot files, from the local time.
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 
 [lints]
 workspace = true

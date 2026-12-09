@@ -87,6 +87,22 @@ impl TitleText {
         buffer
     }
 
+    /// A picture of `text`, `size` pixels large.
+    pub fn label(
+        &mut self,
+        text: &str,
+        size: (i32, i32),
+        padding: i32,
+        fg: Rgba,
+        bg: Rgba,
+    ) -> MemoryRenderBuffer {
+        let (fonts, cache) = self
+            .fonts
+            .get_or_insert_with(|| (FontSystem::new(), SwashCache::new()));
+        let pixels = rasterize(fonts, cache, text, size.0, size.1, padding, fg, bg);
+        MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None)
+    }
+
     /// Forgets buffers of title bars not drawn since the last call.
     pub fn prune(&mut self) {
         let used: std::collections::HashSet<_> = self.used.drain(..).collect();

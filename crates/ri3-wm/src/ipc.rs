@@ -232,6 +232,11 @@ impl Handler for Ri3 {
 }
 
 impl IpcServer {
+    /// Whether a client's request is running.
+    pub fn is_handling(&self) -> bool {
+        self.handling
+    }
+
     /// Whether some client listens to events of `kind`.
     pub fn has_subscriber(&self, kind: EventKind) -> bool {
         self.clients.values().any(|c| c.conn.is_subscribed(kind))

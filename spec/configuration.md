@@ -396,6 +396,11 @@ xdg-autostart = true        # also start ~/.config/autostart/*.desktop
 - The built-in UIs (bar and others) are not listed here; they start on
   their own unless turned off in their own config section.
 
+## Screenshots
+
+`[screenshot]` sets where screenshots are saved and their names; see
+[File](screenshots.md#file).
+
 ## Xwayland
 
 X11 programs (VirtualBox, older Java and Electron apps, Wine) run

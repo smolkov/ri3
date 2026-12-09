@@ -102,6 +102,7 @@ impl Ri3 {
                 }
                 IdleAction::ScreensOff => {
                     info!("idle: screens off");
+                    self.cancel_screenshot();
                     self.backend.set_screens(false);
                 }
                 IdleAction::ScreensOn => self.backend.set_screens(true),

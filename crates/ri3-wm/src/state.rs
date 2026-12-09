@@ -147,6 +147,7 @@ pub struct Ri3 {
     /// The next key combination goes to `ri3-settings` as a `keys` event.
     pub recording_keys: bool,
     pub lock: crate::lock::SessionLock,
+    pub screenshots: crate::screenshot::Screenshots,
     pub idle: crate::idle::Idle,
     pub logind: crate::logind::Logind,
     pub displays: crate::displays::Displays,
@@ -276,6 +277,7 @@ impl Ri3 {
             settings: crate::settings::SettingsProcess::default(),
             recording_keys: false,
             lock,
+            screenshots: crate::screenshot::Screenshots::default(),
             idle,
             logind: crate::logind::Logind::default(),
             displays: crate::displays::Displays::default(),
@@ -519,6 +521,7 @@ impl Ri3 {
     // ---- outputs -------------------------------------------------------
 
     pub fn add_output(&mut self, output: Output, rect: Rect) {
+        self.cancel_screenshot();
         let name = output.name();
         self.space.map_output(&output, (rect.x, rect.y));
         self.outputs.insert(name.clone(), output);
@@ -530,6 +533,7 @@ impl Ri3 {
     /// Forgets an unplugged output. Its workspaces move to another one;
     /// its panels are asked to close.
     pub fn remove_output(&mut self, output: &Output) {
+        self.cancel_screenshot();
         let name = output.name();
         {
             let map = layer_map_for_output(output);
@@ -738,6 +742,7 @@ impl Ri3 {
             }
             Effect::Notice(notice) => self.notify(&notice)?,
             Effect::Power(action) => self.power(action)?,
+            Effect::Screenshot(s) => self.screenshot(s)?,
             Effect::Theme(t) => self.theme_command(&t)?,
             Effect::Mode(m) => {
                 if !self.config.modes.contains_key(&m) {

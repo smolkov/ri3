@@ -30,6 +30,7 @@ predictable for everyone involved.
 | [0019](0019-wired-network-in-bar-and-panel.md) | Wired network in the bar and the Wi-Fi panel | done |
 | [0020](0020-network-date-time-notifications-pages.md) | Network, Date and time, and Notifications pages | draft |
 | [0021](0021-backup-config-file.md) | A config file of its own for backups | done |
+| [0022](0022-screenshots.md) | Screenshots | done |
 
 
 

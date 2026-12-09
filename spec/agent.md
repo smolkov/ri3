@@ -125,6 +125,7 @@ deny = [
   "ri3_command(reboot)",
   "ri3_command(poweroff)",
   "ri3_command(exec *)",
+  "ri3_command(screenshot *)",
   "shell",
   "read_file(~/.ssh/**)",
   "read_file(~/.gnupg/**)",
@@ -208,7 +209,7 @@ With no `[agent.permissions]` section:
   the `change` side of the settings tools, `read_file`, and MCP tools.
 - **Denied:** `ri3_command(exit)`, `ri3_command(suspend)`,
   `ri3_command(reboot)`, `ri3_command(poweroff)`,
-  `ri3_command(exec *)`, `write_file`,
+  `ri3_command(exec *)`, `ri3_command(screenshot *)`, `write_file`,
   `shell`, `screenshot`.
 
 ### Audit log

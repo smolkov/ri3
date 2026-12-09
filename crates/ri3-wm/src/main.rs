@@ -17,6 +17,7 @@ mod logind;
 mod notices;
 mod render;
 mod runner;
+mod screenshot;
 mod settings;
 mod startup;
 mod state;
@@ -172,6 +173,7 @@ fn run(args: Args) -> Result<(), String> {
     settings::init(&mut state, &handle)?;
     idle::init(&handle)?;
     startup::init(&mut state, &handle)?;
+    screenshot::init(&mut state, &handle)?;
     if args.headless {
         headless::init(&mut state, &handle)?;
     } else if args.nested {

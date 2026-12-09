@@ -22,6 +22,9 @@ enum KeyAction {
     Run(Vec<Command>),
     /// Swallow the key: the release of a key whose press ran a binding.
     Swallow,
+    /// `Escape` or `Enter` while a screenshot is selected.
+    CancelScreenshot,
+    TakeScreenshot,
     /// Ctrl+Alt+F1…F12: switch to another virtual terminal.
     SwitchVt(i32),
 }
@@ -83,6 +86,8 @@ impl Ri3 {
                     warn!("{e}");
                 }
             }
+            Some(KeyAction::CancelScreenshot) => self.cancel_screenshot(),
+            Some(KeyAction::TakeScreenshot) => self.select_output(),
             Some(KeyAction::SwitchVt(vt)) => self.backend.change_vt(vt),
             Some(KeyAction::Swallow) | None => {}
         }
@@ -115,6 +120,19 @@ impl Ri3 {
             return FilterResult::Intercept(KeyAction::SwitchVt(i32::try_from(vt).unwrap_or(1)));
         }
 
+        if self.screenshots.is_selecting() {
+            // No bindings, and nothing for the windows.
+            self.suppressed_keys.insert(code);
+            let name = handle
+                .modified_syms()
+                .first()
+                .map(|&s| xkb::keysym_get_name(s));
+            return FilterResult::Intercept(match name.as_deref() {
+                Some("Escape") => KeyAction::CancelScreenshot,
+                Some("Return" | "KP_Enter") => KeyAction::TakeScreenshot,
+                _ => KeyAction::Swallow,
+            });
+        }
         if self.lock.is_locked() {
             // Locked: no bindings; the keys go to the lock screen.
             return FilterResult::Forward;
@@ -154,6 +172,10 @@ impl Ri3 {
     }
 
     pub fn pointer_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
+        if self.screenshots.is_selecting() {
+            self.select_motion(pos, time);
+            return;
+        }
         let focus = self.surface_under(pos);
         let pointer = self.seat.get_pointer().expect("seat has a pointer");
         pointer.motion(
@@ -231,6 +253,9 @@ impl Ri3 {
     fn on_button<I: InputBackend>(&mut self, event: &I::PointerButtonEvent) {
         let pointer = self.seat.get_pointer().expect("seat has a pointer");
         let state = event.state();
+        if self.select_button(event.button_code(), state) {
+            return;
+        }
         if state == ButtonState::Pressed && self.lock.is_locked() {
             // The keyboard follows the click to that output's lock screen.
             let pos = pointer.current_location();
@@ -279,6 +304,9 @@ impl Ri3 {
     }
 
     fn on_axis<I: InputBackend>(&mut self, event: &I::PointerAxisEvent) {
+        if self.screenshots.is_selecting() {
+            return;
+        }
         let source = event.source();
         let mut frame = AxisFrame::new(Event::time_msec(event)).source(source);
         // `[input] scroll-factor`, which libinput does not have.

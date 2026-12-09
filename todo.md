@@ -24,6 +24,12 @@ by area.
 - [ ] Notifications page and do not disturb (RFC 0020, draft)
 - [x] Wired network in the bar block and the Wi-Fi panel: `LAN` with a
       cable connected, an Ethernet section in the panel (RFC 0019)
+- [x] Screenshots: area selected with the mouse, window or output, to the
+      clipboard or a file (RFC 0022)
+- [ ] Screenshots: the manual tests of RFC 0022 on real screens (TTY,
+      rotated and scaled displays, two displays, paste into programs)
+- [ ] Titles of title bars are cut off at a scale above 1:
+      `title_element` draws its buffer without a source size
 - [ ] Agent and agent panel (`spec/agent.md`, needs an RFC)
 - [x] `ri3-tool`: `init` (default config, session), `import` of i3 and sway
       configs, backup, sync between machines (host file), diff, restore

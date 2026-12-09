@@ -87,7 +87,7 @@ impl Decorations {
 }
 
 /// The four border strips around `content` inside `rect`.
-fn border_strips(rect: Rect, content: Rect) -> [Rect; 4] {
+pub fn border_strips(rect: Rect, content: Rect) -> [Rect; 4] {
     [
         Rect::new(rect.x, rect.y, rect.width, content.y - rect.y),
         Rect::new(
@@ -123,6 +123,9 @@ impl Ri3 {
         if self.lock.is_locked() {
             return self.lock_elements(renderer, output);
         }
+        if let Some(elements) = self.selection_elements(renderer, output) {
+            return elements;
+        }
         let scale = output.current_scale().fractional_scale();
         let windows = self.theme.windows;
         let mut elements = Vec::new();
@@ -155,7 +158,8 @@ impl Ri3 {
                 .map(OutputElement::Surface),
             );
         }
-        elements.extend(layer_elements(renderer, output, above, scale));
+        let hidden = self.screenshots.hidden_layer();
+        elements.extend(layer_elements(renderer, output, above, scale, hidden));
         let local = |r: Rect| Rect::new(r.x - origin.x, r.y - origin.y, r.width, r.height);
 
         // Frames are tiled first, then floating from bottom to top; draw
@@ -198,7 +202,13 @@ impl Ri3 {
             }
         }
         self.titles.prune();
-        elements.extend(layer_elements(renderer, output, &BELOW_WINDOWS, scale));
+        elements.extend(layer_elements(
+            renderer,
+            output,
+            &BELOW_WINDOWS,
+            scale,
+            hidden,
+        ));
         self.decorations.prune();
         elements
     }
@@ -270,12 +280,14 @@ impl Ri3 {
     }
 }
 
-/// Layer surfaces on `layers` (given top down), topmost first.
+/// Layer surfaces on `layers` (given top down), topmost first, without
+/// those of the namespace `hidden`.
 fn layer_elements<R>(
     renderer: &mut R,
     output: &Output,
     layers: &[Layer],
     scale: f64,
+    hidden: Option<&str>,
 ) -> Vec<OutputElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
@@ -285,6 +297,9 @@ where
     let mut out = Vec::new();
     for &layer in layers {
         for surface in map.layers_on(layer).rev() {
+            if hidden == Some(surface.namespace()) {
+                continue;
+            }
             let Some(geo) = map.layer_geometry(surface) else {
                 continue;
             };
