@@ -934,3 +934,30 @@ fn host_file_workspace_tables_merge_key_by_key() {
     assert_eq!(e.line, Some(2));
     assert!(e.file.is_some());
 }
+
+#[test]
+fn the_old_config_name_is_renamed_once() {
+    let dir = std::env::temp_dir().join(format!("ri3-rename-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(FILE_NAME);
+    let old = dir.join(OLD_FILE_NAME);
+    // Nothing there: nothing to do.
+    assert_eq!(rename_old(&path), Ok(None));
+    std::fs::write(&old, "[keys]\nmod = \"Alt\"\n").unwrap();
+    assert_eq!(rename_old(&path), Ok(Some(old.clone())));
+    assert!(!old.exists());
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "[keys]\nmod = \"Alt\"\n"
+    );
+    // Both there: the new one wins, the old one stays.
+    std::fs::write(&old, "old").unwrap();
+    assert_eq!(rename_old(&path), Ok(None));
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
+    // Another name (`--config`) is left alone.
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(rename_old(&dir.join("mine.toml")), Ok(None));
+    assert!(old.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

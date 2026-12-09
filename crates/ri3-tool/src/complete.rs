@@ -12,8 +12,7 @@ use crate::repo::Repo;
 
 /// The repository of the user's config, quietly.
 fn repo(env: &Env) -> Option<Repo> {
-    let text = std::fs::read_to_string(env.config_path()).unwrap_or_default();
-    let settings = ri3_core::config::backup::parse_section(&text).unwrap_or_default();
+    let settings = crate::backup_file::quiet(env);
     let repo = Repo::new(crate::commands::repo_dir(env, &settings), env, false);
     repo.exists().then_some(repo)
 }
@@ -115,8 +114,7 @@ pub fn live_path(c: &OsStr) -> Vec<CompletionCandidate> {
     let Ok(env) = Env::from_process() else {
         return Vec::new();
     };
-    let text = std::fs::read_to_string(env.config_path()).unwrap_or_default();
-    let settings = ri3_core::config::backup::parse_section(&text).unwrap_or_default();
+    let settings = crate::backup_file::quiet(&env);
     let prefix = current(c);
     crate::files::select(&env, &settings, &[])
         .skipped
@@ -143,8 +141,7 @@ pub fn remote(c: &OsStr) -> Vec<CompletionCandidate> {
         let Ok(env) = Env::from_process() else {
             continue;
         };
-        let text = std::fs::read_to_string(env.config_path()).unwrap_or_default();
-        let settings = ri3_core::config::backup::parse_section(&text).unwrap_or_default();
+        let settings = crate::backup_file::quiet(&env);
         let Some(forge) = crate::forge::stored(&env, &settings, kind, Duration::from_secs(1))
         else {
             continue;
@@ -232,8 +229,7 @@ pub fn remove_item(c: &OsStr) -> Vec<CompletionCandidate> {
 }
 
 pub fn remove_item_in(env: &Env, prefix: &str) -> Vec<CompletionCandidate> {
-    let text = std::fs::read_to_string(env.config_path()).unwrap_or_default();
-    let settings = ri3_core::config::backup::parse_section(&text).unwrap_or_default();
+    let settings = crate::backup_file::quiet(env);
     let mut out: Vec<CompletionCandidate> = settings
         .packages
         .debian

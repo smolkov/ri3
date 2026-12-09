@@ -5,9 +5,19 @@ use std::process::Command;
 use clap::{CommandFactory, Parser};
 use ri3_tool::cli::Cli;
 
+/// The binary in an empty home of its own, so no test touches the
+/// user's files.
 fn bin() -> Command {
+    let home = std::env::temp_dir().join(format!("ri3-tool-cli-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&home);
     let mut c = Command::new(env!("CARGO_BIN_EXE_ri3-tool"));
-    c.env_remove("COMPLETE");
+    c.env_remove("COMPLETE")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env_remove("XDG_RUNTIME_DIR")
+        .env_remove(ri3_core::ipc::SOCKET_ENV);
     c
 }
 
@@ -93,7 +103,7 @@ fn flags_parse() {
         "ri3-tool",
         "restore",
         "HEAD~2",
-        "~/.config/ri3/config",
+        "~/.config/ri3/config.toml",
         "--yes",
     ]);
     assert!(cli.is_ok());

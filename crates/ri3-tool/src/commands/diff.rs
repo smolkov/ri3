@@ -39,7 +39,7 @@ pub fn run(ctx: &Ctx, args: &DiffArgs) -> Result<u8> {
         return Err(ToolError::new("`--apply-check` is not supported yet")
             .hint("ri3 does not report the config it loaded; `ri3msg reload` loads the file"));
     }
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let repo = open_repo(ctx, &settings)?;
     if !repo.has_commits() {
         return Err(ToolError::new("there are no backups yet").hint("`ri3-tool backup` makes one"));

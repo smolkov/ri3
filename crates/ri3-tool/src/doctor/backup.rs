@@ -15,7 +15,13 @@ pub fn backup(ctx: &Ctx) -> Check {
         return Check::fail("backup", "git is not installed")
             .manual("install git with the package manager");
     }
-    let settings = backup_settings(ctx);
+    let settings = match backup_settings(ctx) {
+        Ok(s) => s,
+        Err(e) => {
+            return Check::fail("backup", e.message.clone())
+                .manual(e.hint.clone().unwrap_or_default());
+        }
+    };
     let dir = repo_dir(&ctx.env, &settings);
     let mut repo = Repo::new(dir.clone(), &ctx.env, false);
     if !repo.exists() {
@@ -105,7 +111,7 @@ pub fn backup(ctx: &Ctx) -> Check {
 }
 
 pub fn push(ctx: &Ctx) -> Result<()> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let mut repo = crate::commands::open_repo(ctx, &settings)?;
     let remote = settings
         .remote

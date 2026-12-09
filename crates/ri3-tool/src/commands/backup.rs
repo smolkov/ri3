@@ -30,7 +30,7 @@ pub struct Report {
 }
 
 pub fn run(ctx: &Ctx, args: &BackupArgs) -> Result<u8> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let repo = open_repo(ctx, &settings)?;
     let report = backup(
         ctx,

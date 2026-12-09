@@ -5,7 +5,8 @@ marked **(proposal)**.
 
 Built by [RFC 0011](../rfcs/0011-ri3-tool.md), except where marked
 **(later)**. Packages, `backup add` and `backup remove` by
-[RFC 0014](../rfcs/0014-backup-packages-add-remove.md).
+[RFC 0014](../rfcs/0014-backup-packages-add-remove.md). The settings
+in `backup.toml` by [RFC 0021](../rfcs/0021-backup-config-file.md).
 
 `ri3-tool` is a command-line program that keeps the user's desktop
 configuration safe and portable. It sets `ri3` up on a machine:
@@ -114,8 +115,9 @@ dynamic completion (feature `unstable-dynamic`, `CompleteEnv`):
 
 | Path | Holds |
 |------|-------|
+| `$XDG_CONFIG_HOME/ri3/backup.toml` | The backup settings, see [Configuration](#configuration). |
 | `$XDG_DATA_HOME/ri3/backup/` | The backup repository (default; `[backup] repository`). |
-| `<repository>/files/` | The backed-up files, by their path under `$HOME`: `files/.config/ri3/config`. |
+| `<repository>/files/` | The backed-up files, by their path under `$HOME`: `files/.config/ri3/config.toml`. |
 | `<repository>/ri3-backup.toml` | What the backup holds: the list of paths, the `ri3` version, the host that last wrote it, and its package system (`packages-system = "debian"`, on a Debian machine). |
 | `$XDG_STATE_HOME/ri3/tool.log` | One line per `backup`, `sync`, `restore` and `setup`. |
 
@@ -124,10 +126,14 @@ so a broken or missing repository never breaks the desktop.
 
 ## Configuration
 
-A `[backup]` section in the [config](configuration.md). `ri3` itself
-accepts and checks it but does not use it.
+The file `backup.toml` next to the [config](configuration.md):
+`$XDG_CONFIG_HOME/ri3/backup.toml`. `ri3` does not read it. It is under
+`~/.config/ri3/`, so the `ri3` set always backs it up and `sync` carries
+it to the other machines. There is one file for all machines: no host
+file of its own.
 
 ```toml
+# ~/.config/ri3/backup.toml
 [backup]
 repository = "~/.local/share/ri3/backup"   # the default
 remote     = "git@github.com:alice/desktop-config.git"  # optional
@@ -165,6 +171,48 @@ debian = ["alacritty", "ripgrep"]
   whole, without `.git` directories.
 - **Exclude** takes paths and `*` patterns.
 - **Packages** are in [Packages](#packages).
+- **The file** holds only `[backup]` and its tables; another top-level
+  key or table rejects it with its line. A missing or empty file is the
+  defaults. An invalid file is an error, with path, line and reason, of
+  every command that needs it; `import` and the other `doctor` checks
+  still run. An invalid `ri3` config does not stop reading it.
+- **Written** by `backup add`, `backup remove`, `remote` and `setup`,
+  through `ri3_core::config::edit` (comments and order kept, the result
+  checked with the checks of this file). `ri3` is not told to reload.
+
+### Backup settings in the config
+
+Before [RFC 0021](../rfcs/0021-backup-config-file.md) the `[backup]`
+section was in the config. There is no fallback to it:
+
+- **`ri3`** skips a `[backup]` in the config or a host file, with a
+  warning in the log and the `reload` notice, so its content can never
+  reject the config.
+- **`ri3-tool`** stops every command that needs the backup settings
+  (`backup` and its subcommands, `status`, `diff`, `log`, `restore`,
+  `sync`, `setup`, `remote`, `login`, `init` step 5), before it changes
+  anything, while the config still has `[backup]`: "the config still
+  has [backup]; …", with the hint `ri3-tool doctor config --fix`. Using
+  the defaults instead would back up less, and `backup` drops from
+  `files/` what is no longer listed.
+- **Moving.** `doctor config --fix` cuts the `[backup]` table and its
+  sub-tables out of the config, with the comments directly above and
+  inside them, and checks that the two parts hold exactly what the
+  config held. A missing `backup.toml` is created with a first comment
+  line, one without `[backup]` gets the section appended. One that has
+  its own `[backup]` keeps it: the config's is only removed, after the
+  question "Drop the config's [backup]?" when the two differ, which
+  `--yes` does not answer. `backup.toml` is written first, then the
+  config; when the config cannot be written, `backup.toml` is put back.
+  Then `ri3` reloads. `--dry-run` shows both changes.
+- **Restoring an old backup.** [`restore`](#restore), and so
+  [`setup`](#setup), move a `[backup]` that came back with the restored
+  config the same way, and say so.
+- **A host file** with `[backup]`: `doctor config` names it; its
+  entries belong to one machine, so they are moved by hand.
+- **Older `ri3-tool`** on another machine reads `[backup]` only from
+  the config. After a `sync` it finds none and backs up with the
+  defaults. Update `ri3-tool` on every machine before moving.
 
 ## Packages
 
@@ -173,13 +221,13 @@ installs the programs on a new machine, not only their config files.
 
 - **Names only**, no versions and no source, so the list does not
   depend on the apt repository or the release a machine runs. It is in
-  the config, which is always backed up.
+  `backup.toml`, which is always backed up.
 - `[backup.packages]` is a table of package systems. Only `debian` is
   read: a list of names. Another key loads with a warning ("not
   supported yet"), so a config shared with a machine of another
   distribution still loads. A name must match Debian's rule
   `[a-z0-9][a-z0-9+.-]+`, with an optional `:<arch>`; anything else
-  rejects the config with the line, so no name can reach `apt-get` as
+  rejects `backup.toml` with the line, so no name can reach `apt-get` as
   an option. A name listed twice is a warning.
 - **Debian** is a machine whose `/etc/os-release` has `ID=debian`, or
   `debian` in `ID_LIKE` (Ubuntu and other derivatives), with
@@ -257,7 +305,7 @@ will take, files with their paths, and asks once; then it runs them in
 this order. A step that is already done is skipped, so `init` can run
 again at any time and only does what is missing.
 
-1. **Default config.** With no file at `$XDG_CONFIG_HOME/ri3/config`,
+1. **Default config.** With no file at `$XDG_CONFIG_HOME/ri3/config.toml`,
    writes one:
    - Generated from the defaults in `ri3-core`, the same values `ri3`
      uses with an empty file, so it never goes out of date. Every
@@ -281,6 +329,10 @@ again at any time and only does what is missing.
    - When an i3 or sway config is found, `init` asks whether to
      [import](#import) it instead; yes writes the imported config in
      place of the default one.
+   - With no `backup.toml`, writes the default one: every key with its
+     default, commented out. An existing file is kept, also with
+     `--force`. Not written while the config still has `[backup]`
+     ([`doctor --fix`](#backup-settings-in-the-config) moves it there).
 2. **User files**, under `$HOME`:
    `$XDG_CONFIG_HOME/xdg-desktop-portal/ri3-portals.conf`, so screen
    sharing and file dialogs work, and the shell completion as
@@ -366,7 +418,7 @@ without writing it again.
   `default_orientation`, `workspace_layout`; sway `seat`, `swaybg`,
   `output * bg`, and anything else `ri3` has no setting for.
 - **Where the result goes.**
-  - No `ri3` config yet: written to `$XDG_CONFIG_HOME/ri3/config`.
+  - No `ri3` config yet: written to `$XDG_CONFIG_HOME/ri3/config.toml`.
   - A config exists: the import is written to `config.imported` next
     to it, and the diff against the current one shown. `--replace`
     puts it in place of the config, after a [backup](#backup) when a
@@ -495,7 +547,7 @@ that is still covered by a set or a listed directory is added to
 `exclude`. A path not backed up: "is not backed up". Missing paths are
 taken, so a file deleted live can still be taken off the list. The file
 stays in the older backups; the next `backup` drops it from `files/`.
-`remove` of `~/.config/ri3/config` or `~/.config/ri3/` is refused: the
+`remove` of `~/.config/ri3/config.toml` or `~/.config/ri3/` is refused: the
 `ri3` set is always on.
 
 **`remove` of a package.** Takes the name out of the list. It never
@@ -505,12 +557,12 @@ uninstalls anything.
 handled, and the exit code is 1. A note (already listed, not backed up)
 is not an error.
 
-**Writing the config.** Through `ri3_core::config::edit`: comments and
-the order of the lists stay, a new item is laid out like the last one,
-the result is checked like `reload`, and the host file is never
-touched. `add` and `remove` change the config only; `--now` runs
-`backup` after. `--dry-run` prints what each argument was taken as and
-the change of the config as a diff.
+**Writing `backup.toml`.** Through `ri3_core::config::edit`: comments
+and the order of the lists stay, a new item is laid out like the last
+one, and the result is checked with the checks of `backup.toml`. `add`
+and `remove` change `backup.toml` only; `--now` runs `backup` after.
+`--dry-run` prints what each argument was taken as and the change of
+`backup.toml` as a diff.
 
 ### diff and status
 
@@ -537,7 +589,10 @@ the change of the config as a diff.
    the push, so the current state is never lost.
 3. Copies the files from `<rev>` to their places, creating directories.
    A file that exists live but not in `<rev>` is left alone, unless
-   `--delete`. Then backs up again with the message
+   `--delete`. A restored config with a `[backup]` section has it
+   moved to `backup.toml`, see
+   [Backup settings in the config](#backup-settings-in-the-config).
+   Then backs up again with the message
    `restore of <rev> (<short commit>)`, and pushes as `backup` does, so
    the repository's newest backup is the live state and
    `restore HEAD~1` undoes the restore.
@@ -546,7 +601,7 @@ the change of the config as a diff.
 5. Sends `reload` to `ri3` when the session runs.
 
 `<path>…` restores only those files, such as
-`ri3-tool restore HEAD~3 ~/.config/ri3/config`.
+`ri3-tool restore HEAD~3 ~/.config/ri3/config.toml`.
 
 `restore --packages` restores no file: it installs the listed packages
 missing here, as [Packages](#packages) says. `restore` without it
@@ -564,7 +619,7 @@ machine is ready to log in to `ri3` with the user's own config.
 3. Runs `restore` of the newest backup, with the same safety backup of
    what is replaced. A backup without a `ri3` config gets the default
    config of `init` step 1.
-4. Sets `[backup] remote` in the restored config if it was not there,
+4. Sets `[backup] remote` in `backup.toml` if it was not there,
    and writes an empty [host file](configuration.md#host-file) for this
    machine when the backup has none.
 5. Installs the listed packages missing here, as `restore --packages`
@@ -663,7 +718,7 @@ and a fix: one `ri3-tool` can do, or a command for the user to run.
 
 | Check | Looks at | Fix with `--fix` |
 |-------|----------|------------------|
-| `config` | The config parses and passes the checks `reload` makes; line and reason of each error. | Offers the newest backup whose config is valid: shows its `diff` and restores the config only, after the safety backup of [restore](#restore). |
+| `config` | The config parses and passes the checks `reload` makes; line and reason of each error. A `[backup]` section still in the config fails; one in the host file warns. | Offers the newest backup whose config is valid: shows its `diff` and restores the config only, after the safety backup of [restore](#restore). Moves a `[backup]` section to `backup.toml` (see [Backup settings in the config](#backup-settings-in-the-config)). |
 | `themes` | Every file in `themes/` loads; names that clash with built-in themes. | None; names the file and the error. |
 | `bindings` | Key bindings that run an unknown command, or `exec` a program not on `PATH`. | None; lists them. |
 | `programs` | `ri3`, `ri3msg` and each built-in UI is on `PATH` and of the same version as `ri3-tool`. | None; prints the install command: `sudo apt install ./ri3_<version>-1_<arch>.deb` when a package installed `ri3` (its `/usr/share/wayland-sessions/ri3.desktop` is there), else `ci/install.sh`. |

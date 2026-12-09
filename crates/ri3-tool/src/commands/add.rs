@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 
 use ri3_core::config::Backup;
 use ri3_core::config::backup::{SETS, valid_debian_name};
-use ri3_core::config::edit::{self, ConfigFile, Edit};
+use ri3_core::config::edit::{self, Edit};
 
 use crate::cli::AddArgs;
 use crate::ctx::{Ctx, Env};
@@ -363,15 +363,9 @@ pub fn run(ctx: &Ctx, args: &AddArgs, action: Action) -> Result<u8> {
             "unsupported: packages are supported only on Debian and systems based on it",
         ));
     }
-    let file = ConfigFile {
-        path: ctx.env.config_path(),
-        host: ctx.env.host_path(),
-    };
-    let text = file.read()?;
-    let settings = ri3_core::config::backup::parse_section(&text).map_err(|e| {
-        ToolError::new(format!("{}: {e}", ctx.env.tilde(&file.path)))
-            .hint("fix the line named, then run the command again")
-    })?;
+    let (settings, _) = crate::backup_file::load(&ctx.env)?;
+    let text = crate::backup_file::text(&ctx.env)?;
+    let path = ctx.env.backup_path();
     let old = Lists::of(&settings);
     let mut lists = old.clone();
     let mut report = Report::default();
@@ -410,16 +404,16 @@ pub fn run(ctx: &Ctx, args: &AddArgs, action: Action) -> Result<u8> {
     let changes = edits(&text, &old, &lists)?;
     if ctx.ui.dry_run {
         if changes.is_empty() {
-            ctx.ui.say("The config would not change.");
+            ctx.ui
+                .say(format!("{} would not change.", ctx.env.tilde(&path)));
         } else {
             let new = edit::apply(&text, &changes)?;
             ctx.ui
-                .say(format!("Would change {}:", ctx.env.tilde(&file.path)));
+                .say(format!("Would change {}:", ctx.env.tilde(&path)));
             ctx.ui.say(crate::system::line_diff(&text, &new).trim_end());
         }
     } else if !changes.is_empty() {
-        // `ri3` does not use `[backup]`: nothing to reload.
-        file.change(&changes, || Ok(()))?;
+        crate::backup_file::change(&ctx.env, &changes)?;
     }
     print_report(ctx, &report, action);
     if args.now && report.changed() && !ctx.ui.dry_run {

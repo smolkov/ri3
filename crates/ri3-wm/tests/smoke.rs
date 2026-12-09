@@ -252,7 +252,12 @@ fn first_start_writes_the_default_config() {
     let path = ri3.runtime.join("config");
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.starts_with("# ri3 config."), "{text}");
-    assert!(text.contains("# max-size = \"1MiB\""), "{text}");
+    // Written to the end; the backup settings are not in it.
+    assert!(
+        text.contains("# [theme.lock] change single colours"),
+        "{text}"
+    );
+    assert!(!text.contains("[backup"), "{text}");
     drop(ri3);
 
     // A second start leaves the user's file alone.

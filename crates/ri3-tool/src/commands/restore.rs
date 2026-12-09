@@ -13,11 +13,11 @@ use crate::repo::{FILES, Repo};
 
 pub fn run(ctx: &Ctx, args: &RestoreArgs) -> Result<u8> {
     if args.packages {
-        let settings = crate::packages::settings(ctx);
+        let settings = crate::packages::settings(ctx)?;
         crate::packages::install_missing(ctx, &settings.packages.debian, true)?;
         return Ok(0);
     }
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let repo = open_repo(ctx, &settings)?;
     if !repo.has_commits() {
         return Err(ToolError::new("there are no backups yet").hint("`ri3-tool backup` makes one"));
@@ -106,9 +106,16 @@ pub fn restore(
         files::write_file(&live, &data, files::executable(&from))?;
     }
     super::log_action(&ctx.env, &format!("restore of {rev} ({short})"));
+    // A backup made before `backup.toml` has `[backup]` in the config.
+    if crate::backup_file::move_section(ctx)? != crate::backup_file::Moved::Nothing {
+        ctx.ui.say(format!(
+            "The restored config had [backup]: moved it to {}.",
+            ctx.env.tilde(&ctx.env.backup_path())
+        ));
+    }
     // The restored state as the newest backup, so `restore HEAD~1`
     // undoes this restore.
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     backup::backup(
         ctx,
         repo,

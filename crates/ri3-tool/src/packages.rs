@@ -152,20 +152,15 @@ impl Debian {
     }
 }
 
-/// The `[backup]` settings with their warnings shown, for the commands
+/// The backup settings with their warnings shown, for the commands
 /// that use the package list.
-pub fn settings(ctx: &Ctx) -> Backup {
-    let path = ctx.env.config_path();
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    match ri3_core::config::backup::parse_section_warnings(&text) {
-        Ok((b, warnings)) => {
-            for w in warnings {
-                ctx.ui.warn(format!("{}: {w}", ctx.env.tilde(&path)));
-            }
-            b
-        }
-        Err(_) => crate::commands::backup_settings(ctx),
+pub fn settings(ctx: &Ctx) -> crate::error::Result<Backup> {
+    let (b, warnings) = crate::backup_file::load(&ctx.env)?;
+    let path = ctx.env.tilde(&ctx.env.backup_path());
+    for w in warnings {
+        ctx.ui.warn(format!("{path}: {w}"));
     }
+    Ok(b)
 }
 
 /// The `apt-get` command that installs `names`.

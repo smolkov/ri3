@@ -67,6 +67,8 @@ pub enum Repair {
     WritePortals,
     Push,
     InstallPackages,
+    /// Move `[backup]` from the config to `backup.toml`.
+    MoveBackup,
 }
 
 /// How to fix what a check found.
@@ -233,6 +235,16 @@ fn print(ctx: &Ctx, c: &Check) {
 fn repair(ctx: &Ctx, r: &Repair) -> Result<bool> {
     match r {
         Repair::RestoreConfig(rev) => config::restore_config(ctx, rev).map(|()| true),
+        Repair::MoveBackup => crate::backup_file::move_section(ctx).map(|m| {
+            if m != crate::backup_file::Moved::Nothing {
+                ctx.ui.say(format!(
+                    "moved [backup] from {} to {}",
+                    ctx.env.tilde(&ctx.env.config_path()),
+                    ctx.env.tilde(&ctx.env.backup_path())
+                ));
+            }
+            true
+        }),
         Repair::InstallSession => {
             let f = crate::system::session_file(ctx)?
                 .ok_or_else(|| ToolError::new("a package installed the session file"))?;
@@ -257,7 +269,7 @@ fn repair(ctx: &Ctx, r: &Repair) -> Result<bool> {
         }
         Repair::Push => backup::push(ctx).map(|()| false),
         Repair::InstallPackages => {
-            let listed = crate::commands::backup_settings(ctx).packages.debian;
+            let listed = crate::commands::backup_settings(ctx)?.packages.debian;
             crate::packages::install_missing(ctx, &listed, false).map(|_| false)
         }
     }
@@ -265,7 +277,13 @@ fn repair(ctx: &Ctx, r: &Repair) -> Result<bool> {
 
 /// The `packages` check: every listed package is installed here.
 fn packages(ctx: &Ctx) -> Check {
-    let listed = crate::commands::backup_settings(ctx).packages.debian;
+    let listed = match crate::commands::backup_settings(ctx) {
+        Ok(s) => s.packages.debian,
+        Err(e) => {
+            return Check::fail("packages", e.message.clone())
+                .manual(e.hint.clone().unwrap_or_default());
+        }
+    };
     if listed.is_empty() {
         return Check::ok("packages", "no packages listed");
     }

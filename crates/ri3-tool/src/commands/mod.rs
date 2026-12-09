@@ -23,22 +23,10 @@ use crate::error::{Result, ToolError};
 use crate::files::{self, Entry};
 use crate::repo::{FILES, Repo};
 
-/// The `[backup]` settings, from the config even when the rest of it has
-/// an error; the defaults when the section itself has one, with a
-/// warning.
-pub fn backup_settings(ctx: &Ctx) -> Backup {
-    let path = ctx.env.config_path();
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    match ri3_core::config::backup::parse_section(&text) {
-        Ok(b) => b,
-        Err(e) => {
-            ctx.ui.warn(format!(
-                "{}: {e}; using the default [backup] settings",
-                ctx.env.tilde(&path)
-            ));
-            Backup::default()
-        }
-    }
+/// The backup settings from `backup.toml`; an error when it has one, or
+/// when the config still has a `[backup]` section.
+pub fn backup_settings(ctx: &Ctx) -> Result<Backup> {
+    crate::backup_file::load(&ctx.env).map(|(b, _)| b)
 }
 
 /// The repository's directory.
@@ -263,8 +251,8 @@ pub fn plan(env: &Env, selected: &[Entry], base: &Path) -> Vec<Change> {
     out
 }
 
-/// Turns what the user typed (`~/.config/ri3/config`, an absolute path,
-/// or `.config/ri3/config`) into a rel.
+/// Turns what the user typed (`~/.config/ri3/config.toml`, an absolute path,
+/// or `.config/ri3/config.toml`) into a rel.
 pub fn rel_arg(env: &Env, arg: &str) -> Result<String> {
     let p = if arg.starts_with('~') || arg.starts_with('/') {
         env.expand(arg)

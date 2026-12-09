@@ -4,7 +4,8 @@ mod common;
 
 use common::{Home, bare};
 
-const CONFIG: &str = ".config/ri3/config";
+const CONFIG: &str = ".config/ri3/config.toml";
+const BACKUP: &str = ".config/ri3/backup.toml";
 
 /// Machine `a` with a remote, machine `b` set up from it.
 fn two(name: &str) -> (Home, Home, String) {
@@ -17,7 +18,8 @@ fn two(name: &str) -> (Home, Home, String) {
     a.ok("init --yes --no-system");
     let out = a.ok(&format!("remote set {remote}"));
     assert!(out.contains("Pushed the backups"), "{out}");
-    assert!(a.read(CONFIG).contains(&format!("remote = \"{remote}\"")));
+    assert!(a.read(BACKUP).contains(&format!("remote = \"{remote}\"")));
+    assert!(!a.read(CONFIG).contains("[backup"));
     let b = a.sibling("b", "b");
     let out = b.ok(&format!("setup --yes --no-system {remote}"));
     assert!(out.contains("Cloned"), "{out}");
@@ -28,7 +30,8 @@ fn two(name: &str) -> (Home, Home, String) {
 fn setup_restores_and_writes_this_machine_s_host_file() {
     let (a, b, remote) = two("setup");
     assert_eq!(b.read(CONFIG), a.read(CONFIG));
-    assert!(b.read(CONFIG).contains(&remote));
+    assert_eq!(b.read(BACKUP), a.read(BACKUP));
+    assert!(b.read(BACKUP).contains(&remote));
     // a's host file stays a's.
     assert!(!b.path(".config/ri3/hosts/a.toml").exists());
     assert!(b.path(".config/ri3/hosts/b.toml").exists());
@@ -84,7 +87,7 @@ fn conflicts_ours_and_theirs() {
     let (r, out) = b.run("sync");
     let e = r.unwrap_err();
     assert!(e.contains("changed here and on another machine"), "{e}");
-    assert!(out.contains("~/.config/ri3/config"), "{out}");
+    assert!(out.contains("~/.config/ri3/config.toml"), "{out}");
     // Nothing changed: the live file is b's, the repository as after its backup.
     assert!(b.read(CONFIG).contains("# b was here"));
     assert!(!b.path(".local/share/ri3/backup/.git/rebase-merge").exists());

@@ -2,7 +2,7 @@
 //! remote. See `spec/tool.md`, "remote and login".
 
 use ri3_core::config::Backup;
-use ri3_core::config::edit::{ConfigFile, Edit};
+use ri3_core::config::edit::Edit;
 
 use super::{backup_settings, open_repo};
 use crate::cli::{CreateArgs, ForgeKind, RemoteAction, RemoteArgs};
@@ -12,7 +12,7 @@ use crate::forge::{self, Forge};
 use crate::repo::{PushResult, Repo};
 
 pub fn run(ctx: &Ctx, args: &RemoteArgs) -> Result<u8> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     match &args.action {
         RemoteAction::Github(a) => create(ctx, &settings, ForgeKind::Github, a, None),
         RemoteAction::Gitlab(a) => create(ctx, &settings, ForgeKind::Gitlab, a, None),
@@ -99,17 +99,9 @@ pub fn use_remote(ctx: &Ctx, settings: &Backup, repo: &mut Repo, url: Option<&st
         Some(u) => Edit::set(&["backup", "remote"], u),
         None => Edit::remove(&["backup", "remote"]),
     };
-    let file = ConfigFile {
-        path: ctx.env.config_path(),
-        host: ctx.env.host_path(),
-    };
-    file.change(&[edit], || match super::reload(&ctx.env) {
-        None | Some(Ok(())) => Ok(()),
-        Some(Err(e)) => Err(e.to_string()),
-    })
-    .map_err(|e| {
-        ToolError::new(format!("cannot write [backup] remote: {e}"))
-            .hint("fix the config first; `ri3-tool doctor config` shows the error")
+    crate::backup_file::change(&ctx.env, &[edit]).map_err(|e| {
+        ToolError::new(format!("cannot write [backup] remote: {}", e.message))
+            .hint("fix backup.toml first; `ri3-tool doctor backup` shows the error")
     })?;
     repo.set_origin(url)?;
     // The config with its new remote is part of the backup.
@@ -118,7 +110,7 @@ pub fn use_remote(ctx: &Ctx, settings: &Backup, repo: &mut Repo, url: Option<&st
             Some(u) => format!("remote {u}"),
             None => "no remote".to_owned(),
         };
-        let settings = super::backup_settings(ctx);
+        let settings = super::backup_settings(ctx)?;
         super::backup::backup(
             ctx,
             repo,
@@ -233,7 +225,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.to_string().contains("exists"), "{e}");
-        let config = std::fs::read_to_string(d.join(".config/ri3/config")).unwrap();
+        let config = std::fs::read_to_string(d.join(".config/ri3/config.toml")).unwrap();
         assert!(!config.contains("\nremote = "), "{config}");
         let _ = std::fs::remove_dir_all(&d);
     }

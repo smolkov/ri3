@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use ri3_core::config::{Config, MachineDefaults, defaults_toml};
+use ri3_core::config::{Config, MachineDefaults, backup_defaults_toml, defaults_toml};
 
 use super::backup::{self, Options};
 use super::{backup_settings, repo_dir, today};
@@ -104,6 +104,8 @@ struct Plan {
     /// The old config moved aside (`--force`).
     backup_old: Option<PathBuf>,
     host_file: Option<(PathBuf, String)>,
+    /// The default `backup.toml`.
+    backup_file: Option<(PathBuf, String)>,
     portals: Option<PathBuf>,
     completion: Option<crate::cli::Shell>,
     system: Vec<(SystemFile, bool)>,
@@ -169,6 +171,12 @@ pub fn run_with(ctx: &Ctx, args: &InitArgs, confirmed: bool) -> Result<u8> {
         };
         plan.host_file = Some((host_path, text));
     }
+    let backup_path = ctx.env.backup_path();
+    let old_config = std::fs::read_to_string(&config_path).unwrap_or_default();
+    // With `[backup]` still in the config, `doctor --fix` moves it there.
+    if !backup_path.exists() && !ri3_core::config::backup::config_has_section(&old_config) {
+        plan.backup_file = Some((backup_path, backup_defaults_toml()));
+    }
     // Step 2: user files.
     plan.portals = portals_needed(ctx);
     plan.completion = completion_needed(ctx);
@@ -185,10 +193,15 @@ pub fn run_with(ctx: &Ctx, args: &InitArgs, confirmed: bool) -> Result<u8> {
         plan.activate = !system::activated(ctx);
     }
     // Step 5: the repository.
-    let settings = backup_settings(ctx);
-    let repo_path = repo_dir(&ctx.env, &settings);
-    if !args.no_backup && !repo_path.join(".git").exists() {
-        plan.repo = Some(repo_path.clone());
+    let repo_path = if args.no_backup {
+        None
+    } else {
+        Some(repo_dir(&ctx.env, &backup_settings(ctx)?))
+    };
+    if let Some(r) = &repo_path
+        && !r.join(".git").exists()
+    {
+        plan.repo = Some(r.clone());
     }
 
     let steps = describe(ctx, &plan);
@@ -211,8 +224,11 @@ pub fn run_with(ctx: &Ctx, args: &InitArgs, confirmed: bool) -> Result<u8> {
         }
         apply(ctx, &plan, &config_path)?;
     }
-    if !args.no_backup && plan.repo.is_none() && repo_path.join(".git").exists() {
-        check_repo(ctx, &repo_path);
+    if let Some(r) = &repo_path
+        && plan.repo.is_none()
+        && r.join(".git").exists()
+    {
+        check_repo(ctx, r);
     }
     // Step 6: check.
     let summary = crate::doctor::summary(ctx);
@@ -289,6 +305,9 @@ fn describe(ctx: &Ctx, plan: &Plan) -> Vec<String> {
     if let Some((p, _)) = &plan.host_file {
         s.push(format!("write   {}  (this machine's settings)", t(p)));
     }
+    if let Some((p, _)) = &plan.backup_file {
+        s.push(format!("write   {}  (backup settings)", t(p)));
+    }
     if let Some(p) = &plan.portals {
         s.push(format!("write   {}", t(p)));
     }
@@ -324,6 +343,9 @@ fn show_contents(ctx: &Ctx, plan: &Plan) {
     if let Some((p, text)) = &plan.host_file {
         show(ctx.env.tilde(p), text);
     }
+    if let Some((p, text)) = &plan.backup_file {
+        show(ctx.env.tilde(p), text);
+    }
     if let Some(p) = &plan.portals {
         show(ctx.env.tilde(p), system::PORTALS);
     }
@@ -343,6 +365,9 @@ fn apply(ctx: &Ctx, plan: &Plan, config_path: &std::path::Path) -> Result<()> {
         ctx.ui.say(format!("Wrote {}.", ctx.env.tilde(config_path)));
     }
     if let Some((p, text)) = &plan.host_file {
+        files::write_file(p, text.as_bytes(), false)?;
+    }
+    if let Some((p, text)) = &plan.backup_file {
         files::write_file(p, text.as_bytes(), false)?;
     }
     if let Some(p) = &plan.portals {
@@ -380,7 +405,7 @@ pub fn create_repo(ctx: &Ctx, dir: &std::path::Path) -> Result<Repo> {
     }
     let mut repo = Repo::new(dir.to_owned(), &ctx.env, ctx.ui.interactive);
     repo.init()?;
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     backup::backup(
         ctx,
         &repo,

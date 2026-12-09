@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use common::Home;
 
-const CONFIG: &str = ".config/ri3/config";
+const CONFIG: &str = ".config/ri3/config.toml";
 
 fn init(home: &Home) -> String {
     home.ok("init --yes --no-system")
@@ -16,7 +16,7 @@ fn init(home: &Home) -> String {
 fn init_writes_the_config_the_host_file_and_the_repository_once() {
     let h = Home::new("init", "laptop");
     let out = init(&h);
-    assert!(out.contains("write   ~/.config/ri3/config"), "{out}");
+    assert!(out.contains("write   ~/.config/ri3/config.toml"), "{out}");
     assert!(out.contains("hosts/laptop.toml"), "{out}");
     assert!(out.contains("create  ~/.local/share/ri3/backup"), "{out}");
     let config = h.read(CONFIG);
@@ -42,7 +42,10 @@ fn init_writes_the_config_the_host_file_and_the_repository_once() {
         h.git(&["log", "--format=%s"])
             .starts_with("first backup laptop")
     );
-    assert!(h.git(&["ls-files"]).contains("files/.config/ri3/config"));
+    assert!(
+        h.git(&["ls-files"])
+            .contains("files/.config/ri3/config.toml")
+    );
     // Again: nothing to do, nothing changed.
     let before = h.read(CONFIG);
     let out = init(&h);
@@ -76,7 +79,7 @@ fn init_without_yes_and_without_a_terminal_changes_nothing() {
 fn init_dry_run_shows_the_content() {
     let h = Home::new("dry", "laptop");
     let out = h.ok("init --dry-run --no-system");
-    assert!(out.contains("--- ~/.config/ri3/config"), "{out}");
+    assert!(out.contains("--- ~/.config/ri3/config.toml"), "{out}");
     assert!(!h.path(CONFIG).exists());
 }
 
@@ -96,7 +99,7 @@ fn backups_changes_removals_and_modes() {
     .unwrap();
     assert_eq!(h.run("status").0, Ok(3));
     let out = h.ok("backup -m new-mod");
-    assert!(out.contains("M  ~/.config/ri3/config"), "{out}");
+    assert!(out.contains("M  ~/.config/ri3/config.toml"), "{out}");
     assert!(out.contains("A  ~/.config/ri3/scripts/x.sh"), "{out}");
     assert_eq!(h.git(&["log", "-1", "--format=%s"]).trim(), "new-mod");
     let tree = h.git(&["ls-tree", "-r", "HEAD", "files/.config/ri3/scripts/x.sh"]);
@@ -150,16 +153,16 @@ fn diff_and_restore() {
     let (code, out) = h.run("diff");
     assert_eq!(code, Ok(3));
     assert!(out.contains("+mod = \"Alt\""), "{out}");
-    assert!(out.contains("a/.config/ri3/config"), "{out}");
-    let (code, out) = h.run("diff --stat ~/.config/ri3/config");
+    assert!(out.contains("a/.config/ri3/config.toml"), "{out}");
+    let (code, out) = h.run("diff --stat ~/.config/ri3/config.toml");
     assert_eq!(code, Ok(3));
-    assert!(out.contains(".config/ri3/config"), "{out}");
+    assert!(out.contains(".config/ri3/config.toml"), "{out}");
     h.ok("backup -m alt");
     assert_eq!(h.run("diff").0, Ok(0));
     assert_eq!(h.run("diff HEAD~1..HEAD").0, Ok(3));
     // Restore the first backup: the current state is kept first.
     let out = h.ok("restore --yes HEAD~1");
-    assert!(out.contains("M  ~/.config/ri3/config"), "{out}");
+    assert!(out.contains("M  ~/.config/ri3/config.toml"), "{out}");
     assert_eq!(h.read(CONFIG), original);
     let log = h.git(&["log", "--format=%s"]);
     let subjects: Vec<&str> = log.lines().collect();
@@ -202,7 +205,7 @@ fn restore_of_one_file_and_delete() {
 #[test]
 fn secrets_are_never_backed_up() {
     let h = Home::new("secrets", "laptop");
-    h.write(".config/ri3/config", "");
+    h.write(".config/ri3/config.toml", "");
     h.write(".config/ri3/id_rsa", "x");
     h.write(".config/ri3/api.pem", "x");
     h.write(".config/ri3/github-token", "x");
@@ -215,7 +218,10 @@ fn secrets_are_never_backed_up() {
     );
     h.write(".config/ri3/big", &"x".repeat(2 << 20));
     h.write(".ssh/config", "Host x\n");
-    h.write(".config/ri3/config", "[backup]\npaths = [\"~/.ssh/\"]\n");
+    h.write(
+        ".config/ri3/backup.toml",
+        "[backup]\npaths = [\"~/.ssh/\"]\n",
+    );
     let out = init(&h);
     let files = h.git(&["ls-files"]);
     for name in [
@@ -237,7 +243,7 @@ fn secrets_are_never_backed_up() {
     h.ok("backup --allow ~/.config/ri3/keys.toml");
     assert!(h.git(&["ls-files"]).contains("keys.toml"));
     h.write(
-        ".config/ri3/config",
+        ".config/ri3/backup.toml",
         "[backup]\npaths = [\"~/.ssh/\"]\n# x\n",
     );
     h.ok("backup");
@@ -258,7 +264,7 @@ fn an_invalid_config_is_backed_up_with_a_warning() {
         "{out}"
     );
     assert!(
-        h.git(&["show", "HEAD:files/.config/ri3/config"])
+        h.git(&["show", "HEAD:files/.config/ri3/config.toml"])
             .contains("Nope")
     );
 }
@@ -273,7 +279,7 @@ fn sets_and_paths() {
     h.write(".config/nvim/plugin/packer_compiled.lua", "x\n");
     h.write(".config/nvim/a.log", "x\n");
     h.write(
-        CONFIG,
+        ".config/ri3/backup.toml",
         "[backup]\nsets = [\"terminal\"]\npaths = [\"~/.config/nvim/\"]\n\
          exclude = [\"~/.config/nvim/plugin/packer_compiled.lua\", \"*.log\"]\n",
     );
@@ -299,4 +305,21 @@ fn json_output() {
     let out = h.ok("log --json");
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v[0]["host"], "laptop");
+}
+
+#[test]
+fn the_old_config_name_is_renamed() {
+    let h = Home::new("rename", "laptop");
+    h.write(".config/ri3/config", "[keys]\nmod = \"Alt\"\n");
+    let out = h.ok("init --yes --no-system");
+    assert!(
+        out.contains("Renamed ~/.config/ri3/config to ~/.config/ri3/config.toml."),
+        "{out}"
+    );
+    assert!(!h.path(".config/ri3/config").exists());
+    assert_eq!(h.read(CONFIG), "[keys]\nmod = \"Alt\"\n");
+    assert!(
+        h.git(&["ls-files"])
+            .contains("files/.config/ri3/config.toml")
+    );
 }

@@ -1,6 +1,7 @@
-//! The commented default config that `ri3-tool init` writes: every
-//! section and key with its default value, commented out, from the same
-//! values [`Config::default`] has, so it never goes out of date.
+//! The commented default config and `backup.toml` that `ri3-tool init`
+//! writes: every section and key with its default value, commented out,
+//! from the same values [`Config::default`] and [`Backup::default`] have,
+//! so they never go out of date.
 //! See `spec/tool.md`, "init".
 
 use std::fmt::Write as _;
@@ -9,7 +10,7 @@ use std::path::Path;
 
 use super::backup::{DEFAULT_MAX_SIZE, SETS};
 use super::bar::Block;
-use super::{Config, DEFAULT_BINDINGS};
+use super::{Backup, Config, DEFAULT_BINDINGS};
 
 /// What `init` sets from the machine; `None` leaves the default,
 /// commented out.
@@ -291,11 +292,22 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     line(&format!("# font = {}", q(&font(&t.font))));
     line("# [theme.palette], [theme.windows], [theme.bar], [theme.panels] and");
     line("# [theme.lock] change single colours on top of the theme.");
-    line("");
+    o
+}
 
-    let bk = super::Backup::default();
+/// The default `backup.toml`, commented.
+pub fn backup_defaults_toml() -> String {
+    let bk = Backup::default();
+    let mut o = String::new();
+    let mut line = |s: &str| {
+        o.push_str(s);
+        o.push('\n');
+    };
+    line("# ri3-tool backup settings; ri3 itself does not read this file.");
+    line("# Every key below shows its default value, commented out.");
+    line("");
     line("[backup]");
-    line("# For ri3-tool. The git repository of the backups.");
+    line("# The git repository of the backups.");
     line("# repository = \"~/.local/share/ri3/backup\"");
     line("# Where `ri3-tool sync` and `backup` push; none by default.");
     line("# remote = \"git@github.com:you/desktop-config.git\"");
@@ -443,6 +455,30 @@ mod tests {
             }
         }
         assert_eq!(c, d, "{only_defaults}");
+    }
+
+    #[test]
+    fn the_default_backup_file_loads_to_the_defaults() {
+        let text = backup_defaults_toml();
+        assert_eq!(
+            super::super::backup::parse_file(&text),
+            Ok(Backup::default())
+        );
+        let only_defaults: String = uncommented(&text)
+            .lines()
+            .filter(|l| {
+                !["remote = ", "repository = "]
+                    .iter()
+                    .any(|x| l.starts_with(x))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            super::super::backup::parse_file(&only_defaults),
+            Ok(Backup::default()),
+            "{only_defaults}"
+        );
+        assert!(!defaults_toml(&MachineDefaults::default()).contains("[backup"));
     }
 
     #[test]

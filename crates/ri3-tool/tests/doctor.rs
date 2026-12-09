@@ -4,7 +4,7 @@ mod common;
 
 use common::Home;
 
-const CONFIG: &str = ".config/ri3/config";
+const CONFIG: &str = ".config/ri3/config.toml";
 
 fn line<'a>(out: &'a str, name: &str) -> &'a str {
     out.lines()

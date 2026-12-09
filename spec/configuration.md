@@ -3,7 +3,7 @@
 Part of the [ri3 specification](readme.md). Choices not yet agreed are
 marked **(proposal)**.
 
-- One file at `$XDG_CONFIG_HOME/ri3/config`.
+- One file at `$XDG_CONFIG_HOME/ri3/config.toml`.
 - Holds key bindings, window rules, bar, appearance, outputs, input
   devices, and programs to start (see [Startup](#startup)). Borders
   (`[windows]`), `[floating]` and window rules (`[[window]]`) are in
@@ -18,6 +18,15 @@ marked **(proposal)**.
   [First start](#first-start).
 - A [host file](#host-file) next to it holds what belongs to this
   machine only.
+- The settings of `ri3-tool`'s backup are in their own file next to it,
+  `backup.toml`, which `ri3` does not read; see
+  [Tool, Configuration](tool.md#configuration). A `[backup]` section in
+  the config or a host file is skipped with a warning.
+- **Old name.** The file used to be `config`, without `.toml`. When only
+  `config` exists, `ri3` at start and `ri3-tool` before any command
+  rename it to `config.toml`, so an existing config is never replaced
+  by the default one. With both, `config.toml` is used and `config`
+  left alone. A path given with `--config` is used as it is.
 
 The format is TOML: well known, has a Rust parser, and gives clear
 errors. (Decided in [RFC 0001](../rfcs/0001-first-implementation.md).)

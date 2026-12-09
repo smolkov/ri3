@@ -1,8 +1,9 @@
-//! `[backup]`: what `ri3-tool` backs up and where. `ri3` checks it but
-//! does not use it. See `spec/tool.md`, "Configuration".
+//! `[backup]` in `backup.toml`: what `ri3-tool` backs up and where.
+//! `ri3` does not read it. See `spec/tool.md`, "Configuration".
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use toml::Spanned;
@@ -42,6 +43,19 @@ pub const SETS: &[(&str, &[&str])] = &[
     ),
     ("autostart", &["~/.config/autostart/"]),
 ];
+
+/// The file name of the backup settings, next to the config.
+pub const FILE: &str = "backup.toml";
+
+/// What `ri3` says about a `[backup]` table left in the config or a host
+/// file.
+pub const MOVED_WARNING: &str = "`[backup]` is read from `backup.toml` now and is ignored here; \
+     `ri3-tool doctor config --fix` moves it";
+
+/// `backup.toml` next to the config at `config`.
+pub fn path(config: &Path) -> PathBuf {
+    config.with_file_name(FILE)
+}
 
 /// The default `max-size`: 1 MiB.
 pub const DEFAULT_MAX_SIZE: u64 = 1 << 20;
@@ -303,17 +317,17 @@ fn parse_token(text: &str) -> Result<TokenSource, String> {
     }
 }
 
-/// Only the `[backup]` section of a config `text`, so `ri3-tool` can
-/// work with a config that has an error elsewhere.
-pub fn parse_section(text: &str) -> Result<Backup, ConfigError> {
-    parse_section_warnings(text).map(|(b, _)| b)
+/// `backup.toml` from its `text`: only `[backup]` and its tables; any
+/// other top-level key is an error with its line.
+pub fn parse_file(text: &str) -> Result<Backup, ConfigError> {
+    parse_file_warnings(text).map(|(b, _)| b)
 }
 
-/// [`parse_section`], with the warnings, each with its line.
-pub fn parse_section_warnings(text: &str) -> Result<(Backup, Vec<String>), ConfigError> {
+/// [`parse_file`], with the warnings.
+pub fn parse_file_warnings(text: &str) -> Result<(Backup, Vec<String>), ConfigError> {
     #[derive(Deserialize, Default)]
-    #[serde(default)]
-    struct Only {
+    #[serde(default, deny_unknown_fields)]
+    struct File {
         backup: RawBackup,
     }
     let at = |span: Range<usize>, message: String| ConfigError {
@@ -321,14 +335,160 @@ pub fn parse_section_warnings(text: &str) -> Result<(Backup, Vec<String>), Confi
         message,
         ..Default::default()
     };
-    let only: Only = toml::from_str(text).map_err(|e| ConfigError {
+    let file: File = toml::from_str(text).map_err(|e| ConfigError {
         line: e.span().map(|s| super::line_of(text, &s)),
         message: e.message().trim().to_owned(),
         ..Default::default()
     })?;
     let mut warnings = Vec::new();
-    let b = only.backup.build(at, &mut warnings)?;
+    let b = file.backup.build(at, &mut warnings)?;
     Ok((b, warnings))
+}
+
+/// Whether a config `text` still has a `[backup]` table (or `backup`
+/// key). A text that is not TOML is looked at line by line.
+pub fn config_has_section(text: &str) -> bool {
+    match text.parse::<toml::Table>() {
+        Ok(t) => t.contains_key("backup"),
+        Err(_) => text.lines().any(|l| {
+            let l = l.trim_start();
+            ["[backup]", "[backup.", "backup.", "backup ", "backup="]
+                .iter()
+                .any(|p| l.starts_with(p))
+        }),
+    }
+}
+
+/// The first line of a new `backup.toml`.
+pub const FILE_HEADER: &str = "# ri3-tool backup settings; ri3 itself does not read this file.\n";
+
+/// Cuts the `[backup]` table and its sub-tables out of a config `text`,
+/// with the comments directly above them and inside them. Returns the
+/// config without it and the cut text. The result is checked: the two
+/// parts parse to the same values as the whole. Err when the config is
+/// not TOML or has no `[backup]`.
+pub fn cut_section(text: &str) -> Result<(String, String), String> {
+    let whole: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        format!("the config is not valid TOML: {}", e.message().trim())
+    })?;
+    if !whole.contains_key("backup") {
+        return Err("the config has no [backup] section".into());
+    }
+    let by_lines = cut_lines(text);
+    let (config, section) = match by_lines {
+        Some(parts) if cut_is_exact(&whole, &parts.0, &parts.1) => parts,
+        _ => cut_edit(text)?,
+    };
+    if !cut_is_exact(&whole, &config, &section) {
+        return Err("cannot cut [backup] out of the config; move it by hand".into());
+    }
+    Ok((config, section))
+}
+
+/// Whether `config` and `section` together hold exactly `whole`.
+fn cut_is_exact(whole: &toml::Table, config: &str, section: &str) -> bool {
+    let (Ok(c), Ok(s)) = (
+        config.parse::<toml::Table>(),
+        section.parse::<toml::Table>(),
+    ) else {
+        return false;
+    };
+    let mut rest = whole.clone();
+    let backup = rest.remove("backup");
+    c == rest && s.len() == 1 && s.get("backup") == backup.as_ref()
+}
+
+/// The top-level table a header line opens, if the line is one.
+fn header_name(line: &str) -> Option<String> {
+    let l = line.trim();
+    let inner = l.strip_prefix("[[").or_else(|| l.strip_prefix('['))?;
+    let first = inner.split(['.', ']']).next()?.trim();
+    Some(first.trim_matches(['"', '\'']).to_owned())
+}
+
+/// The cut by header lines; `None` when there is no header to cut at.
+fn cut_lines(text: &str) -> Option<(String, String)> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut mine = vec![false; lines.len()];
+    let mut current = false;
+    let mut any = false;
+    for (i, l) in lines.iter().enumerate() {
+        if let Some(name) = header_name(l) {
+            current = name == "backup";
+            any |= current;
+        }
+        if let Some(m) = mine.get_mut(i) {
+            *m = current;
+        }
+    }
+    if !any {
+        return None;
+    }
+    let comment = |i: usize| {
+        lines
+            .get(i)
+            .is_some_and(|l| l.trim_start().starts_with('#'))
+    };
+    let is_header = |i: usize| lines.get(i).is_some_and(|l| header_name(l).is_some());
+    let snapshot = mine.clone();
+    for (i, &m) in snapshot.iter().enumerate() {
+        let before = i.checked_sub(1).and_then(|j| snapshot.get(j)).copied();
+        if !is_header(i) || before.is_none() || before == Some(m) {
+            continue;
+        }
+        // The comments right above a header belong to it.
+        let mut j = i;
+        while let Some(k) = j.checked_sub(1)
+            && comment(k)
+        {
+            if let Some(x) = mine.get_mut(k) {
+                *x = m;
+            }
+            j = k;
+        }
+    }
+    let mut config = String::new();
+    let mut section = String::new();
+    for (l, m) in lines.iter().zip(&mine) {
+        if *m {
+            section.push_str(l);
+        } else {
+            config.push_str(l);
+        }
+    }
+    Some((tidy(&config), tidy(&section)))
+}
+
+/// The cut through `toml_edit`, for what is not cut by lines, such as
+/// dotted `backup.*` keys at the top.
+fn cut_edit(text: &str) -> Result<(String, String), String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let item = doc
+        .remove("backup")
+        .ok_or_else(|| "the config has no [backup] section".to_owned())?;
+    let mut out = toml_edit::DocumentMut::new();
+    out.insert("backup", item);
+    Ok((tidy(&doc.to_string()), tidy(&out.to_string())))
+}
+
+/// No blank lines at the start, at most one blank line in a row, one
+/// newline at the end.
+fn tidy(text: &str) -> String {
+    let mut out = String::new();
+    let mut blank = 0;
+    for l in text.lines() {
+        if l.trim().is_empty() {
+            blank += 1;
+            continue;
+        }
+        if blank > 0 && !out.is_empty() {
+            out.push('\n');
+        }
+        blank = 0;
+        out.push_str(l.trim_end());
+        out.push('\n');
+    }
+    out
 }
 
 /// A path must be under `$HOME`: `~/…`, or absolute below `$HOME`.
@@ -383,17 +543,20 @@ mod tests {
     use super::*;
     use crate::config::Config;
 
+    fn parse(t: &str) -> Result<Backup, ConfigError> {
+        parse_file(t)
+    }
+
     #[test]
     fn defaults_and_values() {
-        assert_eq!(Config::default().backup, Backup::default());
-        let c = Config::parse(
+        assert_eq!(parse("").unwrap(), Backup::default());
+        let b = parse(
             "[backup]\nremote = \"git@github.com:a/b.git\"\npush = false\n\
              sets = [\"terminal\", \"ri3\"]\npaths = [\"~/.config/nvim/\"]\n\
              exclude = [\"*.log\"]\nmax-size = \"2MiB\"\n\
              [backup.gitlab]\ntoken = \"env:GL\"\nurl = \"https://gl.example.org\"\n",
         )
         .unwrap();
-        let b = c.backup;
         assert_eq!(b.remote.as_deref(), Some("git@github.com:a/b.git"));
         assert!(!b.push);
         assert_eq!(b.sets, ["terminal"]);
@@ -406,7 +569,7 @@ mod tests {
 
     #[test]
     fn errors_have_their_line() {
-        let err = |t: &str| Config::parse(t).unwrap_err();
+        let err = |t: &str| parse(t).unwrap_err();
         assert_eq!(err("[backup]\nsets = [\"x\"]\n").line, Some(2));
         let e = err("[backup]\n\npaths = [\"/etc/passwd\"]\n");
         assert_eq!(e.line, Some(3));
@@ -422,27 +585,44 @@ mod tests {
     }
 
     #[test]
-    fn the_section_alone() {
-        let b = parse_section("[keys]\nmod = \"Nope\"\n[backup]\npush = false\n").unwrap();
-        assert!(!b.push);
-        assert_eq!(parse_section("").unwrap(), Backup::default());
+    fn only_backup_is_in_the_file() {
+        let e = parse("[backup]\npush = false\n\n[keys]\nmod = \"Alt\"\n").unwrap_err();
+        assert_eq!(e.line, Some(4), "{e}");
+        assert!(e.message.contains("unknown field"), "{e}");
+    }
+
+    #[test]
+    fn the_config_is_not_read_for_backup() {
+        let c = Config::parse("[backup]\npaths = [\"/etc/passwd\"]\nnope = 1\n").unwrap();
+        assert_eq!(c.warnings, [MOVED_WARNING]);
+        assert!(config_has_section(
+            "[keys]\nmod = \"Alt\"\n\n[backup]\npush = false\n"
+        ));
+        assert!(config_has_section("[backup.packages]\ndebian = []\n"));
+        assert!(config_has_section("[keys\n[backup]\n"));
+        assert!(!config_has_section("[keys]\nmod = \"Alt\"\n# [backup]\n"));
+        assert!(!config_has_section("[keys\n"));
+        assert_eq!(
+            path(Path::new("/h/.config/ri3/config.toml")),
+            Path::new("/h/.config/ri3/backup.toml")
+        );
     }
 
     #[test]
     fn packages() {
-        let c = Config::parse(
+        let (b, w) = parse_file_warnings(
             "[backup.packages]\ndebian = [\"alacritty\", \"g++\", \"libc6:i386\", \"ripgrep\", \"alacritty\"]\n\
              fedora = [\"alacritty\"]\n",
         )
         .unwrap();
         assert_eq!(
-            c.backup.packages.debian,
+            b.packages.debian,
             ["alacritty", "g++", "libc6:i386", "ripgrep"]
         );
-        assert_eq!(c.warnings.len(), 2, "{:?}", c.warnings);
-        assert!(c.warnings.iter().any(|w| w.contains("fedora")));
-        assert!(c.warnings.iter().any(|w| w.contains("twice")));
-        let (b, w) = parse_section_warnings("[backup.packages]\nnix = 1\n").unwrap();
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w.iter().any(|w| w.contains("fedora")));
+        assert!(w.iter().any(|w| w.contains("twice")));
+        let (b, w) = parse_file_warnings("[backup.packages]\nnix = 1\n").unwrap();
         assert!(b.packages.debian.is_empty());
         assert_eq!(w.len(), 1);
     }
@@ -450,7 +630,7 @@ mod tests {
     #[test]
     fn bad_package_names_have_their_line() {
         for bad in ["-y", "Alacritty", "a", "foo bar", "x;rm", "foo:", "foo:AMD"] {
-            let e = Config::parse(&format!(
+            let e = parse(&format!(
                 "[backup.packages]\ndebian = [\n  \"ok\",\n  {},\n]\n",
                 toml::Value::String(bad.into())
             ))
@@ -461,6 +641,46 @@ mod tests {
         for good in ["0ad", "fd-find", "libstdc++6", "python3.13", "wine32:i386"] {
             assert!(valid_debian_name(good), "{good}");
         }
+    }
+
+    #[test]
+    fn the_section_is_cut_with_its_comments() {
+        let text = "# my config\n[keys]\nmod = \"Alt\"\n\n# where the backups go\n[backup]\n\
+                    remote = \"r\"  # mine\n# later more\n\n[backup.packages]\ndebian = [\"git\"]\n\n\
+                    # the bar\n[bar]\nposition = \"top\"\n";
+        let (config, section) = cut_section(text).unwrap();
+        assert_eq!(
+            config,
+            "# my config\n[keys]\nmod = \"Alt\"\n\n# the bar\n[bar]\nposition = \"top\"\n"
+        );
+        assert_eq!(
+            section,
+            "# where the backups go\n[backup]\nremote = \"r\"  # mine\n# later more\n\n\
+             [backup.packages]\ndebian = [\"git\"]\n"
+        );
+        let b = parse_file(&section).unwrap();
+        assert_eq!(b.packages.debian, ["git"]);
+    }
+
+    #[test]
+    fn a_section_at_the_end_takes_the_comments_after_it() {
+        let text = "[keys]\nmod = \"Alt\"\n\n[backup]\n# push = true\n\n# [backup.packages]\n# debian = []\n";
+        let (config, section) = cut_section(text).unwrap();
+        assert_eq!(config, "[keys]\nmod = \"Alt\"\n");
+        assert_eq!(
+            section,
+            "[backup]\n# push = true\n\n# [backup.packages]\n# debian = []\n"
+        );
+    }
+
+    #[test]
+    fn dotted_keys_are_cut_too() {
+        let (config, section) =
+            cut_section("backup.remote = \"r\"\n[keys]\nmod = \"Alt\"\n").unwrap();
+        assert_eq!(config.parse::<toml::Table>().unwrap().get("backup"), None);
+        assert_eq!(parse_file(&section).unwrap().remote.as_deref(), Some("r"));
+        assert!(cut_section("[keys]\n").is_err());
+        assert!(cut_section("[keys\n").is_err());
     }
 
     #[test]

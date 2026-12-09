@@ -6,7 +6,8 @@ mod common;
 
 use common::{Home, bare};
 
-const CONFIG: &str = ".config/ri3/config";
+const CONFIG: &str = ".config/ri3/config.toml";
+const BACKUP: &str = ".config/ri3/backup.toml";
 
 fn script(h: &Home, name: &str, text: &str) {
     use std::os::unix::fs::PermissionsExt;
@@ -45,7 +46,7 @@ fn debian(h: &Home, installed: &str) {
 fn add_and_remove_paths_keep_the_comments() {
     let h = Home::new("add-paths", "laptop");
     h.write(
-        CONFIG,
+        BACKUP,
         "# My config.\n[backup]\nsets = [\"terminal\"]\n# Mine:\npaths = [\n  \"~/notes.txt\",  # notes\n]\n",
     );
     h.write("notes.txt", "n");
@@ -63,7 +64,7 @@ fn add_and_remove_paths_keep_the_comments() {
         "{out}"
     );
     assert_eq!(
-        h.read(CONFIG),
+        h.read(BACKUP),
         "# My config.\n[backup]\nsets = [\"terminal\"]\n# Mine:\npaths = [\n  \"~/notes.txt\",  # notes\n  \
          \"~/.config/nvim/\",\n  \"~/.config/kanshi/config\",\n]\n"
     );
@@ -82,7 +83,7 @@ fn add_and_remove_paths_keep_the_comments() {
         out.contains("Left out by exclude: ~/.config/nvim/lazy-lock.json, ~/.config/foot/foot.ini"),
         "{out}"
     );
-    let text = h.read(CONFIG);
+    let text = h.read(BACKUP);
     assert!(!text.contains("notes"), "{text}");
     assert!(text.contains("# Mine:"), "{text}");
     assert!(
@@ -95,7 +96,7 @@ fn add_and_remove_paths_keep_the_comments() {
         out.contains("Taken out of exclude: ~/.config/foot/foot.ini"),
         "{out}"
     );
-    assert!(!h.read(CONFIG).contains("foot.ini"));
+    assert!(!h.read(BACKUP).contains("foot.ini"));
     // Not backed up: exit code 0.
     let out = h.ok("backup remove ~/elsewhere");
     assert!(out.contains("`~/elsewhere` is not backed up"), "{out}");
@@ -121,12 +122,12 @@ fn missing_secret_and_outside_paths_are_errors_for_that_argument() {
     );
     // The good one is still added.
     assert!(
-        h.read(CONFIG).contains("~/.config/kanshi/config"),
+        h.read(BACKUP).contains("~/.config/kanshi/config"),
         "{}",
-        h.read(CONFIG)
+        h.read(BACKUP)
     );
     // The ri3 config is always backed up.
-    let (code, out) = h.run("backup remove ~/.config/ri3/config");
+    let (code, out) = h.run("backup remove ~/.config/ri3/config.toml");
     assert_eq!(code, Ok(1));
     assert!(out.contains("always backed up"), "{out}");
 }
@@ -145,6 +146,7 @@ fn dry_run_shows_the_kinds_and_the_diff() {
     assert!(out.contains("the path ~/.config/kanshi/config"), "{out}");
     assert!(out.contains("+ debian = [\"alacritty\"]"), "{out}");
     assert_eq!(h.read(CONFIG), "[keys]\nmod = \"Super\"\n");
+    assert!(!h.path(BACKUP).exists());
 }
 
 #[test]
@@ -174,7 +176,7 @@ fn packages_and_paths_in_one_call() {
         out.contains("`nosuchpkg` is neither a package apt knows nor a file here"),
         "{out}"
     );
-    let text = h.read(CONFIG);
+    let text = h.read(BACKUP);
     assert!(
         text.contains("[backup.packages]\ndebian = [\"alacritty\", \"ripgrep\", \"fd-find\"]"),
         "{text}"
@@ -194,7 +196,7 @@ fn packages_and_paths_in_one_call() {
     );
     assert!(out.contains("No package is uninstalled"), "{out}");
     assert!(
-        h.read(CONFIG)
+        h.read(BACKUP)
             .contains("debian = [\"alacritty\", \"ripgrep\"]")
     );
     // A name not listed is no error.
@@ -210,7 +212,7 @@ fn other_systems_take_every_argument_as_a_path() {
     let h = Home::new("add-fedora", "laptop");
     h.write("root/etc/os-release", "ID=fedora\n");
     h.write(
-        CONFIG,
+        BACKUP,
         "[backup.packages]\ndebian = [\"ripgrep\"]\nfedora = [\"ripgrep\"]\n",
     );
     let (code, out) = h.run("backup add ripgrep");
@@ -318,7 +320,7 @@ fn setup_installs_the_listed_packages_and_sync_names_new_ones() {
 fn completion_of_add_and_remove() {
     let h = Home::new("packages-complete", "laptop");
     debian(&h, "alacritty foot");
-    h.write(CONFIG, "[backup]\npaths = [\"~/.config/kanshi/config\"]\n\n[backup.packages]\ndebian = [\"ripgrep\"]\n");
+    h.write(BACKUP, "[backup]\npaths = [\"~/.config/kanshi/config\"]\n\n[backup.packages]\ndebian = [\"ripgrep\"]\n");
     h.write(".config/kanshi/config", "k");
     h.write("alpha.txt", "");
     let env = h.env();
@@ -341,7 +343,10 @@ fn completion_of_add_and_remove() {
     assert_eq!(rm, ["~/.config/ri3/"]);
     let rm = values(ri3_tool::complete::remove_item_in(&env, "~/.config/ri3/"));
     assert!(rm.contains(&"~/.config/ri3/themes/".to_owned()), "{rm:?}");
-    assert!(rm.contains(&"~/.config/ri3/config".to_owned()), "{rm:?}");
+    assert!(
+        rm.contains(&"~/.config/ri3/config.toml".to_owned()),
+        "{rm:?}"
+    );
     assert!(!rm.iter().any(|v| v.ends_with("dark.toml")), "{rm:?}");
     // Live paths for words that start with `.`.
     let rm = values(ri3_tool::complete::remove_item_in(&env, ".config/ka"));

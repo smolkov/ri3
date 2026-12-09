@@ -147,7 +147,7 @@ pub fn run(ctx: &Ctx, args: &ImportArgs) -> Result<u8> {
 /// Before `--replace`: a backup when a repository exists, else the old
 /// config moved to `config.<date>.bak`.
 fn keep_old(ctx: &Ctx, config: &Path) -> Result<()> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     if repo_dir(&ctx.env, &settings).join(".git").exists() {
         let repo = commands::open_repo(ctx, &settings)?;
         commands::backup::backup(

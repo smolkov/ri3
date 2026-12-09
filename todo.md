@@ -38,6 +38,9 @@ by area.
       dialog on `Mod+Shift+e` (RFC 0013)
 - [x] `ri3-tool`: Debian packages in the backup, `backup add` and `backup remove` of
       files, directories and packages (RFC 0014)
+- [x] `ri3-tool`: backup settings in their own file, `backup.toml`;
+      `doctor config --fix` moves `[backup]` out of the config (RFC 0021)
+- [x] The config file is `config.toml`; an old `config` is renamed once
 - [x] Window management improvements: border styles, `[floating]`,
       window rules, the settings window floats (RFC 0015)
 - [x] Workspace settings: name, icon, output, layout, labels in the bar (RFC 0016)
@@ -112,7 +115,7 @@ by area.
 - [ ] The release workflow on a first tag `v0.1.0`: the package is
       built, tested and attached to the release.
 - [ ] The Debian package on a trixie machine with a new user: the first
-      login writes `~/.config/ri3/config`.
+      login writes `~/.config/ri3/config.toml`.
 - [ ] The Debian package on a trixie machine with GDM: log in to ri3,
       lock the screen, share the screen in a browser; `ci/install.sh`
       the same.

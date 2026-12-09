@@ -1,4 +1,4 @@
-//! The config file: `$XDG_CONFIG_HOME/ri3/config`, in TOML.
+//! The config file: `$XDG_CONFIG_HOME/ri3/config.toml`, in TOML.
 //!
 //! See `spec/configuration.md`. This module loads the parts RFC 0001
 //! builds: `[keys]`, `[keyboard]`, `[[startup]]` (`command` and
@@ -33,7 +33,7 @@ pub mod workspaces;
 
 pub use backup::Backup;
 pub use bar::{Bar, Block, Font, Position, Workspaces as BarWorkspaces};
-pub use defaults::{MachineDefaults, defaults_toml, write_default_config};
+pub use defaults::{MachineDefaults, backup_defaults_toml, defaults_toml, write_default_config};
 pub use input::{DeviceKind, InputRule, InputSettings};
 pub use lock::{Idle, LOCK_PROGRAM, Lock};
 pub use outputs::{ModeSpec, OutputRule, OutputSettings, Transform};
@@ -228,8 +228,6 @@ pub struct Config {
     pub theme: ThemeConfig,
     /// `[[window]]` rules, in file order.
     pub rules: Vec<crate::rules::Rule>,
-    /// `[backup]`, for `ri3-tool`; unused by `ri3`.
-    pub backup: Backup,
     /// Things that load but are not used, such as sections not built yet.
     pub warnings: Vec<String>,
 }
@@ -287,7 +285,8 @@ struct RawConfig {
     idle: lock::RawIdle,
     xwayland: RawXwayland,
     theme: RawTheme,
-    backup: backup::RawBackup,
+    /// Moved to `backup.toml`; skipped with a warning.
+    backup: Option<toml::Value>,
     agent: Option<toml::Value>,
     startup_options: Option<toml::Value>,
 }
@@ -370,15 +369,39 @@ struct RawFocus {
 
 // ---- loading --------------------------------------------------------------
 
+/// The config's file name.
+pub const FILE_NAME: &str = "config.toml";
+
+/// The config's file name before `config.toml`.
+pub const OLD_FILE_NAME: &str = "config";
+
+/// Renames the config from its old name, `config`, to `path`
+/// (`…/config.toml`) when only the old one exists, so it is never
+/// replaced by the default config. Returns the old path when it renamed.
+/// A `path` with another file name is left alone (`--config`).
+pub fn rename_old(path: &Path) -> Result<Option<PathBuf>, String> {
+    if path.file_name().and_then(|n| n.to_str()) != Some(FILE_NAME) {
+        return Ok(None);
+    }
+    let old = path.with_file_name(OLD_FILE_NAME);
+    let old_is_file = std::fs::symlink_metadata(&old).is_ok_and(|m| !m.is_dir());
+    if !old_is_file || std::fs::symlink_metadata(path).is_ok() {
+        return Ok(None);
+    }
+    std::fs::rename(&old, path)
+        .map_err(|e| format!("cannot rename {} to {}: {e}", old.display(), path.display()))?;
+    Ok(Some(old))
+}
+
 impl Config {
-    /// The config file path: `$XDG_CONFIG_HOME/ri3/config`, or
-    /// `~/.config/ri3/config`.
+    /// The config file path: `$XDG_CONFIG_HOME/ri3/config.toml`, or
+    /// `~/.config/ri3/config.toml`.
     pub fn default_path() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("ri3").join("config"))
+        Some(base.join("ri3").join(FILE_NAME))
     }
 
     /// Loads `path` and this machine's [host file](host). A missing
@@ -658,7 +681,9 @@ impl Config {
         let idle = raw.idle.build(at)?;
         let outputs = outputs::build_outputs(raw.output, at, |s| line_of(text, s), &mut warnings)?;
         let inputs = input::build_inputs(raw.input, at, &mut warnings)?;
-        let backup = raw.backup.build(at, &mut warnings)?;
+        if raw.backup.is_some() {
+            warnings.push(backup::MOVED_WARNING.to_owned());
+        }
         let later = [raw.agent.is_some(), raw.startup_options.is_some()];
         for (name, set) in LATER_SECTIONS.iter().zip(later) {
             if set {
@@ -685,7 +710,6 @@ impl Config {
             inputs,
             theme,
             rules,
-            backup,
             warnings,
         })
     }

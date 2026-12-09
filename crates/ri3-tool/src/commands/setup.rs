@@ -1,7 +1,7 @@
 //! `setup`: a new machine from a remote backup. See `spec/tool.md`,
 //! "setup".
 
-use ri3_core::config::edit::{ConfigFile, Edit};
+use ri3_core::config::edit::Edit;
 
 use super::{TempDir, backup_settings, credentials, repo_dir};
 use crate::cli::{InitArgs, SetupArgs};
@@ -16,7 +16,7 @@ pub fn run(ctx: &Ctx, args: &SetupArgs) -> Result<u8> {
         return Err(ToolError::new("git is not installed")
             .hint("install git with the package manager, such as `sudo apt install git`"));
     }
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let url = forge::expand_remote(&ctx.env, &settings, &args.remote);
     let dir = repo_dir(&ctx.env, &settings);
     let mut repo = Repo::new(dir.clone(), &ctx.env, ctx.ui.interactive);
@@ -105,7 +105,7 @@ pub fn run(ctx: &Ctx, args: &SetupArgs) -> Result<u8> {
             .hint("`ri3-tool restore` puts the files in place later"));
     }
     // 3: restore the newest backup.
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     super::restore::restore(ctx, &repo, &settings, "HEAD", &[], false, false)?;
     if !ctx.env.config_path().exists() {
         let c = super::init::default_config(ctx)?;
@@ -114,13 +114,11 @@ pub fn run(ctx: &Ctx, args: &SetupArgs) -> Result<u8> {
             .say("The backup has no ri3 config: wrote the default one.");
     }
     // 4: the remote in the config, and this machine's host file.
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     if settings.remote.is_none() {
-        let file = ConfigFile {
-            path: ctx.env.config_path(),
-            host: ctx.env.host_path(),
-        };
-        if let Err(e) = file.change(&[Edit::set(&["backup", "remote"], url.as_str())], || Ok(())) {
+        if let Err(e) =
+            crate::backup_file::change(&ctx.env, &[Edit::set(&["backup", "remote"], url.as_str())])
+        {
             ctx.ui.warn(format!("cannot write [backup] remote: {e}"));
         }
     }
@@ -135,7 +133,7 @@ pub fn run(ctx: &Ctx, args: &SetupArgs) -> Result<u8> {
     super::log_action(&ctx.env, &format!("setup from {url}"));
     // The packages the config lists, after asking. A failure does not
     // undo the restore.
-    let settings = crate::packages::settings(ctx);
+    let settings = crate::packages::settings(ctx)?;
     if let Err(e) = crate::packages::install_missing(ctx, &settings.packages.debian, true) {
         ctx.ui.warn(format!(
             "{e}\n  `ri3-tool restore --packages` installs them later"

@@ -157,15 +157,15 @@ fn import_writes_config_imported_next_to_an_existing_config() {
         ".config/sway/config",
         &std::fs::read_to_string(fixture("i3-default.config")).unwrap(),
     );
-    h.write(".config/ri3/config", "[keys]\nmod = \"Alt\"\n");
+    h.write(".config/ri3/config.toml", "[keys]\nmod = \"Alt\"\n");
     let out = h.ok("import sway");
     assert!(out.contains("config.imported"), "{out}");
-    assert_eq!(h.read(".config/ri3/config"), "[keys]\nmod = \"Alt\"\n");
+    assert_eq!(h.read(".config/ri3/config.toml"), "[keys]\nmod = \"Alt\"\n");
     assert!(h.path(".config/ri3/config.imported").exists());
     // `--replace`, with no repository: the old one is moved aside.
     h.ok("import sway --replace");
     assert!(
-        h.read(".config/ri3/config")
+        h.read(".config/ri3/config.toml")
             .contains("Imported from ~/.config/sway/config")
     );
     // `--json` with `--dry-run`: the report only.
@@ -187,7 +187,7 @@ fn init_offers_the_import() {
     h.write(".config/sway/config.d/50-autostart", "exec mako\n");
     let out = h.ok("init --yes --no-system --no-backup");
     assert!(out.contains("imported from sway"), "{out}");
-    assert!(h.read(".config/ri3/config").contains("Imported from"));
+    assert!(h.read(".config/ri3/config.toml").contains("Imported from"));
     assert!(
         h.read(".config/ri3/hosts/laptop.toml")
             .contains("[output.\"eDP-1\"]")

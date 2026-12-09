@@ -17,9 +17,10 @@ ri3-tool init                            # config, default session, backup
 Display managers list "ri3" at once. `sudo apt remove ri3` removes it,
 `purge` also `/etc/pam.d/ri3-lock`; the config in `$HOME` stays.
 
-On the first login without a config, `ri3` writes `~/.config/ri3/config`
+On the first login without a config, `ri3` writes `~/.config/ri3/config.toml`
 with every option and its default, commented out. An existing file is
-never touched. `ri3-tool init` also sets the keyboard layout and terminal
+never touched; one under the old name `~/.config/ri3/config` is renamed
+to `config.toml` once. `ri3-tool init` also sets the keyboard layout and terminal
 of the machine (`init --force` when the file is there already).
 
 From source, for all users under `/usr/local`:
@@ -66,7 +67,8 @@ ri3-tool sync                   # back up, take the other machines' changes, pus
 ri3-tool setup github:me/desktop-config   # on the new machine
 ```
 
-What to back up is set in the config, or changed with `backup add` and
+What to back up is set in `~/.config/ri3/backup.toml`, next to the
+config, or changed with `backup add` and
 `backup remove`, which take files, directories and Debian packages and
 tell them apart by themselves (`--path` or `--package` to force one):
 
@@ -77,6 +79,7 @@ ri3-tool restore --packages     # install the listed packages missing here
 ```
 
 ```toml
+# ~/.config/ri3/backup.toml
 [backup]
 sets    = ["ri3", "terminal", "shell"]   # also "gtk", "wm", "autostart"
 paths   = ["~/.config/nvim/"]
@@ -85,6 +88,12 @@ exclude = ["*.log"]
 [backup.packages]
 debian = ["alacritty", "ripgrep"]        # names only; Debian and derivatives
 ```
+
+A config from before has the `[backup]` section in the config itself.
+`ri3` ignores it there, and `ri3-tool` refuses to back up until
+`ri3-tool doctor config --fix` has moved it to `backup.toml`, comments
+and all. Update `ri3-tool` on every machine first: an older one reads
+`[backup]` only from the config.
 
 `setup` installs the listed packages that are missing, after asking
 once (`sudo apt-get install -- …`); `status` lists them as `P` lines,
@@ -364,7 +373,7 @@ Oceanic (Mattia Astorino, MIT), Monokai (Wimer Hazenberg), Nightfox
 ## Status bar
 
 `ri3` starts its own bar, `ri3-status`, on every output. With no
-`[bar]` section in `~/.config/ri3/config` it shows at the top:
+`[bar]` section in `~/.config/ri3/config.toml` it shows at the top:
 
 ```
  1  2  3   resize   foot — ~/ws/ri3          BAT 87%   Sat 06 Dec 14:05

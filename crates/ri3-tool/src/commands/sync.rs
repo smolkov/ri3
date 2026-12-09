@@ -45,7 +45,7 @@ pub fn run(ctx: &Ctx, args: &SyncArgs) -> Result<u8> {
 }
 
 pub fn sync(ctx: &Ctx, side: Option<Side>) -> Result<Report> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let mut repo = open_repo(ctx, &settings)?;
     let remote = settings.remote.clone().ok_or_else(|| {
         ToolError::new("there is no remote to sync with")
@@ -147,7 +147,9 @@ pub fn sync(ctx: &Ctx, side: Option<Side>) -> Result<Report> {
 /// Names the packages the pulled config added that are missing here.
 /// Never installs them: `sync` does not run `sudo`.
 fn new_packages(ctx: &Ctx, before: &[String]) {
-    let after = backup_settings(ctx).packages.debian;
+    let Ok(after) = backup_settings(ctx).map(|b| b.packages.debian) else {
+        return;
+    };
     let added: Vec<String> = after.into_iter().filter(|n| !before.contains(n)).collect();
     if added.is_empty() {
         return;
@@ -166,7 +168,7 @@ fn new_packages(ctx: &Ctx, before: &[String]) {
     }
 }
 
-/// `.config/ri3/config` as `config`, the way the report names files.
+/// `.config/ri3/config.toml` as `config.toml`, the way the report names files.
 fn short(rel: &str) -> String {
     rel.strip_prefix(".config/ri3/").unwrap_or(rel).to_owned()
 }

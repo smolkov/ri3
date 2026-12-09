@@ -37,7 +37,7 @@ pub struct Repo {
 /// One file in a commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeFile {
-    /// Path under `files/`: `.config/ri3/config`.
+    /// Path under `files/`: `.config/ri3/config.toml`.
     pub rel: String,
     pub executable: bool,
 }

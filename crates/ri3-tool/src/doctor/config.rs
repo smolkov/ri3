@@ -47,6 +47,30 @@ pub fn config(ctx: &Ctx) -> Check {
         )
         .manual("`ri3-tool init` writes one");
     }
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    if ri3_core::config::backup::config_has_section(&text) {
+        return Check::fail(
+            "config",
+            format!(
+                "[backup] belongs in {} now; ri3-tool does not back up until it is moved",
+                ctx.env.tilde(&ctx.env.backup_path())
+            ),
+        )
+        .auto("move it there, with its comments", Repair::MoveBackup);
+    }
+    if let Some(h) = crate::backup_file::host_file_with_section(&ctx.env) {
+        return Check::warn(
+            "config",
+            format!(
+                "{} has a [backup] section, which is not read",
+                ctx.env.tilde(&h)
+            ),
+        )
+        .manual(format!(
+            "move its entries into {} by hand",
+            ctx.env.tilde(&ctx.env.backup_path())
+        ));
+    }
     match check_config(&ctx.env) {
         Ok(c) if c.warnings.is_empty() => Check::ok("config", "valid"),
         Ok(c) => Check::warn(
@@ -73,7 +97,7 @@ pub fn config(ctx: &Ctx) -> Check {
 /// The newest backup whose config, with this machine's host file, is
 /// valid: `(commit, "abc1234 (2026-12-01 10:00)")`.
 fn newest_valid_backup(ctx: &Ctx) -> Option<(String, String)> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx).ok()?;
     let repo = Repo::new(repo_dir(&ctx.env, &settings), &ctx.env, false);
     if !repo.exists() {
         return None;
@@ -112,7 +136,7 @@ fn newest_valid_backup(ctx: &Ctx) -> Option<(String, String)> {
 
 /// Restores the config only, after the safety backup of `restore`.
 pub fn restore_config(ctx: &Ctx, rev: &str) -> Result<()> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let repo = crate::commands::open_repo(ctx, &settings)?;
     let rel = files::rel_of(&ctx.env, &ctx.env.config_path())
         .ok_or_else(|| ToolError::new("the config is not under $HOME"))?;

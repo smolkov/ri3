@@ -6,7 +6,7 @@ use crate::ctx::{Color, Ctx};
 use crate::error::Result;
 
 pub fn run(ctx: &Ctx, args: &LogArgs) -> Result<u8> {
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let repo = open_repo(ctx, &settings)?;
     let rel = args
         .path

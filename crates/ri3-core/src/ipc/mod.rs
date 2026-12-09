@@ -15,7 +15,7 @@
 //! {"type":"get_bar_config"}                   → `[bar]` as JSON (see `config::Bar`)
 //! {"type":"get_sound_config"}                 → `[sound]` as JSON: {"step":5}
 //! {"type":"get_runner_config"}                → {"terminal":"foot","font":{…}}
-//! {"type":"get_config"}                       → {"path":"/home/…/ri3/config","host":"/home/…/ri3/hosts/laptop.toml"}, each or null
+//! {"type":"get_config"}                       → {"path":"/home/…/ri3/config.toml","host":"/home/…/ri3/hosts/laptop.toml"}, each or null
 //! {"type":"record_keys","on":true}            → {"ok":true}, then a `keys` event
 //! {"type":"subscribe","events":["window"]}    → {"ok":true}, then events
 //! ```

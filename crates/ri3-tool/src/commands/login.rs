@@ -26,7 +26,7 @@ pub fn scopes(kind: ForgeKind) -> &'static str {
 
 pub fn run(ctx: &Ctx, args: &LoginArgs) -> Result<u8> {
     let kind = args.forge;
-    let settings = backup_settings(ctx);
+    let settings = backup_settings(ctx)?;
     let source = match kind {
         ForgeKind::Github => settings.github.as_ref(),
         ForgeKind::Gitlab => settings.gitlab.as_ref(),

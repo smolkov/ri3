@@ -3,6 +3,7 @@
 //! finds and repairs what keeps `ri3` from working.
 //! See `spec/tool.md` and RFC 0011.
 
+pub mod backup_file;
 pub mod cli;
 pub mod commands;
 pub mod complete;
@@ -26,6 +27,17 @@ use error::Result;
 /// Runs a parsed command line; the exit code on success.
 pub fn run(cli: &Cli, ctx: &Ctx) -> Result<u8> {
     use commands as c;
+    // The config's old name, `config`, before any command reads it.
+    if !ctx.ui.dry_run {
+        let path = ctx.env.config_path();
+        if let Some(old) = ri3_core::config::rename_old(&path)? {
+            ctx.ui.say(format!(
+                "Renamed {} to {}.",
+                ctx.env.tilde(&old),
+                ctx.env.tilde(&path)
+            ));
+        }
+    }
     match &cli.command {
         Command::Init(a) => c::init::run(ctx, a),
         Command::Import(a) => import::run(ctx, a),

@@ -13,7 +13,7 @@ use crate::ctx::Env;
 /// A live file and its path under `files/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
-    /// Under `$HOME`: `.config/ri3/config`.
+    /// Under `$HOME`: `.config/ri3/config.toml`.
     pub rel: String,
     pub live: PathBuf,
 }
@@ -405,7 +405,7 @@ mod tests {
                 "{name}"
             );
         }
-        assert!(secret_by_place(".config/ri3/config").is_none());
+        assert!(secret_by_place(".config/ri3/config.toml").is_none());
         assert!(secret_by_place(".config/keyboard.conf").is_none());
     }
 
@@ -437,6 +437,6 @@ mod tests {
         let env = Env::for_test(Path::new("/home/a"), "laptop");
         assert!(is_other_host_file(&env, ".config/ri3/hosts/desktop.toml"));
         assert!(!is_other_host_file(&env, ".config/ri3/hosts/laptop.toml"));
-        assert!(!is_other_host_file(&env, ".config/ri3/config"));
+        assert!(!is_other_host_file(&env, ".config/ri3/config.toml"));
     }
 }

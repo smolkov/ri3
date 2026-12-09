@@ -66,7 +66,7 @@ fn parse_args() -> Result<Args, String> {
                      Without --nested or --headless, ri3 runs from a TTY.\n\n  \
                      --nested       run in a window of the current session\n  \
                      --headless     run without a screen (for tests)\n  \
-                     --config PATH  config file (default $XDG_CONFIG_HOME/ri3/config)"
+                     --config PATH  config file (default $XDG_CONFIG_HOME/ri3/config.toml)"
                 );
                 std::process::exit(0);
             }
@@ -83,6 +83,11 @@ fn load_config(path: Option<&PathBuf>) -> Config {
         warn!("config: {e}");
     }
     if let Some(p) = path {
+        match ri3_core::config::rename_old(p) {
+            Ok(Some(old)) => info!("config: renamed {} to {}", old.display(), p.display()),
+            Ok(None) => {}
+            Err(e) => warn!("config: {e}"),
+        }
         // First start: give the user a file that shows every option.
         match write_default_config(p) {
             Ok(true) => info!("config: wrote the default config to {}", p.display()),

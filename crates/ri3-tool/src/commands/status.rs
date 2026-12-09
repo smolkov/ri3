@@ -9,7 +9,7 @@ use crate::error::{EXIT_FOUND, Result};
 use crate::files;
 
 pub fn run(ctx: &Ctx) -> Result<u8> {
-    let settings = crate::packages::settings(ctx);
+    let settings = crate::packages::settings(ctx)?;
     let repo = open_repo(ctx, &settings)?;
     let sel = files::select(&ctx.env, &settings, &[]);
     let changes = plan(&ctx.env, &sel.files, &repo.dir);

@@ -102,9 +102,16 @@ impl Env {
         }
     }
 
-    /// `$XDG_CONFIG_HOME/ri3/config`.
+    /// `$XDG_CONFIG_HOME/ri3/config.toml`.
     pub fn config_path(&self) -> PathBuf {
-        self.config_home.join("ri3").join("config")
+        self.config_home
+            .join("ri3")
+            .join(ri3_core::config::FILE_NAME)
+    }
+
+    /// `backup.toml`, next to the config.
+    pub fn backup_path(&self) -> PathBuf {
+        ri3_core::config::backup::path(&self.config_path())
     }
 
     /// This machine's host file; `None` without a host name.
