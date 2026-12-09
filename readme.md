@@ -436,7 +436,7 @@ panels:
 
 ```toml
 [[bar.blocks]]
-type = "network"            # ▂▄▆█ HomeNet; click: Wi-Fi panel
+type = "network"            # ▂▄▆█ HomeNet, or LAN with a cable; click: Wi-Fi panel
 
 [[bar.blocks]]
 type = "volume"             # VOL 62%; click: panel, middle: mute, scroll
@@ -459,7 +459,8 @@ step = 5                    # percent per `volume up` / scroll step
   with the keyboard: `Tab` moves, the arrows change, `m` mutes.
 - In the Wi-Fi panel, click a network to join it; a new secured one
   asks for its password in its row. Click the current one twice to
-  disconnect.
+  disconnect. With a cable in, the panel shows the wired connection
+  above the Wi-Fi networks.
 - With `waybar`, a click action `ri3msg wifi-panel` opens the same
   panel; `[bar] enabled = false` keeps `ri3-status` running for the
   panels.

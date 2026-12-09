@@ -27,6 +27,8 @@ predictable for everyone involved.
 | [0016](0016-workspace-settings.md) | Workspace settings and labels in the bar | done |
 | [0017](0017-focus-border-and-mouse-warping.md) | Softer focus border and mouse warping | done |
 | [0018](0018-xwayland-and-client-fullscreen.md) | Xwayland, a shared clipboard and client fullscreen | done |
+| [0019](0019-wired-network-in-bar-and-panel.md) | Wired network in the bar and the Wi-Fi panel | done |
+| [0020](0020-network-date-time-notifications-pages.md) | Network, Date and time, and Notifications pages | draft |
 
 
 

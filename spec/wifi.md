@@ -18,8 +18,9 @@ marked **(proposal)**.
 - Shows why a connection failed, such as a wrong password or no reply
   from the network.
 - The bar's network block shows the state: off, disconnected,
-  connecting, or connected with signal strength. Clicking it opens the
-  [quick panel](#quick-panel).
+  connecting, or connected with signal strength; `LAN` while a cable is
+  connected (see [`network`](status-bar.md#blocks)). Clicking it opens
+  the [quick panel](#quick-panel).
 - Network calls run off the UI loop, so a slow scan or connect never
   freezes the window.
 - Talks to NetworkManager over the system D-Bus (decided in
@@ -31,6 +32,8 @@ Built so far ([RFC 0003](../rfcs/0003-quick-panels.md),
 block, the quick panel without airplane mode, and the Wi-Fi page of the
 [settings window](settings.md) with hidden, enterprise and saved
 networks. The NetworkManager client is in the `ri3-services` crate.
+[RFC 0019](../rfcs/0019-wired-network-in-bar-and-panel.md) added the
+wired ports to the block and the panel.
 
 - The panel scans when it opens. A new secured network is joined with
   the typed password as WPA-PSK; if joining fails, the connection made
@@ -39,6 +42,9 @@ networks. The NetworkManager client is in the `ri3-services` crate.
   disconnect), *No reply from the network* (timeouts, DHCP failure, not
   found), else *Could not connect*.
 - *No internet* is NetworkManager's connectivity below full.
+- Only state changes of the Wi-Fi device shown drive a connection's
+  progress and failure; a cable that comes up or drops meanwhile does
+  not.
 
 ## Quick panel
 
@@ -47,6 +53,10 @@ full Wi-Fi window.
 
 ```
 ┌──────────────────────────────┐
+│ Ethernet                     │
+│ Wired connection 1  Connected│
+│   192.168.1.23 · 1000 Mb/s   │
+│──────────────────────────────│
 │ Wi-Fi                  [ ●━] │
 │ ▂▄▆█ HomeNet     Connected   │
 │      192.168.1.23 · 5 GHz    │
@@ -65,10 +75,19 @@ full Wi-Fi window.
   `wifi-panel`. Where it opens, and how it shares the bar with the
   other quick panel, is in [Quick panels](status-bar.md#quick-panels).
   It has no default key; one can be bound in the config.
+- **Ethernet:** with a cable in, a section above the Wi-Fi status: the
+  heading *Ethernet* and up to 2 wired ports, connected first. Each
+  shows the connection name (the interface name without one), its
+  state (*Connected*, *Connecting…*, *Disconnected*, or *No internet*
+  as for Wi-Fi), and small, the IPv4 address and link speed
+  (`1000 Mb/s`) where known. The rows are read-only: they can't be
+  clicked, and the keyboard skips them. Connecting and disconnecting a
+  cable is on the settings Network page.
 - **Status at the top:**
   - A switch turns Wi-Fi on and off.
   - The current network's name, signal strength and state:
-    connected, connecting, no internet, or disconnected.
+    connected, connecting, no internet, or disconnected. *No internet*
+    only when Wi-Fi itself is connected, not for a connected cable.
   - The IP address and band (2.4, 5 or 6 GHz), shown small.
 - **Networks:**
   - Up to 8 networks from the last scan, strongest first. Each row
@@ -94,7 +113,8 @@ full Wi-Fi window.
 - **Closing:** `Escape`, clicking outside, or clicking the block again
   closes it. It stays open while a connection is in progress or a
   password field has text.
-- **No Wi-Fi hardware:** the panel shows "No Wi-Fi adapter" and the
+- **No Wi-Fi hardware:** the panel shows the Ethernet section if a
+  cable is in, "No Wi-Fi adapter" and the
   *All settings…* button, which opens the settings Network page instead.
 - **Build:** iced and `iced_layershell`, as a layer-shell popup on the
   overlay layer, sized to its content (320 px wide); see

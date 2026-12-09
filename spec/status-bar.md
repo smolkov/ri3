@@ -129,11 +129,23 @@ min-width = 28                        # pixels, 0 to 200, default 0
   averaged. Shows `BAT 87%`, with `+` while charging. Warning at 20 %
   or less and critical at 10 % or less, only while discharging. Hidden
   when there is no battery.
-- **`network`:** the Wi-Fi state from NetworkManager: signal bars and
-  the network name when connected (`▂▄▆_ HomeNet`), `connecting…`,
-  `disconnected` or `Wi-Fi off` (both `text-muted`). Hidden without a
-  Wi-Fi adapter or without NetworkManager. A click opens the
+- **`network`:** the wired and Wi-Fi state from NetworkManager, first
+  match wins:
+  1. A wired port is connected: `LAN`, also when Wi-Fi is connected
+     too.
+  2. A wired port is connecting and Wi-Fi is not connected:
+     `connecting…`.
+  3. The Wi-Fi state: signal bars and the network name when connected
+     (`▂▄▆_ HomeNet`), `connecting…`, `disconnected` or `Wi-Fi off`
+     (both `text-muted`).
+
+  Without a Wi-Fi adapter it shows `disconnected` (`text-muted`) while
+  a cable is in but not connected, and is hidden without a cable.
+  Hidden without NetworkManager. Wired ports are Ethernet devices with
+  a cable in (NetworkManager state above *unavailable*); VPN, bridges
+  and other virtual devices don't count. A click opens the
   [Wi-Fi quick panel](wifi.md#quick-panel).
+  ([RFC 0019](../rfcs/0019-wired-network-in-bar-and-panel.md))
 - **`volume`:** the default output's volume, `VOL 62%`, or `VOL muted`
   in `text-muted`; `VOL –` in `text-muted` without a sound server or
   output device, so the panel can still be opened to restart the sound.

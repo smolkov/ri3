@@ -209,13 +209,66 @@ pub fn connection_settings(join: &Join) -> Vec<(&'static str, Vec<(&'static str,
     out
 }
 
-/// What the Wi-Fi device does.
+/// What a device does: the Wi-Fi device, or a wired port.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
     #[default]
     Disconnected,
     Connecting,
     Connected,
+}
+
+impl Link {
+    /// The link for NetworkManager's device state (`NMDeviceState`):
+    /// 100 connected, 40 to 90 connecting, else disconnected.
+    pub const fn from_device_state(state: u32) -> Self {
+        match state {
+            100 => Self::Connected,
+            40..=90 => Self::Connecting,
+            _ => Self::Disconnected,
+        }
+    }
+}
+
+/// A wired (Ethernet) port with a cable in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wired {
+    /// The interface, such as `enp0s31f6`.
+    pub interface: String,
+    /// The active connection's name, if any.
+    pub name: Option<String>,
+    pub link: Link,
+    /// The first IPv4 address.
+    pub address: Option<String>,
+    /// Link speed in Mb/s; 0 when unknown.
+    pub speed: u32,
+}
+
+impl Wired {
+    /// What the panel names the port: the connection, else the interface.
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.interface)
+    }
+}
+
+/// The link of a wired port in a NetworkManager device state, or `None`
+/// for 20 and below (unknown, unmanaged, unavailable: no cable), which
+/// are left out.
+pub const fn wired_link(state: u32) -> Option<Link> {
+    if state <= 20 {
+        None
+    } else {
+        Some(Link::from_device_state(state))
+    }
+}
+
+/// Wired ports as shown: connected first, then by interface name.
+pub fn sort_wired(list: &mut [Wired]) {
+    list.sort_by(|a, b| {
+        (b.link == Link::Connected)
+            .cmp(&(a.link == Link::Connected))
+            .then_with(|| a.interface.cmp(&b.interface))
+    });
 }
 
 /// Why a connection failed.
@@ -273,6 +326,15 @@ pub struct State {
     pub saved: Vec<Saved>,
     /// The last request NetworkManager refused, such as "Not allowed".
     pub error: Option<String>,
+    /// Wired ports with a cable in, as [`sort_wired`] orders them.
+    pub wired: Vec<Wired>,
+}
+
+impl State {
+    /// A wired port with this link, if any.
+    pub fn wired_with(&self, link: Link) -> Option<&Wired> {
+        self.wired.iter().find(|w| w.link == link)
+    }
 }
 
 /// A change for NetworkManager.
@@ -533,6 +595,35 @@ mod tests {
             eap.1
                 .contains(&("ca-cert", Setting::Bytes(b"file:///etc/ca.pem\0".to_vec())))
         );
+    }
+
+    #[test]
+    fn wired_states_and_order() {
+        assert_eq!(wired_link(0), None);
+        assert_eq!(wired_link(10), None);
+        assert_eq!(wired_link(20), None);
+        assert_eq!(wired_link(30), Some(Link::Disconnected));
+        assert_eq!(wired_link(40), Some(Link::Connecting));
+        assert_eq!(wired_link(90), Some(Link::Connecting));
+        assert_eq!(wired_link(100), Some(Link::Connected));
+        assert_eq!(wired_link(110), Some(Link::Disconnected));
+        assert_eq!(wired_link(120), Some(Link::Disconnected));
+        let port = |interface: &str, link| Wired {
+            interface: interface.into(),
+            link,
+            ..Wired::default()
+        };
+        let mut list = vec![
+            port("enp2", Link::Disconnected),
+            port("enp3", Link::Connected),
+            port("enp1", Link::Connecting),
+        ];
+        sort_wired(&mut list);
+        let names: Vec<&str> = list.iter().map(|w| w.interface.as_str()).collect();
+        assert_eq!(names, ["enp3", "enp1", "enp2"]);
+        assert_eq!(list[0].label(), "enp3");
+        list[0].name = Some("Wired connection 1".into());
+        assert_eq!(list[0].label(), "Wired connection 1");
     }
 
     #[test]

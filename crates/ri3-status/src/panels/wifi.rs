@@ -1,14 +1,38 @@
 //! The Wi-Fi quick panel (`spec/wifi.md#quick-panel`): the on/off
 //! switch, the current connection, up to 8 networks, connecting with an
-//! inline password field, disconnecting, scanning and failure reasons.
-//! Without airplane mode and *All settings…*, which come later.
+//! inline password field, disconnecting, scanning and failure reasons;
+//! above them the wired ports, read-only. Without airplane mode, which
+//! comes later.
 
 use iced::widget::{Column, button, container, row, text, toggler};
 use iced::{Background, Border, Element, Length};
 use ri3_core::theme::Theme;
 
 use super::{Key, Metrics, color, height, label, row as panel_row, selected_row, separator};
-use ri3_services::wifi::{Link, Network, Request, State, band, bars_text, link_text, rows};
+use ri3_services::wifi::{Link, Network, Request, State, Wired, band, bars_text, link_text, rows};
+
+/// How many wired ports the panel lists.
+pub const MAX_WIRED: usize = 2;
+
+/// A wired port's state as the panel shows it.
+fn wired_text(w: &Wired, internet: bool) -> &'static str {
+    match w.link {
+        Link::Connected if !internet => "No internet",
+        Link::Connected => "Connected",
+        Link::Connecting => "Connecting…",
+        Link::Disconnected => "Disconnected",
+    }
+}
+
+/// The small line under a wired port: its address and speed, where known.
+fn wired_details(w: &Wired) -> Option<String> {
+    let speed = (w.speed > 0).then(|| format!("{} Mb/s", w.speed));
+    let parts: Vec<&str> = [w.address.as_deref(), speed.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
 
 #[derive(Clone, Debug)]
 pub enum Msg {
@@ -177,6 +201,46 @@ impl Panel {
             items.push(e);
             count += 1;
         };
+        // The wired ports: read-only, so the keyboard does not stop on them.
+        if !state.wired.is_empty() {
+            push(&mut items, panel_row(m, label(m, "Ethernet", theme.text)));
+            for w in state.wired.iter().take(MAX_WIRED) {
+                let link_color = match w.link {
+                    Link::Connected if state.internet => theme.success,
+                    Link::Connected => theme.warning,
+                    _ => theme.text_muted,
+                };
+                push(
+                    &mut items,
+                    panel_row(
+                        m,
+                        row![
+                            label(m, w.label(), theme.text).width(Length::Fill),
+                            label(m, wired_text(w, state.internet), link_color),
+                        ]
+                        .spacing(8),
+                    ),
+                );
+                if let Some(details) = wired_details(w) {
+                    let small = text(details)
+                        .font(m.font)
+                        .size(m.small())
+                        .color(color(theme.text_muted));
+                    push(
+                        &mut items,
+                        panel_row(
+                            m,
+                            row![
+                                iced::widget::Space::new().width(Length::Fixed(m.size)),
+                                small
+                            ],
+                        ),
+                    );
+                }
+            }
+            items.push(separator(theme));
+            seps += 1;
+        }
         if !state.available {
             push(
                 &mut items,
@@ -481,6 +545,83 @@ mod tests {
         p.key(&Key::Up, &s);
         p.key(&Key::Enter, &s);
         assert_eq!(p.password.as_ref().unwrap().0, "office");
+    }
+
+    fn cable(link: Link) -> Wired {
+        Wired {
+            interface: "enp0s31f6".into(),
+            name: Some("Wired connection 1".into()),
+            link,
+            address: Some("192.168.1.23".into()),
+            speed: 1000,
+        }
+    }
+
+    fn rows_and_separators(p: &Panel, s: &State) -> (usize, usize) {
+        let m = Metrics::new(iced::Font::DEFAULT, 14.0);
+        let (_, rows, seps) = p.content(s, &Theme::default(), &m);
+        (rows, seps)
+    }
+
+    #[test]
+    fn wired_texts_and_details() {
+        let mut w = cable(Link::Connected);
+        assert_eq!(wired_text(&w, true), "Connected");
+        assert_eq!(wired_text(&w, false), "No internet");
+        assert_eq!(
+            wired_details(&w).as_deref(),
+            Some("192.168.1.23 · 1000 Mb/s")
+        );
+        w.link = Link::Connecting;
+        w.address = None;
+        assert_eq!(wired_text(&w, true), "Connecting…");
+        assert_eq!(wired_details(&w).as_deref(), Some("1000 Mb/s"));
+        w.link = Link::Disconnected;
+        w.speed = 0;
+        assert_eq!(wired_text(&w, true), "Disconnected");
+        assert_eq!(wired_details(&w), None);
+    }
+
+    #[test]
+    fn ethernet_section_only_with_a_cable_and_counted_in_the_height() {
+        let p = Panel::default();
+        let mut s = state();
+        let (rows, seps) = rows_and_separators(&p, &s);
+        let m = Metrics::new(iced::Font::DEFAULT, 14.0);
+        let without = p.height(&s, &Theme::default(), &m);
+        s.wired = vec![cable(Link::Connected)];
+        // A heading, the port and its details, and a separator.
+        assert_eq!(rows_and_separators(&p, &s), (rows + 3, seps + 1));
+        assert_eq!(
+            p.height(&s, &Theme::default(), &m),
+            without + super::super::height(3, 1, &m) - super::super::height(0, 0, &m)
+        );
+        // At most two ports.
+        s.wired = vec![cable(Link::Connected); 3];
+        assert_eq!(rows_and_separators(&p, &s), (rows + 5, seps + 1));
+        // No Wi-Fi adapter: the section and "No Wi-Fi adapter".
+        let s = State {
+            wired: vec![cable(Link::Connected)],
+            ..State::default()
+        };
+        assert_eq!(rows_and_separators(&p, &s), (4, 1));
+        assert_eq!(rows_and_separators(&p, &State::default()), (1, 0));
+    }
+
+    #[test]
+    fn the_keyboard_skips_the_ethernet_rows() {
+        let mut s = state();
+        s.wired = vec![cable(Link::Connected)];
+        let mut p = Panel::default();
+        assert_eq!(p.key(&Key::Down, &s), Outcome::default());
+        p.key(&Key::Down, &s);
+        p.key(&Key::Down, &s);
+        assert_eq!(p.selected, 2);
+        assert_eq!(p.key(&Key::Enter, &s).requests, [connect("cafe", None)]);
+        p.selected = 0;
+        // The first row is the current Wi-Fi network, not the cable.
+        p.key(&Key::Enter, &s);
+        assert_eq!(p.confirm.as_deref(), Some("home"));
     }
 
     #[test]

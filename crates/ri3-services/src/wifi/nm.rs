@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_channel::mpsc::UnboundedSender;
@@ -14,7 +15,7 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 use super::{
     Adapter, Current, Failure, Join, Link, Metered, Network, Request, Saved, Security, Setting,
-    State, Update, connection_settings,
+    State, Update, Wired, connection_settings, sort_wired, wired_link,
 };
 
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -22,9 +23,12 @@ const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+const WIRED: &str = "org.freedesktop.NetworkManager.Device.Wired";
+const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 /// `NM_802_11_AP_SEC_KEY_MGMT_802_1X` in the WPA and RSN flags.
 const KEY_MGMT_802_1X: u32 = 0x200;
+const DEVICE_TYPE_ETHERNET: u32 = 1;
 const DEVICE_TYPE_WIFI: u32 = 2;
 /// NetworkManager's `Connectivity` when the internet is reachable.
 const CONNECTIVITY_FULL: u32 = 4;
@@ -40,9 +44,26 @@ pub enum Msg {
     Changed {
         settings: bool,
     },
-    /// The Wi-Fi device's state changed: new state and reason.
+    /// The shown Wi-Fi device's state changed: new state and reason.
     DeviceState(u32, u32),
 }
+
+/// The message for a signal from `path`. `state` is the new state and
+/// reason when the signal is a device's `StateChanged`. Only the shown
+/// Wi-Fi device, `wifi`, drives the progress of a Wi-Fi connection;
+/// other devices, such as a cable, only make the state be read again.
+fn signal_msg(path: &str, state: Option<(u32, u32)>, wifi: &str) -> Msg {
+    match state {
+        Some((new, reason)) if path == wifi => Msg::DeviceState(new, reason),
+        _ => Msg::Changed {
+            settings: path.starts_with(SETTINGS_PATH),
+        },
+    }
+}
+
+/// The path of the Wi-Fi device shown, shared by the worker with the
+/// listener; empty without one.
+type Shown = Arc<Mutex<String>>;
 
 /// Device states (`NMDeviceState`).
 mod device_state {
@@ -64,9 +85,12 @@ pub fn run(me: &Sender<Msg>, inbox: &Receiver<Msg>, out: &UnboundedSender<Update
     };
     let signals = conn.clone();
     let tx = me.clone();
-    std::thread::spawn(move || listen(&signals, &tx));
+    let shown = Shown::default();
+    let wifi = shown.clone();
+    std::thread::spawn(move || listen(&signals, &tx, &wifi));
     let mut worker = Worker {
         conn,
+        shown,
         out: out.clone(),
         state: State::default(),
         saved: None,
@@ -112,7 +136,7 @@ pub fn run(me: &Sender<Msg>, inbox: &Receiver<Msg>, out: &UnboundedSender<Update
 }
 
 /// Forwards NetworkManager's signals to the worker.
-fn listen(conn: &Connection, tx: &Sender<Msg>) {
+fn listen(conn: &Connection, tx: &Sender<Msg>, wifi: &Shown) {
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(NM)
@@ -134,17 +158,20 @@ fn listen(conn: &Connection, tx: &Sender<Msg>) {
             && header
                 .member()
                 .is_some_and(|m| m.as_str() == "StateChanged");
-        let sent = if device_state {
+        let state = if device_state {
             match msg.body().deserialize::<(u32, u32, u32)>() {
-                Ok((new, _old, reason)) => tx.send(Msg::DeviceState(new, reason)),
-                Err(_) => Ok(()),
+                Ok((new, _old, reason)) => Some((new, reason)),
+                Err(_) => continue,
             }
         } else {
-            tx.send(Msg::Changed {
-                settings: path.starts_with(SETTINGS_PATH),
-            })
+            None
         };
-        if sent.is_err() {
+        // A poisoned lock still holds a path; it is only ever replaced.
+        let shown = match wifi.lock() {
+            Ok(p) => p.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        if tx.send(signal_msg(&path, state, &shown)).is_err() {
             return;
         }
     }
@@ -152,6 +179,8 @@ fn listen(conn: &Connection, tx: &Sender<Msg>) {
 
 struct Worker {
     conn: Connection,
+    /// The shown Wi-Fi device's path, for the listener.
+    shown: Shown,
     out: UnboundedSender<Update>,
     state: State,
     /// Saved Wi-Fi connections: name to settings path. Read again when
@@ -232,6 +261,12 @@ impl Worker {
             error: self.state.error.clone(),
             ..state
         };
+        if state.adapter != self.state.adapter {
+            match self.shown.lock() {
+                Ok(mut p) => p.clone_from(&state.adapter),
+                Err(poisoned) => poisoned.into_inner().clone_from(&state.adapter),
+            }
+        }
         if state != self.state {
             self.state = state;
             let _ = self
@@ -250,14 +285,20 @@ impl Worker {
                 name,
             })
             .collect();
+        let internet = nm.get_property::<u32>("Connectivity")? == CONNECTIVITY_FULL;
+        let wired = self.wired().unwrap_or_else(|e| {
+            debug!("wifi: wired ports: {e}");
+            Vec::new()
+        });
         let Some(device) = self.device()? else {
             return Ok(State {
                 service: true,
+                internet,
+                wired,
                 ..State::default()
             });
         };
         let enabled = nm.get_property::<bool>("WirelessEnabled")?;
-        let internet = nm.get_property::<u32>("Connectivity")? == CONNECTIVITY_FULL;
         if self.saved.is_none() {
             let (by_name, list) = self.read_saved()?;
             self.saved = Some(by_name);
@@ -298,11 +339,7 @@ impl Worker {
         for n in &mut networks {
             n.saved = saved.contains(&n.ssid);
         }
-        let link = match device.state {
-            device_state::ACTIVATED => Link::Connected,
-            device_state::PREPARE..=device_state::SECONDARIES => Link::Connecting,
-            _ => Link::Disconnected,
-        };
+        let link = Link::from_device_state(device.state);
         if let Some(c) = &mut current
             && link == Link::Connected
         {
@@ -322,7 +359,48 @@ impl Worker {
             networks,
             connecting: None,
             failure: None,
+            wired,
         })
+    }
+
+    /// Every Ethernet port with a cable in, as [`sort_wired`] orders them.
+    fn wired(&self) -> zbus::Result<Vec<Wired>> {
+        let devices: Vec<OwnedObjectPath> = self.nm()?.call("GetDevices", &())?;
+        let mut out = Vec::new();
+        for path in devices {
+            let d = self.proxy(&*path, DEVICE)?;
+            if d.get_property::<u32>("DeviceType")? != DEVICE_TYPE_ETHERNET {
+                continue;
+            }
+            let Some(link) = wired_link(d.get_property("State")?) else {
+                continue;
+            };
+            let active: Option<OwnedObjectPath> = d.get_property("ActiveConnection").ok();
+            let name = active.filter(|a| a.as_str() != "/").and_then(|a| {
+                self.proxy(&*a, ACTIVE)
+                    .ok()?
+                    .get_property::<String>("Id")
+                    .ok()
+            });
+            let address = if link == Link::Disconnected {
+                None
+            } else {
+                self.address(&path).ok().flatten()
+            };
+            let speed = self
+                .proxy(&*path, WIRED)
+                .and_then(|w| w.get_property::<u32>("Speed"))
+                .unwrap_or(0);
+            out.push(Wired {
+                interface: d.get_property::<String>("Interface").unwrap_or_default(),
+                name,
+                link,
+                address,
+                speed,
+            });
+        }
+        sort_wired(&mut out);
+        Ok(out)
     }
 
     fn access_point(&self, path: &OwnedObjectPath) -> zbus::Result<Network> {
@@ -679,5 +757,38 @@ fn short(e: &zbus::Error) -> String {
     match e {
         zbus::Error::MethodError(_, Some(m), _) => m.clone(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIFI: &str = "/org/freedesktop/NetworkManager/Devices/3";
+    const CABLE: &str = "/org/freedesktop/NetworkManager/Devices/2";
+
+    #[test]
+    fn only_the_wifi_device_drives_progress() {
+        assert!(matches!(
+            signal_msg(WIFI, Some((100, 0)), WIFI),
+            Msg::DeviceState(100, 0)
+        ));
+        assert!(matches!(
+            signal_msg(CABLE, Some((120, 7)), WIFI),
+            Msg::Changed { settings: false }
+        ));
+        // Without a Wi-Fi device, no state change is taken for one.
+        assert!(matches!(
+            signal_msg(CABLE, Some((100, 0)), ""),
+            Msg::Changed { settings: false }
+        ));
+        assert!(matches!(
+            signal_msg(WIFI, None, WIFI),
+            Msg::Changed { settings: false }
+        ));
+        assert!(matches!(
+            signal_msg("/org/freedesktop/NetworkManager/Settings/4", None, WIFI),
+            Msg::Changed { settings: true }
+        ));
     }
 }

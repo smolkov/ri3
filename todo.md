@@ -18,7 +18,12 @@ by area.
 - [x] Themes (RFC 0010)
 - [ ] Desktop background: `[background]` colour or image, on the
       Appearance page (needs an RFC)
-- [ ] Network page, with airplane mode (needs an RFC)
+- [ ] Network page, with airplane mode (RFC 0020, draft)
+- [ ] Date and time page: time zone, automatic time, clock format
+      (RFC 0020, draft)
+- [ ] Notifications page and do not disturb (RFC 0020, draft)
+- [x] Wired network in the bar block and the Wi-Fi panel: `LAN` with a
+      cable connected, an Ethernet section in the panel (RFC 0019)
 - [ ] Agent and agent panel (`spec/agent.md`, needs an RFC)
 - [x] `ri3-tool`: `init` (default config, session), `import` of i3 and sway
       configs, backup, sync between machines (host file), diff, restore
@@ -50,9 +55,15 @@ by area.
       and Wayland; keyboard grabs for X11 programs
       (`xwayland-keyboard-grab`) (out of RFC 0018; need an RFC)
 - [ ] Notification server (`org.freedesktop.Notifications`) in
-      `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
+      `ri3-status`, drawn like the RFC 0013 notices (RFC 0020, draft)
 
 ## Manual tests
+
+- [ ] Wired network on a real machine (RFC 0019): plug and unplug a
+      cable with Wi-Fi on, off and connected; the block shows `LAN`,
+      `connecting…` or the Wi-Fi state, and the panel's Ethernet section
+      follows. Start a Wi-Fi connection while plugging the cable in: it
+      neither fails nor succeeds because of the cable.
 
 - [ ] VirtualBox on a real screen (RFC 0018): copy and paste between
       the host and a guest both ways; `Host+F` fullscreen and `Host+C`
