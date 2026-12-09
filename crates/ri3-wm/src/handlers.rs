@@ -150,6 +150,22 @@ impl XdgShellHandler for Ri3 {
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
         // Fullscreen is the user's choice, by key binding; the client still
         // needs an answer.
+        answer_state_request(&surface);
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        // Tiled windows fill their place already; the client still needs
+        // an answer.
+        answer_state_request(&surface);
+    }
+}
+
+/// Answers a maximize or fullscreen request with the state ri3 chose.
+/// Before the window's first commit there is nothing to answer yet: the
+/// first configure is sent when the window is placed (`commit`). Sending
+/// it earlier would mark it sent, and the window would never be placed.
+fn answer_state_request(surface: &ToplevelSurface) {
+    if surface.is_initial_configure_sent() {
         surface.send_configure();
     }
 }

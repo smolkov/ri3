@@ -166,6 +166,19 @@ fn rules_float_the_settings_window_and_set_borders() {
     assert_eq!(w["border"], "pixel");
 }
 
+/// GTK apps that remember being maximized (Nautilus) ask for it before
+/// their first commit; the window must still be placed in the tree.
+#[test]
+fn a_window_that_asks_to_be_maximized_first_is_placed() {
+    let ri3 = Ri3::start("maximized", "");
+    let wayland = ri3.runtime.join("wayland-1");
+    client::spawn(&wayland, client::Kind::Maximized("maximized"));
+    ri3.wait_for(|| {
+        window(&ri3.json(&["-t", "get_tree"]), "maximized")
+            .is_some_and(|w| w["rect"] == json!({"x": 0, "y": 0, "width": 1920, "height": 1080}))
+    });
+}
+
 #[test]
 fn first_start_writes_the_default_config() {
     let ri3 = Ri3::start_opt("first-start", None, &[]);

@@ -30,6 +30,9 @@ use smithay_client_toolkit::{
 pub enum Kind {
     /// A toplevel window with this app id.
     Window(&'static str),
+    /// A window that asks to be maximized and fullscreen before its first
+    /// commit, as GTK apps do that remember their state.
+    Maximized(&'static str),
     /// A panel along the top edge, this tall, that keeps its space.
     Panel(u32),
 }
@@ -65,11 +68,17 @@ fn run(stream: UnixStream, kind: Kind) {
     let shm = Shm::bind(&globals, &qh).expect("wl_shm");
     let wl_surface = compositor.create_surface(&qh);
     let (surface, size) = match kind {
-        Kind::Window(app_id) => {
+        Kind::Window(app_id) | Kind::Maximized(app_id) => {
             let xdg = XdgShell::bind(&globals, &qh).expect("xdg_wm_base");
             let w = xdg.create_window(wl_surface, WindowDecorations::RequestServer, &qh);
             w.set_app_id(app_id);
             w.set_title(app_id);
+            if matches!(kind, Kind::Maximized(_)) {
+                w.set_maximized();
+                w.set_fullscreen(None);
+                // The requests reach the compositor before the commit.
+                conn.flush().expect("flush");
+            }
             w.commit();
             (Surface::Window(w), (100, 100))
         }

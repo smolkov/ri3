@@ -9,7 +9,11 @@ marked **(proposal)**.
 - A new window opens next to the focused one, in the focused split.
 - Windows can be floating: placed above the tree, moved and resized with
   the mouse or keys (the mouse: later). See [Floating windows](#floating-windows).
-- A window can be fullscreen on its output.
+- A window can be fullscreen on its output, by the `fullscreen` command.
+  A client's own request to be maximized or fullscreen is answered but
+  not followed; one sent before the window's first commit (GTK apps
+  that remember their state, such as Nautilus) is answered with the
+  window's first configure, when it is placed.
 - Focus moves by direction (`focus left`) or by click. Focus follows the
   mouse is a config option, off by default.
 - When a key moves the focus to another output, the pointer goes along
