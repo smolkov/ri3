@@ -325,6 +325,46 @@ impl Tree {
         Ok(())
     }
 
+    /// Floating window `window` got a fixed size, or another one. The
+    /// `first` time it is placed as if it had opened with it, with the
+    /// border of `placement` unless it has its own; later it keeps its
+    /// centre. Nothing happens to a tiled window.
+    pub fn refit_floating(
+        &mut self,
+        window: WindowId,
+        placement: &Placement,
+        first: bool,
+    ) -> Result<(), TreeError> {
+        let id = self.window_node(window).ok_or(TreeError::NotAWindow)?;
+        if first
+            && let NodeKind::Window {
+                border,
+                floating: Some(_),
+                ..
+            } = &mut self.node_mut(id).kind
+            && border.is_none()
+            && let Some(style) = placement.border
+        {
+            *border = Some(Border { style, width: None });
+        }
+        let ws = self.workspace_of(id);
+        let rect = self.floating_rect(id, ws, placement);
+        let area = self.output_usable(self.output_of(ws));
+        if let NodeKind::Window {
+            floating: Some(current),
+            ..
+        } = &mut self.node_mut(id).kind
+        {
+            *current = if first {
+                rect
+            } else {
+                let size = (rect.width, rect.height);
+                style::place(size, style::Position::Center, area, Some(*current))
+            };
+        }
+        Ok(())
+    }
+
     /// The rectangle, border included, of window `id` floating on `ws`:
     /// its size from `placement`, `[floating]` or the window, clamped by
     /// `[floating]`, and placed by `placement.position`.

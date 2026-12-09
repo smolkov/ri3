@@ -198,8 +198,11 @@ dialog-border = "none"        # normal | pixel | none
   through `xdg_foreign` by another connection (the GTK dialogs of
   Electron apps such as VS Code, portal file choosers), a modal window
   (`xdg-dialog-v1`, GTK 4), or one of a fixed size (minimum and maximum
-  size the same). A tiled window that gets a parent or becomes modal
-  after it was placed floats then, centred on its parent. Off, dialogs
+  size the same). A tiled window that gets a parent, becomes modal
+  or gets a fixed size after it was placed floats then, centred on its
+  parent. A floating window that gets a fixed size late (GTK 3 password
+  prompts) takes that size and border then, placed as if it had opened
+  with it; when its fixed size changes it keeps its centre. Off, dialogs
   tile like other windows, with `[windows] border`.
 
 ## Window rules
@@ -252,6 +255,9 @@ position = ["100%", "100%"]   # bottom right corner
 | `app-id = "^pinentry"` | floating, centred, `focus` | `gpg` and `ssh` passphrases |
 | `class = "^Pinentry"` | floating, centred, `focus` | the same, for X11 |
 | `app-id = "^firefox$"`, `title = "^Password Required"` | floating, centred, `focus` | Firefox's primary password |
+
+Password prompts are dialogs: with `dialogs` on they have the border
+style `dialog-border`.
 
 Firefox's primary password prompt with a parent window floats by
 `dialogs` already; the title rule catches it without one. It knows the

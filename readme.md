@@ -266,7 +266,7 @@ position = ["100%", "100%"]    # bottom right
   `"Mod+Shift+b" = "border toggle"`.
 - The settings window and password prompts (`gcr-prompter`, `pinentry`,
   Firefox's "Password Required") float, centred; prompts take the
-  focus, so the password goes to them. A `[[window]]` rule with
+  focus, so the password goes to them, and have the `dialog-border`. A `[[window]]` rule with
   `floating = false` tiles one again.
 - A rule can also put a window on a `workspace`, and `focus = true`
   focuses it there. `[[startup]] floating = true` floats a program's

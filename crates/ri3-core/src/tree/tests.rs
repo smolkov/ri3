@@ -908,6 +908,45 @@ fn a_window_that_turns_out_to_be_a_dialog_floats_on_its_parent() {
 }
 
 #[test]
+fn a_floating_window_takes_the_fixed_size_it_names_late() {
+    let mut t = tree();
+    let opened = Placement {
+        floating: true,
+        ..Placement::default()
+    };
+    t.add_window_placed(WindowId(1), info("gcr-prompter"), &opened);
+    let mut fixed = Placement {
+        border: Some(BorderStyle::None),
+        preferred: Some((450, 220)),
+        ..opened
+    };
+    t.refit_floating(WindowId(1), &fixed, true).unwrap();
+    check(&t);
+    assert_eq!(rect_of(&t, 1), Rect::new(735, 430, 450, 220));
+    assert_eq!(t.border_of(win(&t, 1), true).0, BorderStyle::None);
+
+    // Another size later keeps its centre and its own border.
+    t.move_direction(Left).unwrap();
+    t.set_border(BorderCommand::Set(BorderStyle::Pixel))
+        .unwrap();
+    let center = rect_of(&t, 1).center();
+    fixed.preferred = Some((450, 260));
+    t.refit_floating(WindowId(1), &fixed, false).unwrap();
+    check(&t);
+    let r = rect_of(&t, 1);
+    assert_eq!((r.width, r.height), (454, 264));
+    assert_eq!(r.center(), center);
+    assert_eq!(t.border_of(win(&t, 1), true).0, BorderStyle::Pixel);
+
+    // A tiled window stays as it is.
+    t.add_window(WindowId(2), info("b"));
+    let before = rect_of(&t, 2);
+    t.refit_floating(WindowId(2), &fixed, true).unwrap();
+    assert_eq!(rect_of(&t, 2), before);
+    assert!(t.refit_floating(WindowId(9), &fixed, true).is_err());
+}
+
+#[test]
 fn a_dialog_is_centred_on_its_parent_and_clamped() {
     let mut t = Tree::new(TreeOptions {
         floating_border: BorderStyle::None,

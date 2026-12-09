@@ -127,6 +127,9 @@ pub struct Ri3 {
     pub exports_env: bool,
     /// Windows that asked to be fullscreen before they were placed.
     pub fullscreen_wanted: HashSet<WindowId>,
+    /// The fixed size a Wayland window has or last had; see
+    /// [`Ri3::recheck_fixed_size`].
+    pub fixed_sizes: HashMap<WindowId, (i32, i32)>,
     /// Smithay outputs by name.
     pub outputs: HashMap<String, Output>,
     pub decorations: Decorations,
@@ -257,6 +260,7 @@ impl Ri3 {
             windows: HashMap::new(),
             next_window: 1,
             fullscreen_wanted: HashSet::new(),
+            fixed_sizes: HashMap::new(),
             xwayland,
             exports_env: false,
             outputs: HashMap::new(),
@@ -314,6 +318,9 @@ impl Ri3 {
         };
         let launch = self.startup_launch(toplevel.wl_surface());
         let (info, placement) = self.placement_of(&toplevel, launch);
+        if let Some(size) = placement.preferred {
+            self.fixed_sizes.insert(id, size);
+        }
         info!(
             "window {} `{}`: {}{}",
             id.0,
@@ -430,6 +437,34 @@ impl Ri3 {
         self.float_if_dialog(id, &info, &placement);
     }
 
+    /// Called at a placed window's commits. GTK 3 dialogs such as the
+    /// keyring's password prompt name their fixed size only after their
+    /// first configure: the window becomes a dialog then, and a floating
+    /// one takes that size. It follows later sizes, but a window the user
+    /// tiled meanwhile stays tiled.
+    pub fn recheck_fixed_size(&mut self, id: WindowId, toplevel: &ToplevelSurface) {
+        let Some(size) = fixed_size(toplevel) else {
+            return;
+        };
+        let known = self.fixed_sizes.get(&id).copied();
+        if known == Some(size) || self.tree.is_window_fullscreen(id) {
+            return;
+        }
+        let Some(node) = self.tree.window_node(id) else {
+            return;
+        };
+        self.fixed_sizes.insert(id, size);
+        let (info, placement) = self.placement_of(toplevel, None);
+        if self.tree.is_floating(node) {
+            if let Err(e) = self.tree.refit_floating(id, &placement, known.is_none()) {
+                warn!("window {}: {e}", id.0);
+            }
+            self.relayout();
+        } else if known.is_none() {
+            self.float_if_dialog(id, &info, &placement);
+        }
+    }
+
     /// A placed tiled window whose `placement` now floats (it turned out
     /// to be a dialog) floats, as it would have when it opened.
     pub fn float_if_dialog(&mut self, id: WindowId, info: &WindowInfo, placement: &Placement) {
@@ -455,6 +490,7 @@ impl Ri3 {
     /// A window closed: out of the tree and the space.
     pub fn forget_window(&mut self, id: WindowId) {
         self.fullscreen_wanted.remove(&id);
+        self.fixed_sizes.remove(&id);
         if let Some(w) = self.windows.remove(&id) {
             self.space.unmap_elem(&w);
         }
@@ -886,6 +922,17 @@ pub fn check_key_names(config: &Config) -> Result<(), ConfigError> {
         }
     }
     Ok(())
+}
+
+/// The size of a toplevel that cannot be resized: its minimum and maximum
+/// size are the same.
+fn fixed_size(toplevel: &ToplevelSurface) -> Option<(i32, i32)> {
+    with_states(toplevel.wl_surface(), |states| {
+        let mut cached = states.cached_state.get::<SurfaceCachedState>();
+        let c = cached.current();
+        (c.min_size.w > 0 && c.min_size.h > 0 && c.min_size == c.max_size)
+            .then_some((c.min_size.w, c.min_size.h))
+    })
 }
 
 fn toplevel_info(toplevel: &ToplevelSurface) -> WindowInfo {

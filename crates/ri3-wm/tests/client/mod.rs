@@ -64,6 +64,8 @@ pub enum Late {
     ForeignParent,
     /// Modal, through `xdg-dialog-v1`, as GTK 4 dialogs do.
     Modal,
+    /// A fixed size of 450 × 220, as GTK 3 password prompts do.
+    FixedSize,
 }
 
 enum Surface {
@@ -197,6 +199,11 @@ fn run(stream: UnixStream, kind: Kind) {
                 let dialog = wm.get_xdg_dialog(d.xdg_toplevel(), &qh, ());
                 dialog.set_modal();
                 std::mem::forget(dialog);
+            }
+            Late::FixedSize => {
+                d.set_min_size(Some((450, 220)));
+                d.set_max_size(Some((450, 220)));
+                d.commit();
             }
         }
         conn.flush().expect("flush");

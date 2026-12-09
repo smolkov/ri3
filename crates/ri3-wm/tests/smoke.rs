@@ -169,7 +169,7 @@ fn rules_float_the_settings_window_and_set_borders() {
 }
 
 /// A window that says it is a dialog only after ri3 placed it (its parent
-/// through `xdg_foreign`, or modal) floats then, without a border.
+/// through `xdg_foreign`, modal, or a fixed size) floats then, without a border.
 #[test]
 fn a_window_that_turns_out_to_be_a_dialog_floats() {
     use client::Late;
@@ -178,6 +178,7 @@ fn a_window_that_turns_out_to_be_a_dialog_floats() {
     for (parent, dialog, how) in [
         ("code", "code-dialog", Late::ForeignParent),
         ("gtk4", "gtk4-dialog", Late::Modal),
+        ("gtk3", "gtk3-dialog", Late::FixedSize),
     ] {
         client::spawn(
             &wayland,
@@ -196,6 +197,26 @@ fn a_window_that_turns_out_to_be_a_dialog_floats() {
             "the parent stays tiled"
         );
     }
+}
+
+/// The keyring's password prompt floats by a built-in rule and names its
+/// fixed size late: it gets that size, centred, and no border.
+#[test]
+fn a_password_prompt_gets_its_own_size() {
+    let ri3 = Ri3::start("prompt", "[bar]\nenabled = false\n");
+    client::spawn(
+        &ri3.runtime.join("wayland-1"),
+        client::Kind::LateDialog {
+            parent: "app",
+            dialog: "gcr-prompter",
+            how: client::Late::FixedSize,
+        },
+    );
+    let want = json!({"x": 735, "y": 430, "width": 450, "height": 220});
+    ri3.wait_for(|| {
+        any_window(&ri3.json(&["-t", "get_tree"]), "gcr-prompter")
+            .is_some_and(|w| w["rect"] == want && w["border"] == "none")
+    });
 }
 
 /// GTK apps that remember being maximized (Nautilus) ask for it before

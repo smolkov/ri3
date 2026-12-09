@@ -86,11 +86,13 @@ impl CompositorHandler for Ri3 {
                 // The first commit places the window, now that its app id,
                 // title and parent are known, and asks for the first
                 // configure, with the size it got.
-                if let Some(t) = window.toplevel()
-                    && !t.is_initial_configure_sent()
-                {
-                    self.map_toplevel(id);
-                    t.send_configure();
+                if let Some(t) = window.toplevel() {
+                    if t.is_initial_configure_sent() {
+                        self.recheck_fixed_size(id, t);
+                    } else {
+                        self.map_toplevel(id);
+                        t.send_configure();
+                    }
                 }
             }
         }

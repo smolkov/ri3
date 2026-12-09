@@ -119,10 +119,12 @@ impl Rule {
 }
 
 /// `ri3`'s own rules, before `dialogs` and the user's: the settings window
-/// and password prompts float, centred; prompts take the focus.
-pub fn built_in() -> Vec<Rule> {
+/// and password prompts float, centred; prompts take the focus and, as the
+/// dialogs they are, the border style `dialogs` holds.
+pub fn built_in(dialogs: Option<BorderStyle>) -> Vec<Rule> {
     let prompt = Actions {
         floating: Some(true),
+        border: dialogs,
         focus: Some(true),
         position: Some(Position::Center),
         ..Actions::default()
@@ -183,7 +185,7 @@ pub fn placement(
     launch: Option<Launch>,
 ) -> Placement {
     let mut a = Actions::default();
-    for rule in built_in().iter().filter(|r| r.matches(w)) {
+    for rule in built_in(dialogs).iter().filter(|r| r.matches(w)) {
         a.merge(&rule.actions);
     }
     if let Some(border) = dialogs
@@ -318,8 +320,12 @@ mod tests {
         ] {
             let p = placement(&[], D, &w, None);
             assert!(p.floating && p.focus, "{w:?}");
+            assert_eq!(p.border, Some(BorderStyle::None), "as dialogs");
             assert_eq!(p.position, Position::Center);
         }
+        let p = placement(&[], None, &window("gcr-prompter", ""), None);
+        assert!(p.floating);
+        assert_eq!(p.border, None, "dialogs off: `[windows] border`");
         assert!(!placement(&[], D, &window("firefox", "Mozilla Firefox"), None).floating);
         // A user rule undoes a built-in one.
         let tile = rule(

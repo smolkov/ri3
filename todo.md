@@ -203,4 +203,4 @@ by area.
 
 ## User
 
-- [ ] Dialog window form gpg password is to big and decorated incorrectly
+- [x] Dialog window form gpg password is to big and decorated incorrectly
