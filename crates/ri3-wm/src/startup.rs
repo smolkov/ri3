@@ -58,6 +58,9 @@ impl Ri3 {
         ] {
             let mut c = std::process::Command::new(prog);
             c.args(args).args(SESSION_VARS);
+            if self.xwayland.display.is_some() {
+                c.arg("DISPLAY");
+            }
             self.session_env(&mut c);
             commands.push((prog, c));
         }
@@ -124,6 +127,15 @@ impl Ri3 {
         let client = self.display_handle.get_client(surface.id()).ok()?;
         let pid = client.get_credentials(&self.display_handle).ok()?.pid;
         let pid = u32::try_from(pid).ok()?;
+        self.launch_for_pid(pid)
+    }
+
+    /// Where a new window of process `pid` opens, if it or a parent is a
+    /// startup program waiting for its first window.
+    pub fn launch_for_pid(&mut self, pid: u32) -> Option<Launch> {
+        if self.placements.is_empty() {
+            return None;
+        }
         self.placements.take(lineage(pid))
     }
 }

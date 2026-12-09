@@ -19,7 +19,12 @@ use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface,
 };
 use smithay::wayland::output::OutputHandler;
-use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::selection::{SelectionHandler, SelectionSource, SelectionTarget};
+use smithay::wayland::seat::WaylandFocus;
+use smithay::xwayland::XWaylandClientData;
+use smithay::wayland::selection::primary_selection::{
+    PrimarySelectionHandler, PrimarySelectionState, set_primary_focus,
+};
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
     set_data_device_focus,
@@ -34,11 +39,12 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_fractional_scale, delegate_viewporter, delegate_xdg_decoration,
+    delegate_fractional_scale, delegate_primary_selection, delegate_viewporter, delegate_xdg_decoration,
     delegate_xdg_dialog, delegate_xdg_foreign, delegate_xdg_shell,
 };
 use tracing::warn;
 
+use crate::focus::KeyboardFocus;
 use crate::state::{ClientState, Ri3};
 
 impl CompositorHandler for Ri3 {
@@ -47,6 +53,9 @@ impl CompositorHandler for Ri3 {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        if let Some(x) = client.get_data::<XWaylandClientData>() {
+            return &x.compositor_state;
+        }
         &client
             .get_data::<ClientState>()
             .expect("every client has ClientState")
@@ -70,7 +79,7 @@ impl CompositorHandler for Ri3 {
             let found = self
                 .windows
                 .iter()
-                .find(|(_, w)| w.toplevel().is_some_and(|t| t.wl_surface() == &root))
+                .find(|(_, w)| w.wl_surface().is_some_and(|s| *s == root))
                 .map(|(&id, w)| (id, w.clone()));
             if let Some((id, window)) = found {
                 window.on_commit();
@@ -150,9 +159,13 @@ impl XdgShellHandler for Ri3 {
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
-        // Fullscreen is the user's choice, by key binding; the client still
-        // needs an answer.
-        answer_state_request(&surface);
+        // Fullscreen on the window's own output; the output it names is
+        // not followed (RFC 0018).
+        self.toplevel_fullscreen(&surface, true);
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.toplevel_fullscreen(&surface, false);
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
@@ -179,6 +192,19 @@ impl XdgDialogHandler for Ri3 {
 impl XdgForeignHandler for Ri3 {
     fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
         &mut self.xdg_foreign_state
+    }
+}
+
+impl Ri3 {
+    /// Follows a toplevel's fullscreen request. Relayout sends the new
+    /// state; a request that changes nothing still gets a configure.
+    fn toplevel_fullscreen(&mut self, surface: &ToplevelSurface, enable: bool) {
+        let changed = self
+            .window_id_for(surface.wl_surface())
+            .is_some_and(|id| self.request_fullscreen(id, enable));
+        if !changed {
+            answer_state_request(surface);
+        }
     }
 }
 
@@ -216,7 +242,7 @@ fn server_side(toplevel: &ToplevelSurface) {
 }
 
 impl SeatHandler for Ri3 {
-    type KeyboardFocus = WlSurface;
+    type KeyboardFocus = KeyboardFocus;
     type PointerFocus = WlSurface;
     type TouchFocus = WlSurface;
 
@@ -224,10 +250,13 @@ impl SeatHandler for Ri3 {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&KeyboardFocus>) {
         let dh = &self.display_handle;
-        let client = focused.and_then(|s| dh.get_client(s.id()).ok());
-        set_data_device_focus(dh, seat, client);
+        let client = focused
+            .and_then(KeyboardFocus::surface)
+            .and_then(|s| dh.get_client(s.id()).ok());
+        set_data_device_focus(dh, seat, client.clone());
+        set_primary_focus(dh, seat, client);
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -236,13 +265,57 @@ impl SeatHandler for Ri3 {
     }
 }
 
+/// Selections a Wayland client sets reach X11 programs; ones X11
+/// programs set (the server's, with `()`) are read through Xwayland.
 impl SelectionHandler for Ri3 {
     type SelectionUserData = ();
+
+    fn new_selection(
+        &mut self,
+        ty: SelectionTarget,
+        source: Option<SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        self.wayland_selection_to_x11(ty, source.map(|s| s.mime_types()));
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        _user_data: &(),
+    ) {
+        self.x11_selection_to_wayland(ty, mime_type, fd);
+    }
 }
 
 impl DataDeviceHandler for Ri3 {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
+    }
+}
+
+impl PrimarySelectionHandler for Ri3 {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection_state
+    }
+}
+
+impl smithay::wayland::selection::ext_data_control::DataControlHandler for Ri3 {
+    fn data_control_state(
+        &self,
+    ) -> &smithay::wayland::selection::ext_data_control::DataControlState {
+        &self.ext_data_control_state
+    }
+}
+
+impl smithay::wayland::selection::wlr_data_control::DataControlHandler for Ri3 {
+    fn data_control_state(
+        &self,
+    ) -> &smithay::wayland::selection::wlr_data_control::DataControlState {
+        &self.wlr_data_control_state
     }
 }
 
@@ -261,11 +334,15 @@ delegate_shm!(Ri3);
 delegate_xdg_shell!(Ri3);
 delegate_seat!(Ri3);
 delegate_data_device!(Ri3);
+delegate_primary_selection!(Ri3);
+smithay::delegate_ext_data_control!(Ri3);
+smithay::delegate_data_control!(Ri3);
 delegate_output!(Ri3);
 delegate_xdg_decoration!(Ri3);
 delegate_xdg_dialog!(Ri3);
 delegate_xdg_foreign!(Ri3);
 delegate_viewporter!(Ri3);
+smithay::delegate_xwayland_shell!(Ri3);
 
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Ri3 {
     /// Tells the surface its output's scale; one not shown yet gets the

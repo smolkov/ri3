@@ -137,6 +137,24 @@ impl Ri3 {
         } else {
             &ABOVE_WINDOWS
         };
+        // X11 menus and tooltips, above everything.
+        let overrides: Vec<_> = self
+            .override_windows()
+            .map(|(o, loc)| (o.clone(), loc - origin))
+            .collect();
+        for (o, loc) in overrides {
+            elements.extend(
+                AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
+                    &o,
+                    renderer,
+                    loc.to_physical_precise_round(scale),
+                    Scale::from(scale),
+                    1.0,
+                )
+                .into_iter()
+                .map(OutputElement::Surface),
+            );
+        }
         elements.extend(layer_elements(renderer, output, above, scale));
         let local = |r: Rect| Rect::new(r.x - origin.x, r.y - origin.y, r.width, r.height);
 

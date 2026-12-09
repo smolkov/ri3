@@ -26,6 +26,7 @@ predictable for everyone involved.
 | [0015](0015-window-management-improvements.md) | Window management improvements | done |
 | [0016](0016-workspace-settings.md) | Workspace settings and labels in the bar | done |
 | [0017](0017-focus-border-and-mouse-warping.md) | Softer focus border and mouse warping | done |
+| [0018](0018-xwayland-and-client-fullscreen.md) | Xwayland, a shared clipboard and client fullscreen | done |
 
 
 

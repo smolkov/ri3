@@ -5,6 +5,7 @@ mod bar;
 mod devices;
 mod displays;
 mod dmabuf;
+mod focus;
 mod handlers;
 mod headless;
 mod idle;
@@ -21,6 +22,7 @@ mod startup;
 mod state;
 mod theme;
 mod winit;
+mod xwayland;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -176,14 +178,16 @@ fn run(args: Args) -> Result<(), String> {
         logind::init(&mut state, &handle)?;
         // Only the session that owns the screen: a nested or headless ri3
         // must not take the environment of the session around it.
+        state.exports_env = true;
         state.export_session_env();
     }
     info!(
         "listening on WAYLAND_DISPLAY={}",
         socket_name.to_string_lossy()
     );
+    xwayland::init(&mut state, &handle)?;
     state.start_bar();
-    state.run_startup();
+    state.start_session_programs();
 
     event_loop
         .run(None, &mut state, |state| {

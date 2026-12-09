@@ -9,11 +9,12 @@ marked **(proposal)**.
 - A new window opens next to the focused one, in the focused split.
 - Windows can be floating: placed above the tree, moved and resized with
   the mouse or keys (the mouse: later). See [Floating windows](#floating-windows).
-- A window can be fullscreen on its output, by the `fullscreen` command.
-  A client's own request to be maximized or fullscreen is answered but
-  not followed; one sent before the window's first commit (GTK apps
-  that remember their state, such as Nautilus) is answered with the
-  window's first configure, when it is placed.
+- A window can be fullscreen on its output, by the `fullscreen` command
+  or by its own request ([Client fullscreen requests](#client-fullscreen-requests)).
+  A client's request to be maximized is answered but not followed; one
+  sent before the window's first commit (GTK apps that remember their
+  state, such as Nautilus) is answered with the window's first
+  configure, when it is placed.
 - Focus moves by direction (`focus left`) or by click. Focus follows the
   mouse is a config option, off by default.
 - When a key moves the focus to another output, the pointer goes along
@@ -126,6 +127,47 @@ Built in [RFC 0017](../rfcs/0017-focus-border-and-mouse-warping.md).
 - The move is a normal pointer motion: clients get leave and enter. It
   does not move the focus by itself.
 
+## Client fullscreen requests
+
+A window's own request to be fullscreen, or to leave it, is followed, as
+in i3 (RFC 0018). VirtualBox's fullscreen and scaled modes, video
+players and a browser's `F11` use it.
+
+- `set_fullscreen` (xdg-shell) and `_NET_WM_STATE_FULLSCREEN` add or
+  toggle (X11) make the window fullscreen on its workspace's output, as
+  `fullscreen toggle` does: a fullscreen window there leaves fullscreen.
+  The output named in the request is not followed.
+- `unset_fullscreen` and `_NET_WM_STATE_FULLSCREEN` remove end it.
+  `fullscreen toggle` ends it as well.
+- A request before the window is placed makes it open fullscreen. A
+  window on a hidden workspace becomes fullscreen there, without a
+  workspace switch and without taking the focus.
+- A request for the state the window has already changes nothing; it is
+  answered with a configure.
+
+## X11 windows
+
+X11 programs run through [Xwayland](configuration.md#xwayland) (RFC
+0018). Their windows are managed like Wayland ones, with these
+differences:
+
+- A window is placed when it asks to be mapped. `WM_CLASS` gives
+  `class` and `instance` for rules; its class is its `app_id` in IPC.
+- It is a dialog, and floats as `[floating] dialogs` says, when it has
+  `WM_TRANSIENT_FOR` (its parent), is modal (`_NET_WM_STATE_MODAL`),
+  has the window type `dialog`, `utility`, `toolbar` or `splash`, or a
+  fixed size (`WM_NORMAL_HINTS` minimum equals maximum). A floating one
+  opens at the size it asked for. A parent or type set later floats a
+  tiled window, as for Wayland dialogs.
+- Its place and size come from the tree; a request to move or resize
+  is answered with the place it has. The focused one gets the X input
+  focus and `_NET_ACTIVE_WINDOW`, and is raised among X11 windows.
+- `kill` sends `WM_DELETE_WINDOW` when the window supports it, else it
+  closes the X client.
+- Override-redirect windows (menus, tooltips) are not in the tree. They
+  are drawn above everything, where the program puts them, and take
+  pointer input there.
+
 ## Floating windows
 
 ```toml
@@ -178,8 +220,9 @@ position = ["100%", "100%"]   # bottom right corner
 - **Match keys:** `app-id`, `title`, and for X11 windows `class` and
   `instance`. Each is a regular expression (`regex` crate syntax)
   matched anywhere in the value, as in i3. A rule needs at least one;
-  all it has must match. `ri3` has no Xwayland yet, so `class` and
-  `instance` match nothing.
+  all it has must match. `class` and `instance` are an
+  [X11 window](#x11-windows)'s `WM_CLASS`; Wayland windows have none,
+  so those keys never match them.
 - **Actions:** `floating` (bool); `size` (as in `[floating]`);
   `position`: `"center"` (default) or `[x, y]`, each pixels from the
   usable area's top left corner or a percentage of the room left, so

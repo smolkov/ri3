@@ -41,11 +41,24 @@ by area.
 - [x] Softer focus border and mouse warping to another display (RFC 0017)
 - [ ] Move and resize floating windows with the mouse (`Mod` + drag;
       needs an RFC)
-- [ ] Xwayland, so `class` and `instance` rules match (needs an RFC)
+- [x] Xwayland, a shared clipboard with X11 programs (VirtualBox), and
+      client fullscreen requests (RFC 0018)
+- [x] Clipboard tools without a window (`ext-data-control`,
+      `wlr-data-control`): a terminal selection copied through `wl-copy`
+      no longer flickers the screen and is kept
+- [ ] Sharp X11 windows on scaled displays; drag and drop between X11
+      and Wayland; keyboard grabs for X11 programs
+      (`xwayland-keyboard-grab`) (out of RFC 0018; need an RFC)
 - [ ] Notification server (`org.freedesktop.Notifications`) in
       `ri3-status`, drawn like the RFC 0013 notices (needs an RFC)
 
 ## Manual tests
+
+- [ ] VirtualBox on a real screen (RFC 0018): copy and paste between
+      the host and a guest both ways; `Host+F` fullscreen and `Host+C`
+      scaled mode fill the display and leave it again; an X11 program
+      (`xterm`) types and its menus open where they belong; at scale 1
+      and at a fractional scale.
 
 - [ ] Dialogs on a real screen: VS Code's *Open Folder* and message
       dialogs, a portal file chooser (Firefox *Save as*) and a GTK 4
@@ -173,3 +186,7 @@ by area.
 - [ ] `ci/audit.sh`: the dependencies' advisories, licences and sources
       with `cargo-deny`, and its `deny.toml`.
 - [ ] `dev/rfc-summary.sh`, which `rfcs/template.md` names.
+
+## User
+
+- [ ] Dialog window form gpg password is to big and decorated incorrectly

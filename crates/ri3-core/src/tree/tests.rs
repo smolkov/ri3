@@ -620,6 +620,52 @@ fn fullscreen_covers_the_output_and_ends_on_new_window() {
 }
 
 #[test]
+fn window_asks_for_fullscreen_and_leaves_it() {
+    let mut t = tree();
+    open(&mut t, 3);
+    t.focus_direction(Left);
+    assert_eq!(t.set_window_fullscreen(WindowId(3), true), Ok(true));
+    assert_eq!(focused_window(&t), Some(2), "the focus stays");
+    assert!(t.is_window_fullscreen(WindowId(3)));
+    assert_eq!(rect_of(&t, 3), HD);
+    assert_eq!(
+        t.set_window_fullscreen(WindowId(3), true),
+        Ok(false),
+        "the state it has already changes nothing"
+    );
+    // Another window's request replaces it.
+    assert_eq!(t.set_window_fullscreen(WindowId(1), true), Ok(true));
+    assert!(!t.is_window_fullscreen(WindowId(3)));
+    assert_eq!(
+        t.set_window_fullscreen(WindowId(3), false),
+        Ok(false),
+        "leaving what it does not have changes nothing"
+    );
+    assert_eq!(t.set_window_fullscreen(WindowId(1), false), Ok(true));
+    assert_eq!(t.layout(t.focused_output()).frames.len(), 3);
+    assert_eq!(
+        t.set_window_fullscreen(WindowId(9), true),
+        Err(TreeError::UnknownWindow(WindowId(9)))
+    );
+    check(&t);
+}
+
+#[test]
+fn window_on_a_hidden_workspace_goes_fullscreen_there() {
+    let mut t = tree();
+    open(&mut t, 1);
+    t.switch_workspace(WorkspaceTarget::Number(2));
+    t.add_window(WindowId(2), info("b"));
+    t.switch_workspace(WorkspaceTarget::Number(1));
+    assert_eq!(t.set_window_fullscreen(WindowId(2), true), Ok(true));
+    assert_eq!(ws_num(&t), 1, "no workspace switch");
+    assert_eq!(focused_window(&t), Some(1));
+    t.switch_workspace(WorkspaceTarget::Number(2));
+    assert_eq!(rect_of(&t, 2), HD);
+    check(&t);
+}
+
+#[test]
 fn errors_say_what_is_wrong() {
     let mut t = tree();
     assert_eq!(

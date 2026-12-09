@@ -42,6 +42,9 @@ pub enum Kind {
     /// A window that asks to be maximized and fullscreen before its first
     /// commit, as GTK apps do that remember their state.
     Maximized(&'static str),
+    /// A window that asks to be fullscreen after it was placed, as
+    /// VirtualBox's fullscreen mode and video players do.
+    FullscreenLater(&'static str),
     /// A panel along the top edge, this tall, that keeps its space.
     Panel(u32),
     /// A window `parent`, then a window `dialog` that ri3 places first and
@@ -108,7 +111,7 @@ fn run(stream: UnixStream, kind: Kind) {
             w.commit();
             (Surface::Window(w), (100, 100))
         }
-        Kind::Window(app_id) | Kind::Maximized(app_id) => {
+        Kind::Window(app_id) | Kind::Maximized(app_id) | Kind::FullscreenLater(app_id) => {
             let xdg = XdgShell::bind(&globals, &qh).expect("xdg_wm_base");
             let w = xdg.create_window(wl_surface, WindowDecorations::RequestServer, &qh);
             w.set_app_id(app_id);
@@ -146,6 +149,16 @@ fn run(stream: UnixStream, kind: Kind) {
         configures: 0,
         handle: None,
     };
+    if let Kind::FullscreenLater(_) = kind {
+        while client.configures < 1 {
+            queue.blocking_dispatch(&mut client).expect("dispatch");
+        }
+        let Surface::Window(w) = &client.surface else {
+            unreachable!()
+        };
+        w.set_fullscreen(None);
+        conn.flush().expect("flush");
+    }
     if let Kind::LateDialog { dialog, how, .. } = kind {
         // The parent shows, then the dialog, which ri3 places as it is.
         while client.configures < 1 {

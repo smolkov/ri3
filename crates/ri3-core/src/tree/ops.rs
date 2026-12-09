@@ -924,6 +924,37 @@ impl Tree {
         Ok(())
     }
 
+    /// A window's own request to be fullscreen (`enable`) or to leave
+    /// it. Fullscreen is on the window's workspace; a fullscreen window
+    /// there leaves it. Focus and the shown workspace stay. Returns
+    /// whether anything changed.
+    pub fn set_window_fullscreen(
+        &mut self,
+        window: WindowId,
+        enable: bool,
+    ) -> Result<bool, TreeError> {
+        let id = self
+            .window_node(window)
+            .ok_or(TreeError::UnknownWindow(window))?;
+        let ws = self.workspace_of(id);
+        let NodeKind::Workspace { fullscreen, .. } = &mut self.node_mut(ws).kind else {
+            return Ok(false);
+        };
+        let new = match (enable, *fullscreen == Some(id)) {
+            (true, false) => Some(id),
+            (false, true) => None,
+            _ => return Ok(false),
+        };
+        *fullscreen = new;
+        Ok(true)
+    }
+
+    /// Whether `window` is the fullscreen window of its workspace.
+    pub fn is_window_fullscreen(&self, window: WindowId) -> bool {
+        self.window_node(window)
+            .is_some_and(|id| self.fullscreen_of(self.workspace_of(id)) == Some(id))
+    }
+
     // ---- workspaces ----------------------------------------------------
 
     /// Resolves `next`, `prev` and `back-and-forth` to a number.

@@ -264,6 +264,16 @@ position = ["100%", "100%"]    # bottom right
   first window.
 - `ri3-tool import` turns i3's `default_border`, `hide_edge_borders`,
   `for_window` and `assign` into these.
+- A window that asks to be fullscreen gets it: VirtualBox's `Host+F`
+  and `Host+C`, a video player, a browser's `F11`. `Mod+f` ends it too.
+- X11 programs (VirtualBox, older apps) run through Xwayland, which
+  `ri3` starts; `class` and `instance` rules match them. Copy and paste
+  works between X11 and Wayland programs, so VirtualBox's shared
+  clipboard does too. `[xwayland] enabled = false` turns it off.
+  Needs the `xwayland` package.
+- Clipboard tools (`wl-copy`, `wl-paste`, clipboard managers) work
+  without opening a window, so a terminal or editor that copies a
+  selection through them keeps it.
 
 All of it: [`spec/window-management.md`](spec/window-management.md).
 

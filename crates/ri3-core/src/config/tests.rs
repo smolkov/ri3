@@ -181,6 +181,14 @@ restart = true
 }
 
 #[test]
+fn xwayland_is_on_unless_turned_off() {
+    assert!(Config::default().xwayland.enabled);
+    let c = Config::parse("[xwayland]\nenabled = false\n").unwrap();
+    assert!(!c.xwayland.enabled);
+    assert!(Config::parse("[xwayland]\nscale = 2\n").is_err());
+}
+
+#[test]
 fn sections_not_built_yet_warn() {
     let c = Config::parse("[agent]\nenabled = true\n").unwrap();
     assert_eq!(

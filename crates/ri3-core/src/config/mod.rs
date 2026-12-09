@@ -78,6 +78,19 @@ pub struct Notices {
     pub timeout: std::time::Duration,
 }
 
+/// `[xwayland]`: X11 programs through Xwayland (RFC 0018).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Xwayland {
+    /// `false`: no Xwayland, no `DISPLAY`.
+    pub enabled: bool,
+}
+
+impl Default for Xwayland {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 /// `[notices] timeout`, in seconds.
 pub const NOTICE_TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 1..=600;
 
@@ -207,6 +220,7 @@ pub struct Config {
     pub notices: Notices,
     pub lock: Lock,
     pub idle: Idle,
+    pub xwayland: Xwayland,
     /// `[output."<match>"]` tables, in file order.
     pub outputs: Vec<OutputRule>,
     /// `[input."<match>"]` tables.
@@ -271,6 +285,7 @@ struct RawConfig {
     notices: RawNotices,
     lock: lock::RawLock,
     idle: lock::RawIdle,
+    xwayland: RawXwayland,
     theme: RawTheme,
     backup: backup::RawBackup,
     agent: Option<toml::Value>,
@@ -339,6 +354,12 @@ struct RawRunner {
 struct RawNotices {
     enabled: Option<bool>,
     timeout: Option<Spanned<i64>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct RawXwayland {
+    enabled: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -657,6 +678,9 @@ impl Config {
             notices,
             lock,
             idle,
+            xwayland: Xwayland {
+                enabled: raw.xwayland.enabled.unwrap_or(true),
+            },
             outputs,
             inputs,
             theme,

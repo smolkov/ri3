@@ -2,6 +2,8 @@
 //! checks the state through IPC, with a test client's window and panel.
 
 mod client;
+#[path = "client/clipboard.rs"]
+mod clipboard;
 #[path = "client/locker.rs"]
 mod locker;
 
@@ -208,6 +210,40 @@ fn a_window_that_asks_to_be_maximized_first_is_placed() {
         window(&ri3.json(&["-t", "get_tree"]), "maximized")
             .is_some_and(|w| w["rect"]["x"] == 0 && w["rect"]["width"] == 1920)
     });
+    // It asked to be fullscreen too, so it opens fullscreen.
+    let tree = ri3.json(&["-t", "get_tree"]);
+    let id = window(&tree, "maximized").unwrap()["id"].clone();
+    assert_eq!(fullscreen_ids(&tree), vec![id]);
+}
+
+/// A window's own fullscreen request is followed (RFC 0018): VirtualBox's
+/// fullscreen mode opens a window that asks for it after it is placed.
+#[test]
+fn a_window_that_asks_for_fullscreen_gets_it() {
+    let ri3 = Ri3::start("fullscreen-request", "[bar]\nenabled = false\n");
+    let wayland = ri3.runtime.join("wayland-1");
+    client::spawn(&wayland, client::Kind::Window("first"));
+    ri3.wait_for(|| window(&ri3.json(&["-t", "get_tree"]), "first").is_some());
+    client::spawn(&wayland, client::Kind::FullscreenLater("video"));
+    ri3.wait_for(|| {
+        let tree = ri3.json(&["-t", "get_tree"]);
+        window(&tree, "video").is_some_and(|w| fullscreen_ids(&tree) == vec![w["id"].clone()])
+    });
+    // `Mod+f` (`fullscreen toggle`) ends it, as for any fullscreen window.
+    assert_eq!(ri3.json(&["fullscreen", "toggle"]), json!({"ok": true}));
+    assert!(fullscreen_ids(&ri3.json(&["-t", "get_tree"])).is_empty());
+}
+
+/// The node ids of fullscreen windows, of every workspace.
+fn fullscreen_ids(tree: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    if tree["type"] == "workspace" && !tree["fullscreen"].is_null() {
+        out.push(tree["fullscreen"].clone());
+    }
+    for n in tree["nodes"].as_array().into_iter().flatten() {
+        out.extend(fullscreen_ids(n));
+    }
+    out
 }
 
 #[test]
@@ -891,4 +927,288 @@ fn workspace_tables() {
     let bar = ri3.json(&["-t", "get_bar_config"]);
     assert_eq!(bar["workspaces"]["label"], "{num} {icon} {name}");
     assert_eq!(bar["workspaces"]["each"]["2"]["persistent"], true);
+}
+
+// ---- Xwayland (RFC 0018) ---------------------------------------------------
+
+mod x11 {
+    //! A small X11 client: a window, and reading and owning selections.
+
+    use std::time::{Duration, Instant};
+
+    use x11rb::connection::Connection;
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xproto::{
+        Atom, AtomEnum, ConnectionExt, CreateWindowAux, EventMask, PropMode, SelectionNotifyEvent,
+        Window, WindowClass,
+    };
+    use x11rb::rust_connection::RustConnection;
+    use x11rb::wrapper::ConnectionExt as _;
+
+    pub struct X11 {
+        pub conn: RustConnection,
+        pub window: Window,
+    }
+
+    impl X11 {
+        /// Connects to `display` and makes a window, not mapped yet, of
+        /// class `class`.
+        pub fn connect(display: &str, class: &str) -> Self {
+            let (conn, screen) = x11rb::connect(Some(display)).expect("X11 connection");
+            let root = conn.setup().roots[screen].root;
+            let window = conn.generate_id().unwrap();
+            conn.create_window(
+                0,
+                window,
+                root,
+                0,
+                0,
+                200,
+                100,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                0,
+                &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+            )
+            .unwrap();
+            let wm_class = format!("{}\0{class}\0", class.to_lowercase());
+            conn.change_property8(
+                PropMode::REPLACE,
+                window,
+                AtomEnum::WM_CLASS,
+                AtomEnum::STRING,
+                wm_class.as_bytes(),
+            )
+            .unwrap();
+            conn.flush().unwrap();
+            Self { conn, window }
+        }
+
+        pub fn atom(&self, name: &str) -> Atom {
+            self.conn
+                .intern_atom(false, name.as_bytes())
+                .unwrap()
+                .reply()
+                .unwrap()
+                .atom
+        }
+
+        pub fn map(&self) {
+            self.conn.map_window(self.window).unwrap();
+            self.conn.flush().unwrap();
+        }
+
+        pub fn destroy(&self) {
+            self.conn.destroy_window(self.window).unwrap();
+            self.conn.flush().unwrap();
+        }
+
+        /// The text in `selection` (`CLIPBOARD`, `PRIMARY`), if an owner
+        /// answers within a second.
+        pub fn read(&self, selection: &str) -> Option<String> {
+            let (selection, utf8, prop) = (
+                self.atom(selection),
+                self.atom("UTF8_STRING"),
+                self.atom("RI3_TEST"),
+            );
+            self.conn
+                .convert_selection(self.window, selection, utf8, prop, x11rb::CURRENT_TIME)
+                .unwrap();
+            self.conn.flush().unwrap();
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(1) {
+                match self.conn.poll_for_event().unwrap() {
+                    Some(Event::SelectionNotify(SelectionNotifyEvent { property, .. })) => {
+                        if property == x11rb::NONE {
+                            return None;
+                        }
+                        let reply = self
+                            .conn
+                            .get_property(true, self.window, prop, AtomEnum::ANY, 0, 1 << 16)
+                            .unwrap()
+                            .reply()
+                            .unwrap();
+                        return String::from_utf8(reply.value).ok();
+                    }
+                    Some(_) => {}
+                    None => std::thread::sleep(Duration::from_millis(10)),
+                }
+            }
+            None
+        }
+
+        /// Owns `CLIPBOARD` with `text` and answers requests for it until
+        /// the test ends.
+        pub fn own_clipboard(self, text: &'static str) {
+            let (clipboard, utf8, targets) = (
+                self.atom("CLIPBOARD"),
+                self.atom("UTF8_STRING"),
+                self.atom("TARGETS"),
+            );
+            self.conn
+                .set_selection_owner(self.window, clipboard, x11rb::CURRENT_TIME)
+                .unwrap();
+            self.conn.flush().unwrap();
+            std::thread::spawn(move || {
+                while let Ok(event) = self.conn.wait_for_event() {
+                    let Event::SelectionRequest(req) = event else {
+                        continue;
+                    };
+                    let property = if req.target == targets {
+                        self.conn
+                            .change_property32(
+                                PropMode::REPLACE,
+                                req.requestor,
+                                req.property,
+                                AtomEnum::ATOM,
+                                &[targets, utf8],
+                            )
+                            .unwrap();
+                        req.property
+                    } else if req.target == utf8 {
+                        self.conn
+                            .change_property8(
+                                PropMode::REPLACE,
+                                req.requestor,
+                                req.property,
+                                utf8,
+                                text.as_bytes(),
+                            )
+                            .unwrap();
+                        req.property
+                    } else {
+                        x11rb::NONE
+                    };
+                    let notify = SelectionNotifyEvent {
+                        response_type: x11rb::protocol::xproto::SELECTION_NOTIFY_EVENT,
+                        sequence: 0,
+                        time: req.time,
+                        requestor: req.requestor,
+                        selection: req.selection,
+                        target: req.target,
+                        property,
+                    };
+                    self.conn
+                        .send_event(false, req.requestor, EventMask::NO_EVENT, notify)
+                        .unwrap();
+                    self.conn.flush().unwrap();
+                }
+            });
+        }
+    }
+}
+
+/// Whether `Xwayland` is installed; the Xwayland test is skipped without.
+fn have_xwayland() -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("Xwayland").is_file()))
+}
+
+/// X11 programs get `DISPLAY`, their windows go into the tree by class,
+/// and the clipboard and primary selection cross between X11 and Wayland
+/// both ways (RFC 0018).
+#[test]
+fn x11_windows_and_the_shared_clipboard() {
+    if !have_xwayland() {
+        eprintln!("skipped: no Xwayland");
+        return;
+    }
+    let ri3 = Ri3::start(
+        "xwayland",
+        "[bar]\nenabled = false\n\n[[window]]\nclass = \"^Ri3Test$\"\nborder = \"none\"\n",
+    );
+    // A started program gets DISPLAY once Xwayland is ready.
+    let file = ri3.runtime.join("display");
+    let display = || {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    ri3.wait_for(|| {
+        let cmd = format!("exec echo $DISPLAY > {}", file.display());
+        ri3.json(&[cmd.as_str()]);
+        std::thread::sleep(Duration::from_millis(100));
+        !display().is_empty()
+    });
+    let display = display();
+    assert!(display.starts_with(':'), "DISPLAY={display}");
+
+    // An X11 window tiles, with its class as app_id; a class rule matches.
+    let win = x11::X11::connect(&display, "Ri3Test");
+    win.map();
+    ri3.wait_for(|| window(&ri3.json(&["-t", "get_tree"]), "Ri3Test").is_some());
+    let w = window(&ri3.json(&["-t", "get_tree"]), "Ri3Test").unwrap();
+    assert_eq!(w["border"], "none", "{w}");
+    win.destroy();
+    ri3.wait_for(|| window(&ri3.json(&["-t", "get_tree"]), "Ri3Test").is_none());
+
+    // Wayland to X11: the focused Wayland window offers both selections.
+    let wayland = ri3.runtime.join("wayland-1");
+    let pasted = clipboard::spawn(&wayland, "clip", "from wayland", "primary from wayland");
+    ri3.wait_for(|| window(&ri3.json(&["-t", "get_tree"]), "clip").is_some());
+    let reader = x11::X11::connect(&display, "Reader");
+    ri3.wait_for(|| reader.read("CLIPBOARD").as_deref() == Some("from wayland"));
+    ri3.wait_for(|| reader.read("PRIMARY").as_deref() == Some("primary from wayland"));
+
+    // X11 to Wayland: an X11 program copies, the Wayland window is offered
+    // it without the X11 program having the focus.
+    x11::X11::connect(&display, "Owner").own_clipboard("from x11");
+    ri3.wait_for(|| pasted.lock().unwrap().iter().any(|t| t == "from x11"));
+}
+
+/// Whether `wl-copy` and `wl-paste` are installed; the test that uses
+/// them is skipped without.
+fn have_wl_clipboard() -> bool {
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path)
+            .any(|dir| dir.join("wl-copy").is_file() && dir.join("wl-paste").is_file())
+    })
+}
+
+/// Clipboard tools set and read both selections through data-control,
+/// without a window of their own that would be tiled and resize the
+/// others.
+#[test]
+fn clipboard_tools_work_without_a_window() {
+    if !have_wl_clipboard() {
+        eprintln!("skipped: no wl-copy or wl-paste");
+        return;
+    }
+    let ri3 = Ri3::start(
+        "data-control",
+        "[bar]\nenabled = false\n\n[xwayland]\nenabled = false\n",
+    );
+    let mut events = subscribe(&ri3, "window");
+    let wayland = ri3.runtime.join("wayland-1");
+    let paste = |primary: bool| {
+        let mut cmd = Command::new("wl-paste");
+        cmd.arg("--no-newline").env("WAYLAND_DISPLAY", &wayland);
+        if primary {
+            cmd.arg("--primary");
+        }
+        let out = cmd.output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    for (primary, text) in [(false, "copied"), (true, "selected")] {
+        let mut cmd = Command::new("wl-copy");
+        cmd.args(["--foreground", text])
+            .env("WAYLAND_DISPLAY", &wayland);
+        if primary {
+            cmd.arg("--primary");
+        }
+        let mut copy = cmd.spawn().unwrap();
+        ri3.wait_for(|| paste(primary) == text);
+        let _ = copy.kill();
+        let _ = copy.wait();
+    }
+    // The first window event is of a window opened afterwards: the tools
+    // opened none.
+    client::spawn(&wayland, client::Kind::Window("after"));
+    let new = next_event(&mut events);
+    assert_eq!(
+        (new["change"].as_str(), new["app_id"].as_str()),
+        (Some("new"), Some("after")),
+        "{new}"
+    );
 }

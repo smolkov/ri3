@@ -194,6 +194,9 @@ impl Ri3 {
         if self.lock.is_locked() {
             return self.lock_surface_under(pos);
         }
+        if let Some(found) = self.override_surface_under(pos) {
+            return Some(found);
+        }
         if let Some((s, p, _)) = self.layer_surface_under(pos, &ABOVE_WINDOWS) {
             return Some((s, p));
         }

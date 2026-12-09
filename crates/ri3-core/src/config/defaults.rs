@@ -263,6 +263,10 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
     line("# Seconds an info notice stays; a warning twice that, an error until clicked.");
     line(&format!("# timeout = {}", d.notices.timeout.as_secs()));
     line("");
+    line("[xwayland]");
+    line("# X11 programs (VirtualBox, older apps) and their clipboard; false: none.");
+    line(&format!("# enabled = {}", d.xwayland.enabled));
+    line("");
     line("[lock]");
     line("# The lock screen program.");
     line(&format!("# command = {}", q(&d.lock.command)));

@@ -177,6 +177,9 @@ impl Ri3 {
     /// Focuses the first window of the client with process id `pid`.
     fn focus_client_window(&mut self, pid: u32) {
         let found = self.windows.iter().find_map(|(id, w)| {
+            if let Some(x) = w.x11_surface() {
+                return (x.pid() == Some(pid)).then_some(*id);
+            }
             let surface = w.toplevel()?.wl_surface().clone();
             let client = self.display_handle.get_client(surface.id()).ok()?;
             let creds = client.get_credentials(&self.display_handle).ok()?;

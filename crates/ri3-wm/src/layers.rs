@@ -215,7 +215,7 @@ impl Ri3 {
     /// The namespace of the layer surface that has the keyboard.
     pub fn keyboard_layer_namespace(&self) -> Option<String> {
         let keyboard = self.seat.get_keyboard()?;
-        let focus = keyboard.current_focus()?;
+        let focus = keyboard.current_focus()?.surface()?;
         self.outputs.values().find_map(|o| {
             layer_map_for_output(o)
                 .layer_for_surface(&focus, WindowSurfaceType::TOPLEVEL)

@@ -46,7 +46,16 @@ Protocols supported from the start:
   with the GPU that drives the screens as the main device. It is there
   from the TTY once that GPU is open, and nested once the window is up;
   a headless `ri3` has no renderer and does not offer it.
-- Xwayland: X11 applications.
+- `primary-selection`: middle-click paste.
+- `ext-data-control` and `wlr-data-control`: clipboard tools
+  (`wl-copy`, `wl-paste`, clipboard managers) read and set the clipboard
+  and the primary selection without a window. Without it `wl-copy` opens
+  a window to get the focus; tiled, it resized the other windows, and a
+  terminal that copies its selection through `wl-copy` lost it. Every
+  client may use it, as on sway; X11 programs read the clipboard freely
+  anyway.
+- Xwayland and `xwayland-shell`: X11 applications, with the clipboard
+  and the primary selection shared both ways.
 
 ## Parts
 

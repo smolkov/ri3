@@ -15,6 +15,7 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::wayland::compositor::get_parent;
 use smithay::wayland::idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState};
+use smithay::wayland::seat::WaylandFocus;
 use tracing::{info, warn};
 
 use crate::state::Ri3;
@@ -119,7 +120,7 @@ impl Ri3 {
         }
         self.space
             .elements()
-            .any(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &root))
+            .any(|w| w.wl_surface().is_some_and(|s| *s == root))
             || self.outputs.values().any(|o| {
                 layer_map_for_output(o)
                     .layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)

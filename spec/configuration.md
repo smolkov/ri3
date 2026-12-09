@@ -365,9 +365,11 @@ xdg-autostart = true        # also start ~/.config/autostart/*.desktop
 - Programs start in the order listed, without waiting for each other.
   The session never waits for a startup program, so a slow or missing
   program cannot block login.
-- **Environment:** programs get `WAYLAND_DISPLAY`, `DISPLAY` (for
-  Xwayland), `XDG_CURRENT_DESKTOP=ri3`, `XDG_SESSION_TYPE=wayland` and
-  `RI3_SOCK`. Started from a TTY, `ri3` also passes these to the
+- **Environment:** programs get `WAYLAND_DISPLAY`, `DISPLAY` (ri3's
+  [Xwayland](#xwayland), while it runs; never an X server of a session
+  around `ri3`), `XDG_CURRENT_DESKTOP=ri3`, `XDG_SESSION_TYPE=wayland`
+  and `RI3_SOCK`. Startup programs wait for Xwayland to be ready, at
+  most 5 seconds, so they get `DISPLAY`. Started from a TTY, `ri3` also passes these to the
   systemd user session and D-Bus activation, so services started later
   see them too: without them, `gpg-agent`'s `pinentry` finds no password
   window (`gcr-prompter`) and asks in the terminal that ran `gpg`
@@ -384,3 +386,26 @@ xdg-autostart = true        # also start ~/.config/autostart/*.desktop
   [notice](status-bar.md#notices); the other programs still start.
 - The built-in UIs (bar and others) are not listed here; they start on
   their own unless turned off in their own config section.
+
+## Xwayland
+
+X11 programs (VirtualBox, older Java and Electron apps, Wine) run
+through Xwayland, which `ri3` starts with the session (RFC 0018).
+
+```toml
+[xwayland]
+enabled = true   # false: no Xwayland, no DISPLAY
+```
+
+- Started when `ri3` starts, rootless, on the first free display number
+  (`:0`, `:1`, …); a nested or headless `ri3` starts its own as well.
+- A missing `Xwayland` is logged once (`ri3-tool doctor` names the
+  package); the session runs without it, and without `DISPLAY`.
+- If Xwayland exits, `ri3` logs it, closes its windows and does not
+  start it again; new programs get no `DISPLAY`.
+- A `reload` that changes `enabled` applies at the next start of `ri3`.
+- Its windows: [X11 windows](window-management.md#x11-windows). The
+  clipboard and the primary selection are shared with Wayland programs
+  both ways, whichever window has the focus, so VirtualBox's shared
+  clipboard works. X11 windows on a scaled display are drawn scaled
+  up, so they look soft.

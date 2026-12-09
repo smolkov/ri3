@@ -25,13 +25,16 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
+use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
 use smithay::wayland::output::OutputManagerState;
+use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::selection::primary_selection::PrimarySelectionState;
+use smithay::wayland::selection::{ext_data_control, wlr_data_control};
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::dialog::XdgDialogState;
@@ -41,9 +44,11 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::xdg_foreign::XdgForeignState;
+use smithay::wayland::xwayland_shell::XWaylandShellState;
 use tracing::{info, warn};
 
 use crate::backend::Backend;
+use crate::focus::KeyboardFocus;
 use crate::render::Decorations;
 use crate::render::cursor::Cursor;
 use crate::render::text::TitleText;
@@ -76,6 +81,12 @@ pub struct Ri3 {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Ri3>,
     pub data_device_state: DataDeviceState,
+    /// `zwp_primary_selection_device_manager_v1`: middle-click paste.
+    pub primary_selection_state: PrimarySelectionState,
+    /// Clipboard tools (`wl-copy`, `wl-paste`, clipboard managers) read
+    /// and set the selections without a window of their own.
+    pub ext_data_control_state: ext_data_control::DataControlState,
+    pub wlr_data_control_state: wlr_data_control::DataControlState,
     pub layer_shell_state: WlrLayerShellState,
     /// Not read, but owns the `xdg-decoration` global, so it must live.
     #[allow(dead_code)]
@@ -109,6 +120,13 @@ pub struct Ri3 {
     pub mode: String,
     pub windows: HashMap<WindowId, Window>,
     next_window: u64,
+    /// Xwayland and its window manager (RFC 0018).
+    pub xwayland: crate::xwayland::Xwayland,
+    /// This session owns the screen and passes its environment to the
+    /// systemd user session (not nested, not headless).
+    pub exports_env: bool,
+    /// Windows that asked to be fullscreen before they were placed.
+    pub fullscreen_wanted: HashSet<WindowId>,
     /// Smithay outputs by name.
     pub outputs: HashMap<String, Output>,
     pub decorations: Decorations,
@@ -157,6 +175,17 @@ impl Ri3 {
         let shm_state = ShmState::new::<Self>(dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let data_device_state = DataDeviceState::new::<Self>(dh);
+        let primary_selection_state = PrimarySelectionState::new::<Self>(dh);
+        let ext_data_control_state = ext_data_control::DataControlState::new::<Self, _>(
+            dh,
+            Some(&primary_selection_state),
+            |_| true,
+        );
+        let wlr_data_control_state = wlr_data_control::DataControlState::new::<Self, _>(
+            dh,
+            Some(&primary_selection_state),
+            |_| true,
+        );
         let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
         let viewporter_state = ViewporterState::new::<Self>(dh);
@@ -164,6 +193,7 @@ impl Ri3 {
         let xdg_foreign_state = XdgForeignState::new::<Self>(dh);
         let xdg_dialog_state = XdgDialogState::new::<Self>(dh);
         let lock = crate::lock::SessionLock::new(dh);
+        let xwayland = crate::xwayland::Xwayland::new(XWaylandShellState::new::<Self>(dh));
         let idle = crate::idle::Idle::new(
             IdleTimer::new(config.idle, Instant::now()),
             IdleInhibitManagerState::new::<Self>(dh),
@@ -207,6 +237,9 @@ impl Ri3 {
             output_manager_state,
             seat_state,
             data_device_state,
+            primary_selection_state,
+            ext_data_control_state,
+            wlr_data_control_state,
             layer_shell_state,
             xdg_decoration_state,
             viewporter_state,
@@ -223,6 +256,9 @@ impl Ri3 {
             mode: DEFAULT_MODE.to_owned(),
             windows: HashMap::new(),
             next_window: 1,
+            fullscreen_wanted: HashSet::new(),
+            xwayland,
+            exports_env: false,
             outputs: HashMap::new(),
             decorations: Decorations::default(),
             titles: TitleText::default(),
@@ -254,11 +290,17 @@ impl Ri3 {
     /// [`Ri3::map_toplevel`], when its app id, title, parent and size are
     /// known, so window rules can match them.
     pub fn add_toplevel(&mut self, toplevel: ToplevelSurface) {
-        let id = WindowId(self.next_window);
-        self.next_window += 1;
+        let id = self.new_window_id();
         let window = Window::new_wayland_window(toplevel);
         window.user_data().insert_if_missing(|| id);
         self.windows.insert(id, window);
+    }
+
+    /// A fresh window id.
+    pub fn new_window_id(&mut self) -> WindowId {
+        let id = WindowId(self.next_window);
+        self.next_window += 1;
+        id
     }
 
     /// Puts window `id` into the tree where the window rules, `[floating]`
@@ -286,8 +328,50 @@ impl Ri3 {
                 .map(|n| format!(", workspace {n}"))
                 .unwrap_or_default()
         );
-        self.tree.add_window_placed(id, info, &placement);
+        self.place_window(id, info, &placement);
+    }
+
+    /// Puts a new window into the tree as `placement` says; one that
+    /// asked to be fullscreen before opens fullscreen.
+    pub fn place_window(&mut self, id: WindowId, info: WindowInfo, placement: &Placement) {
+        self.tree.add_window_placed(id, info, placement);
+        if self.fullscreen_wanted.remove(&id)
+            && let Err(e) = self.tree.set_window_fullscreen(id, true)
+        {
+            warn!("window {}: {e}", id.0);
+        }
         self.relayout();
+    }
+
+    /// A window's own request to be fullscreen or to leave it
+    /// (`spec/window-management.md`). One not placed yet opens
+    /// fullscreen. Returns whether the tree changed; if not, the caller
+    /// still answers the request.
+    pub fn request_fullscreen(&mut self, id: WindowId, enable: bool) -> bool {
+        if self.tree.window_node(id).is_none() {
+            if enable {
+                self.fullscreen_wanted.insert(id);
+            } else {
+                self.fullscreen_wanted.remove(&id);
+            }
+            return false;
+        }
+        match self.tree.set_window_fullscreen(id, enable) {
+            Ok(true) => {
+                info!(
+                    "window {}: {} fullscreen by request",
+                    id.0,
+                    if enable { "enters" } else { "leaves" }
+                );
+                self.relayout();
+                true
+            }
+            Ok(false) => false,
+            Err(e) => {
+                warn!("window {}: {e}", id.0);
+                false
+            }
+        }
     }
 
     /// What a toplevel is (`[[window]]` rules see it) and where it goes.
@@ -343,11 +427,20 @@ impl Ri3 {
             return;
         }
         let (info, placement) = self.placement_of(toplevel, None);
-        if !placement.floating {
+        self.float_if_dialog(id, &info, &placement);
+    }
+
+    /// A placed tiled window whose `placement` now floats (it turned out
+    /// to be a dialog) floats, as it would have when it opened.
+    pub fn float_if_dialog(&mut self, id: WindowId, info: &WindowInfo, placement: &Placement) {
+        let Some(node) = self.tree.window_node(id) else {
+            return;
+        };
+        if self.tree.is_floating(node) || !placement.floating {
             return;
         }
         info!("window {} `{}`: a dialog, floats", id.0, info.app_id);
-        if let Err(e) = self.tree.float_placed(id, &placement) {
+        if let Err(e) = self.tree.float_placed(id, placement) {
             warn!("window {}: {e}", id.0);
         }
         self.relayout();
@@ -355,12 +448,18 @@ impl Ri3 {
 
     pub fn remove_toplevel(&mut self, toplevel: &ToplevelSurface) {
         if let Some(id) = self.window_id_for(toplevel.wl_surface()) {
-            if let Some(w) = self.windows.remove(&id) {
-                self.space.unmap_elem(&w);
-            }
-            let _ = self.tree.remove_window(id);
-            self.relayout();
+            self.forget_window(id);
         }
+    }
+
+    /// A window closed: out of the tree and the space.
+    pub fn forget_window(&mut self, id: WindowId) {
+        self.fullscreen_wanted.remove(&id);
+        if let Some(w) = self.windows.remove(&id) {
+            self.space.unmap_elem(&w);
+        }
+        let _ = self.tree.remove_window(id);
+        self.relayout();
     }
 
     pub fn update_toplevel_info(&mut self, toplevel: &ToplevelSurface) {
@@ -373,7 +472,7 @@ impl Ri3 {
     pub fn window_id_for(&self, surface: &WlSurface) -> Option<WindowId> {
         self.windows
             .iter()
-            .find(|(_, w)| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
+            .find(|(_, w)| w.wl_surface().is_some_and(|s| *s == *surface))
             .map(|(&id, _)| id)
     }
 
@@ -418,6 +517,7 @@ impl Ri3 {
         let focus = self.tree.keyboard_focus();
         let mut visible = HashSet::new();
         let mut floating_on_top = Vec::new();
+        let mut x11 = Vec::new();
 
         for (_, layout) in self.tree.layout_all() {
             for frame in &layout.frames {
@@ -452,6 +552,14 @@ impl Ri3 {
                     if toplevel.is_initial_configure_sent() {
                         toplevel.send_pending_configure();
                     }
+                } else if let Some(surface) = window.x11_surface() {
+                    let rect = Rectangle::new((c.x, c.y).into(), (c.width, c.height).into());
+                    x11.push((
+                        surface.clone(),
+                        rect,
+                        frame.fullscreen,
+                        focus == Some(frame.window),
+                    ));
                 }
                 // The space places a window by its geometry (without
                 // client-side shadows) and subtracts the geometry's offset
@@ -463,6 +571,9 @@ impl Ri3 {
                     self.space.map_element(window.clone(), loc, false);
                 }
             }
+        }
+        for (surface, rect, fullscreen, activated) in x11 {
+            self.configure_x11(&surface, rect, fullscreen, activated);
         }
         // Floating windows go above tiled ones, in their order.
         for (window, loc) in floating_on_top {
@@ -479,15 +590,18 @@ impl Ri3 {
         }
         self.space.refresh();
 
-        let target = if self.lock.is_locked() {
-            self.lock_keyboard_target()
+        let target: Option<KeyboardFocus> = if self.lock.is_locked() {
+            self.lock_keyboard_target().map(KeyboardFocus::from)
         } else {
-            self.layer_keyboard_focus().or_else(|| {
-                focus
-                    .and_then(|id| self.windows.get(&id))
-                    .and_then(|w| w.toplevel())
-                    .map(|t| t.wl_surface().clone())
-            })
+            self.layer_keyboard_focus()
+                .map(KeyboardFocus::from)
+                .or_else(|| {
+                    let window = focus.and_then(|id| self.windows.get(&id))?;
+                    match window.x11_surface() {
+                        Some(x) => Some(KeyboardFocus::X11(x.clone())),
+                        None => window.toplevel().map(|t| t.wl_surface().clone().into()),
+                    }
+                })
         };
         let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
         if keyboard.current_focus() != target {
@@ -556,8 +670,14 @@ impl Ri3 {
     fn apply_effect(&mut self, effect: Effect) -> Result<(), String> {
         match effect {
             Effect::Close(id) => {
-                if let Some(t) = self.windows.get(&id).and_then(|w| w.toplevel()) {
-                    t.send_close();
+                if let Some(w) = self.windows.get(&id) {
+                    if let Some(t) = w.toplevel() {
+                        t.send_close();
+                    } else if let Some(x) = w.x11_surface()
+                        && let Err(e) = x.close()
+                    {
+                        warn!("window {}: close: {e}", id.0);
+                    }
                 }
             }
             Effect::Spawn(cmd) => {
@@ -613,7 +733,8 @@ impl Ri3 {
     /// Starts a program through `sh -c`, with this session's environment.
     /// Returns its process id.
     /// `sh -c cmd` with the session's environment: `WAYLAND_DISPLAY`,
-    /// `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` and `RI3_SOCK`.
+    /// `DISPLAY` while Xwayland runs, `XDG_CURRENT_DESKTOP`,
+    /// `XDG_SESSION_TYPE` and `RI3_SOCK`.
     pub fn process(&self, cmd: &str) -> Process {
         let mut p = Process::new("sh");
         p.arg("-c").arg(cmd);
@@ -626,6 +747,11 @@ impl Ri3 {
         p.env("WAYLAND_DISPLAY", &self.socket_name)
             .env("XDG_CURRENT_DESKTOP", "ri3")
             .env("XDG_SESSION_TYPE", "wayland");
+        // Only ri3's own Xwayland: never an X server of a session around.
+        match self.xwayland.display {
+            Some(n) => p.env("DISPLAY", format!(":{n}")),
+            None => p.env_remove("DISPLAY"),
+        };
         if let Some(sock) = &self.ipc.path {
             p.env(SOCKET_ENV, sock);
         }
