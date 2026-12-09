@@ -232,6 +232,7 @@ of `[keyboard] layout`.
 border            = "pixel"    # tiled: normal (title bar), pixel or none
 floating-border   = "normal"
 hide-edge-borders = "smart"    # none, smart (only window) or both (screen edges)
+mouse-warping     = "output"   # the pointer follows the focus to another display; or none
 
 [floating]
 size    = ["60%", "60%"]       # first size of a window that floats
@@ -325,7 +326,8 @@ font  = "Inter 10"          # every UI; `[bar] font` still wins for the bar
 accent = "#81a1c1"
 
 [theme.windows]
-border-width = 3
+border-width   = 3
+focused-border = "accent 80%"   # default "accent 60%": 60 % accent, 40 % background
 ```
 
 - `Mod+Shift+t` opens the theme panel: the arrow keys preview each

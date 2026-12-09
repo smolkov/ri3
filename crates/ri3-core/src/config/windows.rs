@@ -8,7 +8,8 @@ use toml::{Spanned, Value};
 use super::ConfigError;
 use crate::rules::{Actions, Pattern, Rule};
 use crate::tree::{
-    BorderStyle, FloatingOptions, HideEdgeBorders, Length, Position, Size2, TreeOptions, WORKSPACES,
+    BorderStyle, FloatingOptions, HideEdgeBorders, Length, MouseWarping, Position, Size2,
+    TreeOptions, WORKSPACES,
 };
 
 /// Largest size in pixels a floating window may be given.
@@ -22,6 +23,7 @@ pub struct RawWindows {
     border: Option<Spanned<String>>,
     floating_border: Option<Spanned<String>>,
     hide_edge_borders: Option<Spanned<String>>,
+    mouse_warping: Option<Spanned<String>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -79,6 +81,17 @@ pub fn build_options(
                 s.span(),
                 format!(
                     "unknown hide-edge-borders `{}`; use none, smart or both",
+                    s.get_ref()
+                ),
+            )
+        })?;
+    }
+    if let Some(s) = &windows.mouse_warping {
+        tree.mouse_warping = MouseWarping::parse(s.get_ref()).ok_or_else(|| {
+            at(
+                s.span(),
+                format!(
+                    "unknown mouse-warping `{}`; use output or none",
                     s.get_ref()
                 ),
             )

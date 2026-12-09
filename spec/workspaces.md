@@ -11,7 +11,8 @@ marked **(proposal)**.
 - A workspace exists while it has windows or is visible. The bar shows
   only workspaces that exist, and those marked `persistent`.
 - Each output shows one workspace. Switching to a workspace that is
-  visible on another output moves focus to that output.
+  visible on another output moves focus to that output, and the pointer
+  with it ([Mouse warping](window-management.md#mouse-warping)).
 - A workspace can be tied to an output in the config (`[workspace.<n>]
   output`, or the short form `[workspace] output`, see
   [Displays](configuration.md#displays)); while that output is

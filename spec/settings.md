@@ -64,7 +64,12 @@ marked **(proposal)**.
     - **Overrides:** a collapsed section for `[theme.windows]` (with
       the border width as a slider), `[theme.bar]`, `[theme.panels]`
       and `[theme.lock]`. Each value is *Default*, a palette role picked
-      from a list, or its own colour typed in.
+      from a list, or its own colour typed in. A role mixed with the
+      background (`accent 60%`) shows as its role and the percent.
+      *Focused border*, a slider 0 to 100 %, sets how much of its role
+      the focused border has (RFC 0017); it keeps the role, writes the
+      plain role at 100 % and nothing at the default; it is hidden
+      while the border has a colour of its own.
   - **Background (later):** with `[background]`, in an RFC of its own.
     - Warns when text and its background fall below 4.5:1 contrast,
       naming the pair and the part where it is used.
@@ -73,9 +78,10 @@ marked **(proposal)**.
       config.
   - **Windows and text:** border width, whether title bars are shown,
     and the font, picked from the installed fonts with a size.
-    - Three drop-downs, built in RFC 0015: *Tiled windows* and
-      *Floating windows* (`normal`, `pixel`, `none`) and *Hide edge
-      borders* (`none`, `smart`, `both`). They write
+    - Four drop-downs, built in RFC 0015 and 0017: *Tiled windows* and
+      *Floating windows* (`normal`, `pixel`, `none`), *Hide edge
+      borders* (`none`, `smart`, `both`) and *Pointer follows the
+      focus* (`output`, `none`). They write
       [`[windows]`](window-management.md#borders), leaving out a value
       that is the default, and apply at once. Window rules are edited
       in the config file only.

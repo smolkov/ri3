@@ -25,6 +25,7 @@ predictable for everyone involved.
 | [0014](0014-backup-packages-add-remove.md) | Packages in the backup, add and remove | done |
 | [0015](0015-window-management-improvements.md) | Window management improvements | done |
 | [0016](0016-workspace-settings.md) | Workspace settings and labels in the bar | done |
+| [0017](0017-focus-border-and-mouse-warping.md) | Softer focus border and mouse warping | done |
 
 
 

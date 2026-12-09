@@ -76,6 +76,51 @@ impl HideEdgeBorders {
     }
 }
 
+/// `[windows] mouse-warping` (RFC 0017): whether the pointer follows the
+/// focus to another output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MouseWarping {
+    #[default]
+    Output,
+    None,
+}
+
+impl MouseWarping {
+    pub const ALL: [Self; 2] = [Self::Output, Self::None];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.name() == s)
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Output => "output",
+            Self::None => "none",
+        }
+    }
+
+    /// Where the pointer goes after a command: the middle of `target`
+    /// (the focused window, or the usable area of an empty workspace),
+    /// when the focus moved to another output and the pointer is not in
+    /// `target` already. `None`: it stays.
+    pub fn warp(self, moved_output: bool, target: Rect, pointer: (f64, f64)) -> Option<(f64, f64)> {
+        if self == Self::None || !moved_output || target.width <= 0 || target.height <= 0 {
+            return None;
+        }
+        let (x, y) = pointer;
+        let inside = x >= f64::from(target.x)
+            && x < f64::from(target.right())
+            && y >= f64::from(target.y)
+            && y < f64::from(target.bottom());
+        if inside {
+            return None;
+        }
+        let (cx, cy) = target.center();
+        Some((f64::from(cx), f64::from(cy)))
+    }
+}
+
 /// A window's own border, set by the `border` command or a rule; it wins
 /// over `[windows]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -284,6 +329,24 @@ mod tests {
             Some(HideEdgeBorders::Smart)
         );
         assert_eq!(HideEdgeBorders::parse("vertical"), None);
+    }
+
+    #[test]
+    fn the_pointer_warps_only_to_another_output() {
+        assert_eq!(MouseWarping::parse("output"), Some(MouseWarping::Output));
+        assert_eq!(MouseWarping::parse("container"), None);
+        let target = Rect::new(1920, 0, 1000, 600);
+        let w = MouseWarping::Output;
+        assert_eq!(w.warp(true, target, (10.0, 10.0)), Some((2420.0, 300.0)));
+        assert_eq!(w.warp(false, target, (10.0, 10.0)), None, "same output");
+        assert_eq!(w.warp(true, target, (1920.0, 0.0)), None, "already inside");
+        assert_eq!(
+            w.warp(true, target, (2920.0, 10.0)),
+            Some((2420.0, 300.0)),
+            "the right edge is outside"
+        );
+        assert_eq!(MouseWarping::None.warp(true, target, (10.0, 10.0)), None);
+        assert_eq!(w.warp(true, Rect::new(0, 0, 0, 0), (10.0, 10.0)), None);
     }
 
     #[test]

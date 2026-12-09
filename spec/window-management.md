@@ -12,6 +12,8 @@ marked **(proposal)**.
 - A window can be fullscreen on its output.
 - Focus moves by direction (`focus left`) or by click. Focus follows the
   mouse is a config option, off by default.
+- When a key moves the focus to another output, the pointer goes along
+  ([Mouse warping](#mouse-warping)).
 - [Rules](#window-rules) in the config match windows by app id, title
   or class and set where they open, whether they float, and their size.
 - Each window has a [border style](#borders).
@@ -72,6 +74,7 @@ Built in [RFC 0015](../rfcs/0015-window-management-improvements.md).
 border            = "pixel"   # tiled windows: normal | pixel | none
 floating-border   = "normal"  # floating windows
 hide-edge-borders = "none"    # none | smart | both
+mouse-warping     = "output"  # output | none, see Mouse warping
 ```
 
 - **Styles:** `normal` draws a title bar with the window title above the
@@ -93,10 +96,31 @@ hide-edge-borders = "none"    # none | smart | both
   `normal`. On a workspace or split it fails: not a window. No key is
   bound by default.
 - A click on a title bar or border focuses its window.
+- The focused border is softer than the full accent by default
+  (`accent 60%`, [theme](theme.md)).
 - **IPC:** `get_tree` gives every window `"border": "normal"|"pixel"|"none"`,
   the style it is drawn with.
-- The Appearance page of the [settings window](settings.md) sets the
-  three keys.
+- The Appearance page of the [settings window](settings.md) sets these
+  keys and `mouse-warping`, and the focused border's strength.
+
+## Mouse warping
+
+Built in [RFC 0017](../rfcs/0017-focus-border-and-mouse-warping.md).
+
+- `[windows] mouse-warping`: `output` (default) or `none`; anything else
+  rejects the config. A reload takes effect at once.
+- With `output`, after commands (from a key or IPC) that move the
+  keyboard focus to another output, the pointer moves to the middle of
+  the focused window, border included; on an empty workspace to the
+  middle of the output's usable area. This covers `workspace …`,
+  `focus <dir>` across an output's edge, `move … to workspace … follow`
+  and `move workspace to output …`.
+- It stays where it is when the focus stays on the same output, when it
+  is inside the target already, when a click moved the focus, while the
+  screen is locked, while a panel or the runner has the keyboard, and
+  when the output it was on is gone.
+- The move is a normal pointer motion: clients get leave and enter. It
+  does not move the focus by itself.
 
 ## Floating windows
 

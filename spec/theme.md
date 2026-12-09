@@ -32,7 +32,7 @@ success    = "#98c379"
 
 [theme.windows]             # optional: overrides for window decorations
 border-width       = 2      # pixels, 0 to 20
-focused-border     = "accent"
+focused-border     = "accent 60%"   # 60 % accent, 40 % background
 unfocused-border   = "surface"
 urgent-border      = "urgent"
 focused-title      = "accent"
@@ -47,14 +47,17 @@ background = "#15171b"
 **Colour roles.** The palette holds eight base colours. Each part of
 `ri3` takes its colours from these roles, so a theme only has to set
 the palette. A palette colour is a hex colour (`#rrggbb` or
-`#rrggbbaa`). An override is a hex colour or the name of a palette
-role, as in `focused-border = "accent"`; a role means the palette's
-colour. Anything else rejects the config with the line and the
-reason.
+`#rrggbbaa`). An override is a hex colour, the name of a palette
+role, as in `focused-border = "accent"`, or a role and a percent, as in
+`"accent 60%"`; a role means the palette's colour. A percent mixes that
+role with the palette's `background`: `n` % of the role, per channel in
+sRGB, rounded, alpha alike; `n` is 0 to 100, and `background` itself
+cannot be mixed. Built in [RFC 0017](../rfcs/0017-focus-border-and-mouse-warping.md).
+Anything else rejects the config with the line and the reason.
 
 | Part | Colours it uses |
 |------|-----------------|
-| Window borders | `accent` focused, `surface` unfocused, `urgent` urgent. |
+| Window borders | `accent 60%` focused (softer than the full accent), `surface` unfocused, `urgent` urgent. |
 | Title bars (tabbed, stacked) | `accent` background and `background` text focused; `surface` and `text-muted` otherwise. |
 | Status bar | `background`; workspaces in `surface`, focused one in `accent`, urgent one in `urgent`; block text in `text`, a block's warning state in `warning`, critical in `urgent`. |
 | Settings, sound, Wi-Fi, Bluetooth | `background` window, `surface` rows and fields, `accent` buttons, switches and sliders, `urgent` errors, `success` connected states. |

@@ -731,13 +731,14 @@ fn notices_section() {
 #[test]
 fn windows_floating_and_rules_load() {
     use crate::rules::NewWindow;
-    use crate::tree::{BorderStyle, HideEdgeBorders, Length, Position};
+    use crate::tree::{BorderStyle, HideEdgeBorders, Length, MouseWarping, Position};
     let c = Config::parse(
         r#"
 [windows]
 border = "normal"
 floating-border = "none"
 hide-edge-borders = "smart"
+mouse-warping = "none"
 
 [floating]
 size = ["60%", 400]
@@ -767,6 +768,7 @@ floating = true
     assert_eq!(c.tree.border, BorderStyle::Normal);
     assert_eq!(c.tree.floating_border, BorderStyle::None);
     assert_eq!(c.tree.hide_edge_borders, HideEdgeBorders::Smart);
+    assert_eq!(c.tree.mouse_warping, MouseWarping::None);
     assert_eq!(c.tree.floating_step, 40);
     let f = c.tree.floating;
     assert_eq!(f.size, Some([Length::Percent(60), Length::Px(400)]));
@@ -796,6 +798,7 @@ floating = true
     let d = Config::default();
     assert_eq!(d.tree.border, BorderStyle::Pixel);
     assert_eq!(d.tree.floating_border, BorderStyle::Normal);
+    assert_eq!(d.tree.mouse_warping, MouseWarping::Output);
     assert!(d.rules.is_empty());
 }
 
@@ -808,6 +811,10 @@ fn windows_floating_and_rule_errors_have_lines() {
     assert!(
         err("[windows]\nhide-edge-borders = \"vertical\"\n")
             .starts_with("line 2: unknown hide-edge-borders")
+    );
+    assert_eq!(
+        err("[windows]\nmouse-warping = \"container\"\n"),
+        "line 2: unknown mouse-warping `container`; use output or none"
     );
     assert_eq!(
         err("[floating]\nmin-size = [500, 100]\nmax-size = [400, 400]\n"),

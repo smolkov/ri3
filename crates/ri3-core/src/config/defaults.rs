@@ -161,6 +161,11 @@ pub fn defaults_toml(machine: &MachineDefaults) -> String {
         "# hide-edge-borders = \"{}\"",
         d.tree.hide_edge_borders.name()
     ));
+    line("# The pointer follows the focus to another display: output, or none.");
+    line(&format!(
+        "# mouse-warping = \"{}\"",
+        d.tree.mouse_warping.name()
+    ));
     line("");
     line("[floating]");
     line("# First size of a window that floats, in pixels or percent of the screen;");

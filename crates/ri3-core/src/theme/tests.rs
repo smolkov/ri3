@@ -62,7 +62,12 @@ fn the_config_wins_and_roles_fill_in() {
     assert_eq!(r.palette.background, Rgba::hex(0x2e3440), "from nord");
     assert_eq!(r.palette.accent, Rgba::hex(0xff0000), "from the config");
     assert_eq!(r.windows.border_width, 3);
-    assert_eq!(r.windows.focused_border, Rgba::hex(0xff0000));
+    assert_eq!(
+        r.windows.focused_border,
+        Rgba::hex(0xff0000).mix(r.palette.background, FOCUSED_BORDER_PERCENT),
+        "60 % of the config's accent"
+    );
+    assert_eq!(r.windows.focused_title, Rgba::hex(0xff0000));
     assert_eq!(r.windows.unfocused_border, Rgba::hex(0xa3abba));
     assert_eq!(r.windows.focused_title_text, r.palette.background);
     assert_eq!(r.bar.background, Rgba::hex(0));
@@ -91,7 +96,12 @@ fn errors_have_their_line() {
         ("[theme.palette]\naccent = \"text\"\n", 2, "not a colour"),
         ("[theme.windows]\nborder-width = 99\n", 2, "from 0 to 20"),
         ("[theme.windows]\nfocus = \"accent\"\n", 2, "not a key"),
-        ("\n[theme.bar]\ntext = \"blue\"\n", 3, "neither a colour"),
+        ("\n[theme.bar]\ntext = \"blue\"\n", 3, "is not a colour"),
+        (
+            "[theme.windows]\nfocused-border = \"accent 101%\"\n",
+            2,
+            "`accent 60%`",
+        ),
         ("[theme]\nname = \"../x\"\n", 2, "not a theme name"),
         (
             "[theme]\nfont = \"Inter\"\n",
@@ -105,6 +115,64 @@ fn errors_have_their_line() {
     }
     let c = Config::parse("[theme.windows]\ntitle-bar = false\n").unwrap();
     assert!(c.warnings[0].contains("not supported yet"));
+}
+
+#[test]
+fn mixing_a_role_with_the_background() {
+    let (a, b) = (Rgba::hex(0x5e9ee6), Rgba::hex(0x1c1f24));
+    assert_eq!(a.mix(b, 100), a);
+    assert_eq!(a.mix(b, 0), b);
+    assert_eq!(a.mix(b, 60), Rgba(0x44, 0x6b, 0x98, 255));
+    assert_eq!(a.mix(b, 200), a, "over 100 counts as 100");
+    assert_eq!(
+        Rgba(0, 0, 0, 255).mix(Rgba(255, 255, 255, 0), 50),
+        Rgba(128, 128, 128, 128),
+        "rounded, alpha too"
+    );
+
+    assert_eq!(
+        Value::parse("accent 60%"),
+        Some(Value::Mix(Role::Accent, 60))
+    );
+    assert_eq!(
+        Value::parse("text-muted 0%"),
+        Some(Value::Mix(Role::TextMuted, 0))
+    );
+    assert_eq!(Value::Mix(Role::Accent, 60).to_string(), "accent 60%");
+    for bad in [
+        "accent 101%",
+        "accent 60",
+        "accent %",
+        "accent -5%",
+        "accent 6o%",
+        "background 50%",
+        "#5e9ee6 60%",
+        "acent 60%",
+    ] {
+        assert_eq!(Value::parse(bad), None, "{bad}");
+    }
+
+    // The default focused border is softer; the bright one is a role away.
+    let r = Resolved::default();
+    let p = Theme::RI3_DARK;
+    assert_eq!(r.windows.focused_border, Rgba(0x44, 0x6b, 0x98, 255));
+    assert_eq!(r.windows.focused_title, p.accent, "titles keep the accent");
+    let light = ThemeConfig::default()
+        .resolve(Some("ri3-light"), None)
+        .unwrap();
+    assert_eq!(
+        light.windows.focused_border,
+        light.palette.accent.mix(light.palette.background, 60)
+    );
+    let c = Config::parse(
+        "[theme.windows]\nfocused-border = \"accent\"\nunfocused-border = \"text 30%\"\n\
+         [theme.bar]\nsurface = \"accent 50%\"\n",
+    )
+    .unwrap();
+    let r = c.theme.resolve(None, None).unwrap();
+    assert_eq!(r.windows.focused_border, p.accent);
+    assert_eq!(r.windows.unfocused_border, p.text.mix(p.background, 30));
+    assert_eq!(r.bar.surface, p.accent.mix(p.background, 50));
 }
 
 fn temp_dir(name: &str) -> PathBuf {

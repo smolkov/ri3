@@ -63,6 +63,22 @@ impl Rgba {
         }
     }
 
+    /// `percent` of `self` and the rest of `other`, per channel and
+    /// rounded; alpha mixes the same way. `percent` over 100 counts as 100.
+    pub fn mix(self, other: Self, percent: u8) -> Self {
+        let p = u32::from(percent.min(100));
+        let ch = |a: u8, b: u8| {
+            let v = (u32::from(a) * p + u32::from(b) * (100 - p) + 50) / 100;
+            u8::try_from(v).unwrap_or(u8::MAX)
+        };
+        Self(
+            ch(self.0, other.0),
+            ch(self.1, other.1),
+            ch(self.2, other.2),
+            ch(self.3, other.3),
+        )
+    }
+
     /// The WCAG relative luminance, 0 (black) to 1 (white); alpha is
     /// ignored.
     pub fn luminance(self) -> f64 {
@@ -257,11 +273,14 @@ impl fmt::Display for Variant {
     }
 }
 
-/// An override's value: a colour, or a role of the palette.
+/// An override's value: a colour, a role of the palette, or a role
+/// mixed with the palette's `background` (`"accent 60%"`, RFC 0017).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Value {
     Colour(Rgba),
     Role(Role),
+    /// That percent of the role, the rest `background`; 0 to 100.
+    Mix(Role, u8),
 }
 
 impl Value {
@@ -269,12 +288,34 @@ impl Value {
         Rgba::parse(text)
             .map(Self::Colour)
             .or_else(|| Role::from_name(text).map(Self::Role))
+            .or_else(|| Self::parse_mix(text))
     }
 
-    pub const fn colour(self, palette: &Theme) -> Rgba {
+    /// `<role> <n>%`, `n` 0 to 100, any role but `background`.
+    fn parse_mix(text: &str) -> Option<Self> {
+        let (role, percent) = text.split_once(' ')?;
+        let role = Role::from_name(role).filter(|r| *r != Role::Background)?;
+        let digits = percent.trim_start().strip_suffix('%')?;
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let n: u8 = digits.parse().ok().filter(|n| *n <= 100)?;
+        Some(Self::Mix(role, n))
+    }
+
+    pub fn colour(self, palette: &Theme) -> Rgba {
         match self {
             Self::Colour(c) => c,
             Self::Role(r) => palette.get(r),
+            Self::Mix(r, n) => palette.get(r).mix(palette.background, n),
+        }
+    }
+
+    /// The role it names, alone or mixed.
+    pub const fn role(self) -> Option<Role> {
+        match self {
+            Self::Colour(_) => None,
+            Self::Role(r) | Self::Mix(r, _) => Some(r),
         }
     }
 }
@@ -284,6 +325,7 @@ impl fmt::Display for Value {
         match self {
             Self::Colour(c) => c.fmt(f),
             Self::Role(r) => r.fmt(f),
+            Self::Mix(r, n) => write!(f, "{r} {n}%"),
         }
     }
 }
@@ -327,7 +369,15 @@ impl WindowColour {
         Self::ALL.into_iter().find(|w| w.name() == name)
     }
 
-    /// The role it takes when not set (`spec/theme.md`).
+    /// The value it takes when not set (`spec/theme.md`).
+    pub const fn default_value(self) -> Value {
+        match self {
+            Self::FocusedBorder => Value::Mix(Role::Accent, FOCUSED_BORDER_PERCENT),
+            _ => Value::Role(self.default_role()),
+        }
+    }
+
+    /// The role its default is made of (`spec/theme.md`).
     pub const fn default_role(self) -> Role {
         match self {
             Self::FocusedBorder | Self::FocusedTitle => Role::Accent,
@@ -338,6 +388,10 @@ impl WindowColour {
         }
     }
 }
+
+/// How much of `accent` the focused border has by default, the rest
+/// `background` (RFC 0017).
+pub const FOCUSED_BORDER_PERCENT: u8 = 60;
 
 /// The border width when not set, in logical pixels.
 pub const BORDER_WIDTH: u32 = 2;
@@ -364,7 +418,7 @@ impl Windows {
                 .windows
                 .get(&w)
                 .copied()
-                .unwrap_or(Value::Role(w.default_role()))
+                .unwrap_or(w.default_value())
                 .colour(palette)
         };
         Self {
@@ -861,7 +915,7 @@ impl RawTheme {
                 at(
                     v.span(),
                     format!(
-                        "`{}` for `{key}` is neither a colour (`#rrggbb`, `#rrggbbaa`) nor a palette role",
+                        "`{}` for `{key}` is not a colour (`#rrggbb`, `#rrggbbaa`), a palette role, or a role and a percent of it (`accent 60%`)",
                         v.get_ref()
                     ),
                 )

@@ -38,6 +38,7 @@ by area.
 - [x] Workspace settings: name, icon, output, layout, labels in the bar (RFC 0016)
 - [ ] Workspaces: `exec` per workspace, `floating` per workspace, a
       `rename workspace` command (open questions of RFC 0016; need an RFC)
+- [x] Softer focus border and mouse warping to another display (RFC 0017)
 - [ ] Move and resize floating windows with the mouse (`Mod` + drag;
       needs an RFC)
 - [ ] Xwayland, so `class` and `instance` rules match (needs an RFC)
@@ -46,6 +47,10 @@ by area.
 
 ## Manual tests
 
+- [ ] Focus border and mouse warping on real screens (RFC 0017): the
+      softer border in a dark and a light theme; with two displays,
+      `Mod+<n>` to a workspace on the other one moves the pointer to
+      its focused window, `mouse-warping = "none"` does not.
 - [ ] Workspace labels on a real screen (RFC 0016): Nerd Font icons in
       the bar with a Nerd Font `[bar] font`, `min-width`, persistent
       workspaces in `text-muted` on the right output

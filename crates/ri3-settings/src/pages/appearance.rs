@@ -172,6 +172,8 @@ pub enum Message {
     OwnColour(Key, String),
     OwnDone(Key),
     BorderWidth(u32),
+    /// Percent of its role in the focused border (RFC 0017).
+    BorderStrength(u8),
     /// A `[windows]` key and its new value.
     Windows(WindowsKey, &'static str),
     /// The *Workspaces* part.
@@ -184,6 +186,7 @@ pub enum WindowsKey {
     Border,
     FloatingBorder,
     HideEdgeBorders,
+    MouseWarping,
 }
 
 impl WindowsKey {
@@ -192,6 +195,7 @@ impl WindowsKey {
             Self::Border => "border",
             Self::FloatingBorder => "floating-border",
             Self::HideEdgeBorders => "hide-edge-borders",
+            Self::MouseWarping => "mouse-warping",
         }
     }
 
@@ -202,6 +206,7 @@ impl WindowsKey {
             Self::Border => d.border.name(),
             Self::FloatingBorder => d.floating_border.name(),
             Self::HideEdgeBorders => d.hide_edge_borders.name(),
+            Self::MouseWarping => d.mouse_warping.name(),
         }
     }
 }
@@ -227,6 +232,7 @@ pub struct Appearance {
 fn windows_view(config: &Config) -> Element<'_, Message> {
     const STYLES: [&str; 3] = ["normal", "pixel", "none"];
     const EDGES: [&str; 3] = ["none", "smart", "both"];
+    const WARPING: [&str; 2] = ["output", "none"];
     let t = &config.tree;
     let pick = |key: WindowsKey, options: &'static [&'static str], current: &'static str| {
         pick_list(options, Some(current), move |v: &'static str| {
@@ -261,6 +267,14 @@ fn windows_view(config: &Config) -> Element<'_, Message> {
                 &EDGES,
                 t.hide_edge_borders.name()
             ),
+        ),
+        setting(
+            "Pointer follows the focus",
+            Some(
+                "output: when a key moves the focus to another display, the pointer goes along."
+                    .into()
+            ),
+            pick(WindowsKey::MouseWarping, &WARPING, t.mouse_warping.name()),
         ),
     ]
     .spacing(10)
@@ -513,6 +527,25 @@ impl Appearance {
                 i64::from(w),
                 i64::from(theme::BORDER_WIDTH),
             )]),
+            Message::BorderStrength(n) => {
+                let key = ["theme", "windows", WindowColour::FocusedBorder.name()];
+                let role = config
+                    .theme
+                    .layer
+                    .windows
+                    .get(&WindowColour::FocusedBorder)
+                    .and_then(|v| v.role())
+                    .unwrap_or(Role::Accent);
+                let n = n.min(100);
+                let edit = if Value::Mix(role, n) == WindowColour::FocusedBorder.default_value() {
+                    Edit::remove(&key)
+                } else if n == 100 {
+                    Edit::set(&key, role.name())
+                } else {
+                    Edit::set(&key, Value::Mix(role, n).to_string())
+                };
+                Change::Edits(vec![edit])
+            }
             Message::Windows(key, value) => Change::Edits(vec![Edit::set_or_default(
                 &["windows", key.name()],
                 value,
@@ -787,6 +820,18 @@ impl Appearance {
             ),
         ]
         .spacing(8);
+        if let Some(n) = focused_border_percent(layer) {
+            col = col.push(setting(
+                "Focused border",
+                Some("How much of its colour; the rest is the background.".into()),
+                row![
+                    slider(0..=100u8, n, Message::BorderStrength).width(160),
+                    text(format!("{n} %")).size(NOTE),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            ));
+        }
         col = col.push(text("Windows").size(LABEL));
         for w in WindowColour::ALL {
             col = col.push(self.override_row(Key::Window(w), w.name(), layer, resolved));
@@ -811,7 +856,7 @@ impl Appearance {
         let typing = self.own.get(&key.path().join("."));
         let choice = match (typing, set) {
             (Some(_), _) | (None, Some(Value::Colour(_))) => Choice::Own,
-            (None, Some(Value::Role(r))) => Choice::Role(r),
+            (None, Some(Value::Role(r) | Value::Mix(r, _))) => Choice::Role(r),
             (None, None) => Choice::Default,
         };
         let shown = match key {
@@ -827,6 +872,9 @@ impl Appearance {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
+        if let (None, Some(Value::Mix(_, n))) = (typing, set) {
+            line = line.push(text(format!("{n} %")).size(NOTE));
+        }
         if choice == Choice::Own {
             let value = typing.cloned().unwrap_or_else(|| shown.to_hex());
             line = line.push(
@@ -838,6 +886,21 @@ impl Appearance {
             );
         }
         line.into()
+    }
+}
+
+/// The percent of its role the focused border has; `None` for a colour
+/// of its own.
+fn focused_border_percent(layer: &theme::Layer) -> Option<u8> {
+    let value = layer
+        .windows
+        .get(&WindowColour::FocusedBorder)
+        .copied()
+        .unwrap_or(WindowColour::FocusedBorder.default_value());
+    match value {
+        Value::Colour(_) => None,
+        Value::Role(_) => Some(100),
+        Value::Mix(_, n) => Some(n),
     }
 }
 
@@ -1095,6 +1158,44 @@ mod tests {
             set(WindowsKey::HideEdgeBorders, "smart"),
             vec![Edit::set(&["windows", "hide-edge-borders"], "smart")]
         );
+        assert_eq!(
+            set(WindowsKey::MouseWarping, "none"),
+            vec![Edit::set(&["windows", "mouse-warping"], "none")]
+        );
+        assert_eq!(
+            set(WindowsKey::MouseWarping, "output"),
+            vec![Edit::remove(&["windows", "mouse-warping"])]
+        );
+    }
+
+    #[test]
+    fn the_focused_border_strength_keeps_its_role() {
+        let resolved = Resolved::default();
+        let mut a = Appearance::default();
+        let mut strength = |config: &Config, n| match a.update(
+            Message::BorderStrength(n),
+            config,
+            &resolved,
+            None,
+        ) {
+            Change::Edits(e) => e,
+            _ => Vec::new(),
+        };
+        let key = ["theme", "windows", "focused-border"];
+        let config = Config::default();
+        assert_eq!(focused_border_percent(&config.theme.layer), Some(60));
+        assert_eq!(strength(&config, 40), vec![Edit::set(&key, "accent 40%")]);
+        assert_eq!(
+            strength(&config, 60),
+            vec![Edit::remove(&key)],
+            "the default"
+        );
+        assert_eq!(strength(&config, 100), vec![Edit::set(&key, "accent")]);
+        let config = Config::parse("[theme.windows]\nfocused-border = \"text\"\n").unwrap();
+        assert_eq!(focused_border_percent(&config.theme.layer), Some(100));
+        assert_eq!(strength(&config, 60), vec![Edit::set(&key, "text 60%")]);
+        let config = Config::parse("[theme.windows]\nfocused-border = \"#ff0000\"\n").unwrap();
+        assert_eq!(focused_border_percent(&config.theme.layer), None);
     }
 
     #[test]

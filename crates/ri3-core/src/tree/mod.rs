@@ -28,8 +28,8 @@ mod tests;
 pub use layout::{Frame, OutputLayout, TitleBar, TitleState};
 pub use ops::WorkspaceTarget;
 pub use style::{
-    Border, BorderCommand, BorderStyle, FloatingOptions, HideEdgeBorders, Length, Placement,
-    Position, Size2,
+    Border, BorderCommand, BorderStyle, FloatingOptions, HideEdgeBorders, Length, MouseWarping,
+    Placement, Position, Size2,
 };
 
 /// Number of workspaces. They are numbered `1..=WORKSPACES`.
@@ -198,6 +198,8 @@ pub struct TreeOptions {
     pub floating_border: BorderStyle,
     /// `[windows] hide-edge-borders`.
     pub hide_edge_borders: HideEdgeBorders,
+    /// `[windows] mouse-warping`; used by the compositor, not the tree.
+    pub mouse_warping: MouseWarping,
     /// Pixels a floating window moves per `move` command.
     pub floating_step: i32,
     /// `[floating]` sizes and dialogs.
@@ -230,6 +232,7 @@ impl Default for TreeOptions {
             border: BorderStyle::Pixel,
             floating_border: BorderStyle::Normal,
             hide_edge_borders: HideEdgeBorders::None,
+            mouse_warping: MouseWarping::Output,
             floating_step: 20,
             floating: FloatingOptions::default(),
             workspaces: std::collections::BTreeMap::new(),

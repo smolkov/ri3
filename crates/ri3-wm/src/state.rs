@@ -15,7 +15,7 @@ use ri3_core::ipc::{Event, EventKind, SOCKET_ENV};
 use ri3_core::keys::Key;
 use ri3_core::notice::Notice;
 use ri3_core::rules::{self, NewWindow};
-use ri3_core::tree::{Tree, WindowId, WindowInfo};
+use ri3_core::tree::{NodeId, Tree, WindowId, WindowInfo};
 use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
 use smithay::input::keyboard::{Keycode, XkbConfig, xkb};
 use smithay::input::{Seat, SeatState};
@@ -449,6 +449,7 @@ impl Ri3 {
     /// Runs commands from a key binding or IPC, then applies
     /// their effects and the new tree.
     pub fn run_commands(&mut self, commands: &[Command]) -> Result<(), String> {
+        let output_before = self.tree.focused_output();
         let effects = command::run_parsed(&mut self.tree, commands).map_err(|e| e.to_string())?;
         // The tree has changed already: apply every effect and the layout
         // even when one effect fails, then report the first failure.
@@ -461,7 +462,42 @@ impl Ri3 {
             }
         }
         self.relayout();
+        self.warp_pointer(output_before);
         result
+    }
+
+    /// `[windows] mouse-warping` (RFC 0017): after a command moved the
+    /// focus to another output, the pointer goes to the middle of the
+    /// focused window, or of the usable area of an empty workspace.
+    fn warp_pointer(&mut self, output_before: NodeId) {
+        if self.lock.is_locked() || self.layer_keyboard_focus().is_some() {
+            return;
+        }
+        let output = self.tree.focused_output();
+        if !self.tree.contains(output_before) || !self.tree.contains(output) {
+            return;
+        }
+        let focus = self.tree.keyboard_focus();
+        let target = self
+            .tree
+            .layout(output)
+            .frames
+            .iter()
+            .find(|f| Some(f.window) == focus)
+            .map_or_else(|| self.tree.output_usable(output), |f| f.rect);
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        let at = pointer.current_location();
+        if let Some((x, y)) =
+            self.tree
+                .options
+                .mouse_warping
+                .warp(output != output_before, target, (at.x, at.y))
+        {
+            let time = u32::try_from(self.start_time.elapsed().as_millis()).unwrap_or(u32::MAX);
+            self.pointer_motion((x, y).into(), time);
+        }
     }
 
     fn apply_effect(&mut self, effect: Effect) -> Result<(), String> {
@@ -614,6 +650,7 @@ impl Ri3 {
         self.tree.options.border = config.tree.border;
         self.tree.options.floating_border = config.tree.floating_border;
         self.tree.options.hide_edge_borders = config.tree.hide_edge_borders;
+        self.tree.options.mouse_warping = config.tree.mouse_warping;
         self.tree.options.floating_step = config.tree.floating_step;
         self.tree.options.floating = config.tree.floating;
         self.tree
