@@ -206,10 +206,20 @@ by area.
 
 ## Tooling
 
-- [ ] `ci/check.sh` (format check and `clippy`) and `ci/test.sh`
-      (tests), which `AGENTS.md` names; the `ci/` directory is missing.
-- [ ] `ci/audit.sh`: the dependencies' advisories, licences and sources
+- [x] `ci/check.sh` (format check and `clippy`) and `ci/test.sh`
+      (tests), which `AGENTS.md` names.
+- [x] `ci/audit.sh`: the dependencies' advisories, licences and sources
       with `cargo-deny`, and its `deny.toml`.
+- [x] Harden the pipelines against malicious dependencies (RFC 0024): the
+      write token, pinned actions, audit, verifiable releases.
+- [ ] RFC 0024, by the owner: the repository settings in
+      `spec/security.md`, once CI passes on `main`; then check the first
+      Dependabot run and `gh attestation verify` on the next release.
+- [ ] Replace `chrono`, which is unmaintained (RUSTSEC-2026-0543; ignored
+      in `deny.toml` until 2027-03-10).
+- [x] Update `serde_json` to 1.0.157 or later (RUSTSEC-2026-0650: a
+      stack overflow on untrusted input) and replace the yanked `serde`
+      1.0.229, by 1.0.228: 1.0.230 was two days old.
 - [ ] `dev/rfc-summary.sh`, which `rfcs/template.md` names.
 
 ## User

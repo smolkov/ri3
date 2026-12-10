@@ -7,6 +7,8 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.85"
+# Never to crates.io; deny.toml needs it for dependencies by path.
+publish = false
 
 [workspace.dependencies]
 ri3-core = { path = "crates/ri3-core" }

@@ -32,6 +32,7 @@ predictable for everyone involved.
 | [0021](0021-backup-config-file.md) | A config file of its own for backups | done |
 | [0022](0022-screenshots.md) | Screenshots | done |
 | [0023](0023-backup-list.md) | List the files and packages in the backup | done |
+| [0024](0024-pipeline-supply-chain.md) | Harden the pipelines against malicious dependencies | accepted |
 
 
 

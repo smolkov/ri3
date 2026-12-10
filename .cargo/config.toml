@@ -1,0 +1,5 @@
+# Malicious versions are mostly found within days: take none younger than
+# a week. Cargo before 1.100 ignores this with a warning. A security
+# update does not wait; see spec/security.md, "New versions wait".
+[registry]
+global-min-publish-age = "7 days"

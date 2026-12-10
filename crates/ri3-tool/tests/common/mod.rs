@@ -127,6 +127,11 @@ impl Home {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", self.path(".gitconfig"))
             .env("HOME", &self.dir)
+            // A CI runner has no name git could commit under.
+            .env("GIT_AUTHOR_NAME", "test")
+            .env("GIT_AUTHOR_EMAIL", "test@localhost")
+            .env("GIT_COMMITTER_NAME", "test")
+            .env("GIT_COMMITTER_EMAIL", "test@localhost")
             .output()
             .unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()

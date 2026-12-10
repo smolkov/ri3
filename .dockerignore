@@ -1,0 +1,2 @@
+# The context of ci/package.Dockerfile: the sources and .git.
+/target

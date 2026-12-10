@@ -1,18 +1,47 @@
+# The checks, the tests and the audit of the dependencies. What the jobs
+# may do: spec/security.md, "Pipelines".
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # The audit: advisories appear without a change here.
+  schedule:
+    - cron: "17 5 * * 1"
+permissions: {}
 jobs:
   check:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: System libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y libudev-dev libinput-dev libseat-dev libgbm-dev \
             libdrm-dev libxkbcommon-dev libwayland-dev libegl-dev libpixman-1-dev \
             libpam0g-dev libpulse-dev libclang-dev pkg-config
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
+          rustup default stable
       - run: ci/check.sh
       - run: ci/test.sh
+
+  # Runs no code of dependencies.
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/audit.sh
+        env:
+          # For the online checks of zizmor; it can only read.
+          GH_TOKEN: ${{ github.token }}

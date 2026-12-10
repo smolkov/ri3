@@ -14,6 +14,15 @@ sudo apt install ./ri3_0.1.0-1_amd64.deb   # all programs, session, PAM and port
 ri3-tool init                            # config, default session, backup
 ```
 
+To check first that the package was built by this repository's release
+workflow, with the [GitHub CLI](https://cli.github.com) (releases after
+0.1.0):
+
+```sh
+gh attestation verify ri3_0.2.0-1_amd64.deb --repo smolkov/ri3 \
+  --signer-workflow smolkov/ri3/.github/workflows/release.yml
+```
+
 Display managers list "ri3" at once. `sudo apt remove ri3` removes it,
 `purge` also `/etc/pam.d/ri3-lock`; the config in `$HOME` stays.
 
@@ -32,10 +41,16 @@ ci/install.sh                # builds and installs, asks for sudo
 ci/install.sh --uninstall    # removes it again
 ```
 
-`ci/package.sh` builds the package itself (needs `cargo-deb`). A
-release: set the version in `Cargo.toml`, tag `v<version>`, push the
-tag; CI builds, tests and attaches the package to the GitHub release.
-All of it: [`spec/installation.md`](spec/installation.md).
+`ci/package.sh` builds the package itself (needs `cargo-deb`);
+`ci/package-container.sh <dir>` builds it on Debian 13 in a container,
+as CI does (needs `docker`, or `ENGINE=podman`). A release: set the
+version in `Cargo.toml`, tag `v<version>`, push the tag; CI builds and
+tests the package, and once you approve the job `publish`, attaches it
+to the GitHub release. All of it:
+[`spec/installation.md`](spec/installation.md).
+
+Who changes a dependency runs `ci/audit.sh`; what to do with a finding:
+[`spec/security.md`](spec/security.md).
 
 ## Setup, backup and sync
 

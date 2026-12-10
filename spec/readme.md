@@ -46,6 +46,7 @@ other tools.
 | [`bluetooth.md`](bluetooth.md) | Bluetooth management. |
 | [`agent.md`](agent.md) | **(later)** The AI agent: panel, tools, permissions, providers and models. |
 | [`installation.md`](installation.md) | Installing `ri3`: the Debian package, from source, and the release. |
+| [`security.md`](security.md) | Security of the supply chain: the audit of the dependencies, the pipelines, the repository settings. |
 | [`tool.md`](tool.md) | `ri3-tool`: set up `ri3` (default config, i3 and sway import, session), back up, compare and restore the desktop config with git, GitHub and GitLab; `doctor`; shell completion. |
 
 A topic that grows past a few screens moves into its own file here, and

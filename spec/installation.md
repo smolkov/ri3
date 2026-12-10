@@ -106,10 +106,28 @@ managers look, and all programs at once.
 
 1. Set the version in `[workspace.package]` of `Cargo.toml`.
 2. Tag `v<version>` and push the tag.
-3. `.github/workflows/release.yml` runs `ci/check.sh` and
-   `ci/test.sh` as a user, as `ci.yml` does (`ri3-tool` does not run
-   as root, and a container job runs as root); then, in a
-   `debian:trixie` container, checks that the tag is the workspace
-   version and runs `ci/package.sh`; runs `ci/test-package.sh` in a
-   clean one; and attaches the `.deb` and `SHA256SUMS` to the GitHub
-   release of the tag.
+3. `.github/workflows/release.yml` runs `ci/audit.sh`, and
+   `ci/check.sh` and `ci/test.sh` as a user, as `ci.yml` does
+   (`ri3-tool` does not run as root, and a container job runs as root);
+   checks that the tag is the workspace version; builds the package with
+   `ci/package-container.sh`, which runs `ci/package.sh` in a
+   `debian:trixie` container without network; and runs
+   `ci/test-package.sh` in a clean one.
+4. Approve the job `publish` on GitHub. It attests the `.deb` and
+   attaches it and `SHA256SUMS` to the GitHub release of the tag.
+
+What each job may do: [security](security.md#pipelines).
+
+## Verifying a release
+
+Each package has an attestation, signed by GitHub, that this
+repository's release workflow built it. It is checked with the GitHub
+CLI:
+
+```sh
+gh attestation verify ri3_<version>-1_amd64.deb --repo smolkov/ri3 \
+  --signer-workflow smolkov/ri3/.github/workflows/release.yml
+```
+
+`SHA256SUMS` only finds a broken download: who can replace the package
+can replace it too.
