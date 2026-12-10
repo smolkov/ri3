@@ -324,7 +324,7 @@ fn surface_settings(config: &BarConfig, output: &str) -> NewLayerShellSettings {
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output.to_owned()),
         events_transparent: false,
-        namespace: Some("ri3-status".into()),
+        namespace: Some(ri3_core::layer::bar_namespace(output)),
     }
 }
 

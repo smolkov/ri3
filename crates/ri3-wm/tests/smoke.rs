@@ -382,6 +382,33 @@ fn bar_starts_follows_reload_and_stops() {
     assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
 }
 
+/// A display that comes back gets its own bar, not a second one on the
+/// focused display: ri3-status hears of it over IPC before its Wayland
+/// side knows the name.
+#[test]
+fn a_bar_comes_back_on_its_own_output() {
+    let bar = std::path::Path::new(env!("CARGO_BIN_EXE_ri3")).with_file_name("ri3-status");
+    if !bar.is_file() {
+        eprintln!("skipped: {} is not built", bar.display());
+        return;
+    }
+    let ri3 = Ri3::start_with(
+        "bar-outputs",
+        "",
+        &[("RI3_HEADLESS_OUTPUTS", "A=1920x1080,B=1920x1080")],
+    );
+    let height = |name| output(&ri3, name)["usable"]["height"].clone();
+    ri3.wait_for(|| height("A") == 1054 && height("B") == 1054);
+    for _ in 0..5 {
+        assert_eq!(ri3.json(&["output", "B", "disable"]), json!({"ok": true}));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(ri3.json(&["output", "B", "enable"]), json!({"ok": true}));
+        ri3.wait_for(|| height("B") == 1054);
+        assert_eq!(height("A"), 1054, "one bar on A");
+    }
+    assert_eq!(ri3.json(&["exit"]), json!({"ok": true}));
+}
+
 #[test]
 fn a_bar_that_exits_is_started_again() {
     let runtime = std::env::temp_dir().join(format!("ri3-smoke-runs-{}", std::process::id()));

@@ -31,10 +31,15 @@ impl WlrLayerShellHandler for Ri3 {
         _layer: Layer,
         namespace: String,
     ) {
-        let output = output
-            .as_ref()
-            .and_then(Output::from_resource)
-            .or_else(|| self.focused_output());
+        let output = match ri3_core::layer::bar_output(&namespace) {
+            // A bar goes on its own output or nowhere: on a new output
+            // it may not know the `wl_output` yet.
+            Some(name) => self.outputs.get(name).cloned(),
+            None => output
+                .as_ref()
+                .and_then(Output::from_resource)
+                .or_else(|| self.focused_output()),
+        };
         let Some(output) = output else {
             // No output to put it on.
             surface.send_close();

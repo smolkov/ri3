@@ -166,7 +166,10 @@ min-width = 28                        # pixels, 0 to 200, default 0
 - `ri3` starts the bar once it has outputs, before the
   [startup programs](configuration.md#startup), with the same
   environment. The bar makes one surface per output, by output name,
-  and follows outputs being plugged in and out.
+  and follows outputs being plugged in and out. The surface's namespace
+  is `ri3-status@<output>`, and `ri3` puts it on that output whatever
+  the `wl_output` asked for: over IPC `ri3-status` may hear of a new
+  output before Wayland told it the name, and would get the focused one.
 - When the bar exits, `ri3` starts it again after 1, 2, 4 … up to 60
   seconds; a run that lasted a minute starts the waiting over. After 5
   exits in a minute `ri3` gives up and logs it.

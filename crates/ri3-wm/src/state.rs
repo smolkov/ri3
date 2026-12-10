@@ -536,9 +536,16 @@ impl Ri3 {
         self.cancel_screenshot();
         let name = output.name();
         {
-            let map = layer_map_for_output(output);
-            for layer in map.layers() {
+            // Taken off at once: a client may never destroy a closed
+            // surface, and an output turned on again has the same map.
+            let mut map = layer_map_for_output(output);
+            let layers: Vec<_> = map.layers().cloned().collect();
+            for layer in layers {
                 layer.layer_surface().send_close();
+                if self.layer_focus.as_ref() == Some(layer.wl_surface()) {
+                    self.layer_focus = None;
+                }
+                map.unmap_layer(&layer);
             }
         }
         self.space.unmap_output(output);
