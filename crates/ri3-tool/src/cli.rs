@@ -125,6 +125,19 @@ pub enum BackupAction {
     Add(AddArgs),
     /// Stop backing up these files, directories or packages.
     Remove(RemoveArgs),
+    /// List the files and packages in the backup, with their state.
+    List(ListArgs),
+}
+
+/// What `list` shows; without an option, both.
+#[derive(Clone, Debug, Default, Args)]
+pub struct ListArgs {
+    /// Only the files.
+    #[arg(long, conflicts_with = "packages")]
+    pub files: bool,
+    /// Only the packages.
+    #[arg(long)]
+    pub packages: bool,
 }
 
 /// What `add` and `remove` take.

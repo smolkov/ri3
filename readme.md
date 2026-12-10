@@ -54,6 +54,7 @@ backup is a plain git repository in `~/.local/share/ri3/backup`:
 ```sh
 ri3-tool backup                 # commit the ri3 config, themes and listed files
 ri3-tool status; ri3-tool diff  # what changed since the last backup
+ri3-tool backup list            # every file and package in the backup
 ri3-tool log                    # the backups, newest first
 ri3-tool restore HEAD~2         # put an old state back (backs up the current one first)
 ```

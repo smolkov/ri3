@@ -3,7 +3,7 @@
 
 use ri3_core::config::Backup;
 
-use super::{Change, backup_settings, check_config, now, open_repo, plan};
+use super::{Change, allowed, backup_settings, check_config, now, open_repo, plan};
 use crate::cli::BackupArgs;
 use crate::ctx::Ctx;
 use crate::error::{Result, ToolError};
@@ -49,22 +49,6 @@ pub fn run(ctx: &Ctx, args: &BackupArgs) -> Result<u8> {
     Ok(0)
 }
 
-/// The allowed paths kept in the manifest.
-fn manifest_allow(repo: &Repo) -> Vec<String> {
-    let text = std::fs::read_to_string(repo.dir.join(MANIFEST)).unwrap_or_default();
-    let Ok(v) = text.parse::<toml::Table>() else {
-        return Vec::new();
-    };
-    v.get("allow")
-        .and_then(|a| a.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// `ri3-backup.toml`: what the backup holds.
 fn manifest(ctx: &Ctx, settings: &Backup, allow: &[String]) -> String {
     let list = |items: &[String]| {
@@ -103,7 +87,7 @@ pub fn backup(ctx: &Ctx, repo: &Repo, settings: &Backup, opts: &Options) -> Resu
             "the ri3 config has an error; backing it up anyway, so it can be found later: {e}"
         ));
     }
-    let mut allow = manifest_allow(repo);
+    let mut allow = allowed(repo);
     for a in &opts.allow {
         let rel = super::rel_arg(&ctx.env, a)?;
         let tilde = format!("~/{rel}");

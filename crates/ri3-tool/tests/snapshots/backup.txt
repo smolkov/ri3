@@ -6,6 +6,7 @@ Usage: backup [OPTIONS]
 Commands:
   add     Back up these files, directories or packages too
   remove  Stop backing up these files, directories or packages
+  list    List the files and packages in the backup, with their state
   help    Print this message or the help of the given subcommand(s)
 
 Options:

@@ -361,3 +361,47 @@ fn next_level_cuts_after_the_next_slash() {
     assert_eq!(n("~/a/"), ["~/a/b/", "~/a/e"]);
     assert_eq!(n("~/a/b/c"), ["~/a/b/c"]);
 }
+
+#[test]
+fn backup_list_shows_the_packages() {
+    let h = Home::new("packages-list", "laptop");
+    debian(&h, "alacritty");
+    h.write(
+        BACKUP,
+        "[backup.packages]\ndebian = [\"ripgrep\", \"alacritty\"]\n",
+    );
+    // No repository: only the files need one.
+    assert!(h.run("backup list").0.is_err());
+    assert!(h.run("backup list --files").0.is_err());
+    let list = "P  ripgrep    not installed here\n   alacritty\n";
+    assert_eq!(h.ok("backup list --packages"), list);
+    assert_eq!(
+        h.ok_tty("backup list --packages"),
+        format!("Packages (2)\n{list}")
+    );
+    let v: serde_json::Value =
+        serde_json::from_str(&h.ok("backup list --packages --json")).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({"packages": [
+            {"name": "ripgrep", "system": "debian", "installed": false},
+            {"name": "alacritty", "system": "debian", "installed": true},
+        ]})
+    );
+    // Off Debian: no state.
+    h.write("root/etc/os-release", "ID=fedora\n");
+    assert_eq!(
+        h.ok_tty("backup list --packages"),
+        "Packages (2)\n   ripgrep\n   alacritty\npackages: only Debian is supported, skipped\n"
+    );
+    assert_eq!(h.ok("backup list --packages"), "   ripgrep\n   alacritty\n");
+    let v: serde_json::Value =
+        serde_json::from_str(&h.ok("backup list --packages --json")).unwrap();
+    assert!(v["packages"][0]["installed"].is_null(), "{v}");
+    // None listed.
+    h.write(BACKUP, "");
+    assert_eq!(h.ok_tty("backup list --packages"), "Packages (0)\n");
+    // The usual error for an invalid file.
+    h.write(BACKUP, "[backup]\nnope = 1\n");
+    assert!(h.run("backup list --packages").0.is_err());
+}

@@ -46,9 +46,9 @@ by area.
       files, directories and packages (RFC 0014)
 - [x] `ri3-tool`: backup settings in their own file, `backup.toml`;
       `doctor config --fix` moves `[backup]` out of the config (RFC 0021)
-- [ ] `ri3-tool`: `backup list` shows the files and packages in the
-      backup; `status` shows files taken with `--allow` as `D` (RFC 0023,
-      draft)
+- [x] `ri3-tool`: `backup list` shows the files and packages in the
+      backup; `status` no longer shows files taken with `--allow` as `D`
+      (RFC 0023)
 - [x] The config file is `config.toml`; an old `config` is renamed once
 - [x] Window management improvements: border styles, `[floating]`,
       window rules, the settings window floats (RFC 0015)
@@ -197,6 +197,8 @@ by area.
       layout (now reported).
 - [ ] `diff --apply-check`: compare the live config with what `ri3` has
       loaded (now an "unsupported" error).
+- [ ] `diff`: files taken with `backup --allow` are shown as gone, as
+      `status` did before RFC 0023.
 - [ ] `doctor`: warn when two machines with the same host name write to
       one repository.
 - [ ] Backup page in the settings window, `ri3` commands `backup` and

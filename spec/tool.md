@@ -7,6 +7,7 @@ Built by [RFC 0011](../rfcs/0011-ri3-tool.md), except where marked
 **(later)**. Packages, `backup add` and `backup remove` by
 [RFC 0014](../rfcs/0014-backup-packages-add-remove.md). The settings
 in `backup.toml` by [RFC 0021](../rfcs/0021-backup-config-file.md).
+`backup list` by [RFC 0023](../rfcs/0023-backup-list.md).
 
 `ri3-tool` is a command-line program that keeps the user's desktop
 configuration safe and portable. It sets `ri3` up on a machine:
@@ -280,6 +281,7 @@ user. They are never written into the config or the repository.
 | `ri3-tool backup [-m <text>]` | Copy the listed files into the repository and commit. |
 | `ri3-tool backup add <path\|package>…` | Back up these files, directories or packages too. |
 | `ri3-tool backup remove <path\|package>…` | Stop backing them up. |
+| `ri3-tool backup list [--files\|--packages]` | List the files and packages in the backup, with their state. |
 | `ri3-tool status` | List files changed since the last backup, added or gone. |
 | `ri3-tool diff [<rev>] [<path>…]` | Show the changes of the live files against a backup. |
 | `ri3-tool log [<path>]` | List the backups, newest first. |
@@ -495,7 +497,7 @@ in the repository, so `init` works from an installed binary alone.
 
 Change what is backed up without editing the config by hand. They are
 subcommands of `backup`, because they change what it takes; `backup`
-without one backs up, and its own options (`-m`, `--allow`) do not go
+without a subcommand backs up, and its own options (`-m`, `--allow`) do not go
 with them.
 
 ```sh
@@ -564,6 +566,49 @@ and `remove` change `backup.toml` only; `--now` runs `backup` after.
 `--dry-run` prints what each argument was taken as and the change of
 `backup.toml` as a diff.
 
+### backup list
+
+Shows everything that is backed up, files and packages, each with its
+state. It changes nothing and never uses the network. Like `add` and
+`remove`, it does not go with `-m` and `--allow` of `backup`.
+
+```
+Files (3)
+   ~/.bashrc
+M  ~/.config/ri3/backup.toml
+D  ~/.zsh/old.zsh
+
+Left out (1)
+   ~/.config/kanshi/config    does not exist
+
+Packages (2)
+   alacritty
+P  ripgrep    not installed here
+```
+
+- **Files:** those in `files/` and those the next `backup` would take,
+  each once, as `~/…`, sorted by path, with the letter
+  [`status`](#diff-and-status) gives: `A` is taken by the next backup,
+  `M` changed, `D` is dropped by the next one. No letter: unchanged.
+  Host files of other machines are listed without a letter.
+- **Left out:** files skipped as a secret or as too large, with the
+  reason `backup` gives, and entries of `paths` that do not exist. Not
+  named are missing paths of a set and files `exclude` matches. The
+  section is missing when it is empty.
+- **Packages:** the listed names, in the order of the file; `P` for one
+  not installed here. Off Debian the names have no state, and the line
+  "packages: only Debian is supported, skipped" follows.
+- `--files` shows only Files and Left out, `--packages` only Packages;
+  they exclude each other. With one of them and stdout not a terminal,
+  only the file or package lines are printed, for pipes: no heading, no
+  Left out, no line about Debian.
+- `--json` prints an object with `files` (`path`; `state`: `"M"`, `"A"`,
+  `"D"` or `null`), `left_out` (`path`, `reason`) and `packages`
+  (`name`, `system`; `installed`: `true`, `false`, or `null` off
+  Debian). `--files` and `--packages` leave out the keys of the other.
+- Exit code 0 also with changes: unlike `status`, it is not a check. No
+  repository is an error, except with `--packages`.
+
 ### diff and status
 
 - `diff` compares the live files with `files/` at `<rev>`, as a
@@ -572,6 +617,7 @@ and `remove` change `backup.toml` only; `--now` runs `backup` after.
 - `status` is the short form: one line per file with `M`, `A` or `D`.
   With a remote, it fetches first and also says how many backups of
   other machines wait for `sync` (`3 to sync from desktop`).
+- `status` counts files taken with `backup --allow` as backed up.
 - `status` also prints one `P` line per listed package not installed on
   this machine (`P  ripgrep  listed, not installed here`). It does not
   change the exit code: packages are not files. `--json` has them in a

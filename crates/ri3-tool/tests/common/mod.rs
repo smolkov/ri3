@@ -94,6 +94,19 @@ impl Home {
         (r, ctx.ui.output(), recorded)
     }
 
+    /// Runs as on a terminal, and expects success.
+    pub fn ok_tty(&self, args: &str) -> String {
+        let mut argv = vec!["ri3-tool"];
+        argv.extend(args.split_whitespace());
+        let cli = Cli::try_parse_from(argv).unwrap();
+        let mut ui = Ui::for_test(&cli.common, &[]);
+        ui.tty = true;
+        let ctx = Ctx::new(self.env(), ui);
+        let r = ri3_tool::run(&cli, &ctx).map_err(|e| e.to_string());
+        assert!(r.is_ok(), "`{args}` failed: {r:?}");
+        ctx.ui.output()
+    }
+
     pub fn run(&self, args: &str) -> (Result<u8, String>, String) {
         self.run_with(args, &[], self.env())
     }

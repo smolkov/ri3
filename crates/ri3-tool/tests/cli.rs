@@ -116,7 +116,9 @@ fn flags_parse() {
     assert!(Cli::try_parse_from(["ri3-tool", "backup", "add"]).is_err());
     assert!(Cli::try_parse_from(["ri3-tool", "backup", "-m", "x", "add", "y"]).is_err());
     assert!(Cli::try_parse_from(["ri3-tool", "backup", "add", "--now", "x", "--dry-run"]).is_ok());
-    for sub in ["add", "remove"] {
+    assert!(Cli::try_parse_from(["ri3-tool", "backup", "list", "--files", "--packages"]).is_err());
+    assert!(Cli::try_parse_from(["ri3-tool", "backup", "-m", "x", "list"]).is_err());
+    for sub in ["add", "remove", "list"] {
         let out = bin().args(["backup", sub, "--help"]).output().unwrap();
         assert!(out.status.success(), "backup {sub} --help");
     }

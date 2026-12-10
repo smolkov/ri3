@@ -182,6 +182,8 @@ pub struct Ui {
     pub dry_run: bool,
     pub json: bool,
     pub color: bool,
+    /// Stdout is a terminal.
+    pub tty: bool,
     /// Questions can be asked: stdin and stderr are terminals.
     pub interactive: bool,
     /// Output kept for tests instead of printed.
@@ -198,6 +200,7 @@ impl Ui {
             dry_run: common.dry_run,
             json: common.json,
             color: tty && std::env::var_os("NO_COLOR").is_none(),
+            tty,
             interactive: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
             out: None,
             answers: RefCell::new(VecDeque::new()),
@@ -211,6 +214,7 @@ impl Ui {
             dry_run: common.dry_run,
             json: common.json,
             color: false,
+            tty: false,
             interactive: false,
             out: Some(RefCell::new(String::new())),
             answers: RefCell::new(answers.iter().copied().collect()),

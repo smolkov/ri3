@@ -1,0 +1,22 @@
+List the files and packages in the backup, with their state
+
+Usage: list [OPTIONS]
+
+Options:
+      --dry-run
+          Show what would change, and change nothing
+
+      --files
+          Only the files
+
+      --packages
+          Only the packages
+
+  -y, --yes
+          Answer questions with yes, for scripts
+
+      --json
+          Print the result as JSON
+
+  -h, --help
+          Print help

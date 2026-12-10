@@ -248,6 +248,11 @@ fn secrets_are_never_backed_up() {
     );
     h.ok("backup");
     assert!(h.git(&["ls-files"]).contains("keys.toml"));
+    // `status` and `backup list` know that it is taken.
+    let (code, out) = h.run("status");
+    assert_eq!(code, Ok(0), "{out}");
+    let out = h.ok("backup list --files");
+    assert!(out.contains("   ~/.config/ri3/keys.toml\n"), "{out}");
     // A name or a place never.
     h.ok("backup --allow ~/.config/ri3/id_rsa");
     assert!(!h.git(&["ls-files"]).contains("id_rsa"));
@@ -322,4 +327,74 @@ fn the_old_config_name_is_renamed() {
         h.git(&["ls-files"])
             .contains("files/.config/ri3/config.toml")
     );
+}
+
+#[test]
+fn backup_list_shows_files_and_what_is_left_out() {
+    let h = Home::new("list", "laptop");
+    h.write(
+        ".config/ri3/backup.toml",
+        "[backup]\nsets = [\"terminal\"]\nexclude = [\"*.log\"]\n\
+         paths = [\"~/dots/\", \"~/.config/kanshi/config\"]\n",
+    );
+    h.write("dots/same", "x");
+    h.write("dots/changed", "x");
+    h.write("dots/gone", "x");
+    h.write("dots/a.log", "x");
+    init(&h);
+    h.write("dots/changed", "y");
+    h.write("dots/new", "x");
+    std::fs::remove_file(h.path("dots/gone")).unwrap();
+    h.write("dots/keys", "a = 1\ntoken = 9f8a7b6c5d4e3f2a1b0c\n");
+    h.write("dots/big", &"x".repeat(2 << 20));
+    h.write(
+        ".local/share/ri3/backup/files/.config/ri3/hosts/desktop.toml",
+        "",
+    );
+    let before = h.git(&["status", "--porcelain"]);
+    let out = h.ok("backup list");
+    for line in [
+        "   ~/dots/same",
+        "M  ~/dots/changed",
+        "A  ~/dots/new",
+        "D  ~/dots/gone",
+        "   ~/.config/ri3/hosts/desktop.toml",
+        "Left out (3)",
+        "   ~/.config/kanshi/config    does not exist",
+        "   ~/dots/big                 2.0 MiB is larger than max-size 1.0 MiB",
+        "   ~/dots/keys                line 2 looks like a key or password",
+        "Packages (0)",
+    ] {
+        assert!(out.lines().any(|l| l == line), "{line:?} not in\n{out}");
+    }
+    assert!(out.starts_with("Files ("), "{out}");
+    assert!(!out.contains("a.log"), "{out}");
+    // A missing path of a set is not named.
+    assert!(!out.contains("alacritty"), "{out}");
+    // It changes nothing.
+    assert_eq!(h.git(&["status", "--porcelain"]), before);
+    // Sorted, and alone in a pipe.
+    let out = h.ok("backup list --files");
+    let paths: Vec<&str> = out.lines().map(|l| &l[3..]).collect();
+    assert!(paths.iter().all(|p| p.starts_with("~/")), "{out}");
+    assert!(paths.is_sorted(), "{out}");
+    let tty = h.ok_tty("backup list --files");
+    assert!(
+        tty.starts_with("Files (") && tty.contains("\nLeft out (3)\n"),
+        "{tty}"
+    );
+    assert!(!tty.contains("Packages"), "{tty}");
+    // JSON.
+    let v: serde_json::Value = serde_json::from_str(&h.ok("backup list --files --json")).unwrap();
+    assert!(v.get("packages").is_none(), "{v}");
+    let files = v["files"].as_array().unwrap();
+    assert!(files.contains(&serde_json::json!({"path": "~/dots/new", "state": "A"})));
+    assert!(files.contains(&serde_json::json!({"path": "~/dots/same", "state": null})));
+    assert_eq!(
+        v["left_out"][0],
+        serde_json::json!({"path": "~/.config/kanshi/config", "reason": "does not exist"})
+    );
+    // Nothing left out: no section.
+    h.write(".config/ri3/backup.toml", "");
+    assert!(!h.ok("backup list").contains("Left out"));
 }

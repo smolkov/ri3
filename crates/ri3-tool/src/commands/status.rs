@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{open_repo, plan};
+use super::{allowed, letter, open_repo, plan};
 use crate::ctx::Ctx;
 use crate::error::{EXIT_FOUND, Result};
 use crate::files;
@@ -11,7 +11,7 @@ use crate::files;
 pub fn run(ctx: &Ctx) -> Result<u8> {
     let settings = crate::packages::settings(ctx)?;
     let repo = open_repo(ctx, &settings)?;
-    let sel = files::select(&ctx.env, &settings, &[]);
+    let sel = files::select(&ctx.env, &settings, &allowed(&repo));
     let changes = plan(&ctx.env, &sel.files, &repo.dir);
     let mut waiting: BTreeMap<String, usize> = BTreeMap::new();
     if let Some(remote) = &settings.remote {
@@ -52,7 +52,7 @@ pub fn run(ctx: &Ctx) -> Result<u8> {
         for name in &missing {
             ctx.ui.say(format!(
                 "{}  {name:<width$}  listed, not installed here",
-                ctx.ui.paint("P", crate::ctx::Color::Cyan)
+                letter(ctx, 'P')
             ));
         }
         if deb.is_none() && !listed.is_empty() {

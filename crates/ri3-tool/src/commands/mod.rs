@@ -5,6 +5,7 @@ pub mod backup;
 pub mod completions;
 pub mod diff;
 pub mod init;
+pub mod list;
 pub mod log;
 pub mod login;
 pub mod remote;
@@ -21,7 +22,7 @@ use ri3_core::config::{Backup, Config, ConfigError};
 use crate::ctx::{Ctx, Env};
 use crate::error::{Result, ToolError};
 use crate::files::{self, Entry};
-use crate::repo::{FILES, Repo};
+use crate::repo::{FILES, MANIFEST, Repo};
 
 /// The backup settings from `backup.toml`; an error when it has one, or
 /// when the config still has a `[backup]` section.
@@ -53,6 +54,22 @@ pub fn open_repo(ctx: &Ctx, backup: &Backup) -> Result<Repo> {
     }
     repo.ensure_identity()?;
     Ok(repo)
+}
+
+/// The paths taken with `backup --allow`, kept in the manifest.
+pub fn allowed(repo: &Repo) -> Vec<String> {
+    let text = std::fs::read_to_string(repo.dir.join(MANIFEST)).unwrap_or_default();
+    let Ok(v) = text.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    v.get("allow")
+        .and_then(|a| a.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Gives `repo` the stored token when `url` is HTTPS on GitHub or the
@@ -277,18 +294,21 @@ pub fn wanted(rel: &str, wanted: &[String]) -> bool {
             .any(|w| rel == w || rel.starts_with(&format!("{w}/")))
 }
 
+/// The letter of a state, in its color.
+pub fn letter(ctx: &Ctx, kind: char) -> String {
+    use crate::ctx::Color;
+    let color = match kind {
+        'A' => Color::Green,
+        'D' => Color::Red,
+        'P' => Color::Cyan,
+        _ => Color::Yellow,
+    };
+    ctx.ui.paint(&kind.to_string(), color)
+}
+
 /// Prints `changes` as `M  ~/.config/…` lines.
 pub fn print_changes(ctx: &Ctx, changes: &[Change]) {
     for c in changes {
-        let color = match c.kind {
-            'A' => crate::ctx::Color::Green,
-            'D' => crate::ctx::Color::Red,
-            _ => crate::ctx::Color::Yellow,
-        };
-        ctx.ui.say(format!(
-            "{}  ~/{}",
-            ctx.ui.paint(&c.kind.to_string(), color),
-            c.rel
-        ));
+        ctx.ui.say(format!("{}  ~/{}", letter(ctx, c.kind), c.rel));
     }
 }

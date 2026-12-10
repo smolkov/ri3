@@ -44,6 +44,7 @@ pub fn run(cli: &Cli, ctx: &Ctx) -> Result<u8> {
         Command::Backup(a) => match &a.action {
             None => c::backup::run(ctx, a),
             Some(BackupAction::Add(x)) => c::add::run(ctx, x, c::add::Action::Add),
+            Some(BackupAction::List(x)) => c::list::run(ctx, x),
             Some(BackupAction::Remove(x)) => c::add::run(ctx, &x.into(), c::add::Action::Remove),
         },
         Command::Status => c::status::run(ctx),

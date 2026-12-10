@@ -1,9 +1,9 @@
 # List the files and packages in the backup
 
 - RFC: 0023
-- Status: draft
-- Spec: [tool](../spec/tool.md) (Command line, Commands, backup add and
-  backup remove, diff and status)
+- Status: done
+- Spec: [tool.md, backup list](../spec/tool.md#backup-list),
+  [tool.md, diff and status](../spec/tool.md#diff-and-status)
 
 ## Summary
 
@@ -65,8 +65,6 @@ that is not installed here.
 To find a file: `ri3-tool backup list --files | grep fish`.
 
 ## Reference-level explanation
-
-All of this is **(proposal)**.
 
 **Place.** A subcommand of `backup`, next to `add` and `remove`, which
 change the same list. Like them, it does not go with `-m` and
@@ -137,13 +135,13 @@ function that `backup`, `status` and `backup list` share.
 ## Implementation plan
 
 1. **Files taken with `--allow` in `status`**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool/src/commands/backup.rs`, `commands/mod.rs`,
      `commands/status.rs`, `tests/repo.rs`
    - Result: `status` no longer shows them as `D`.
    - Tests: `status` after `backup --allow`.
 2. **`backup list`**
-   - Status: todo
+   - Status: done
    - Files: `ri3-tool/src/cli.rs`, `commands/list.rs`,
      `commands/backup.rs`, `spec/tool.md`, `readme.md`, `todo.md`
    - Result: the command with its options and `--json`; its completion
@@ -152,7 +150,4 @@ function that `backup`, `status` and `backup list` share.
 
 ## Open questions
 
-1. **All files or a summary?** A real backup has 244 files, most of
-   them from one theme directory. Proposed: print all, as asked for. The
-   other way is one line per entry of `backup.toml` with its number of
-   files, and all files with `--all`.
+None. All files are printed, not a summary per entry of `backup.toml`.
