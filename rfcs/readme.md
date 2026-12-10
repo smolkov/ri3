@@ -31,6 +31,7 @@ predictable for everyone involved.
 | [0020](0020-network-date-time-notifications-pages.md) | Network, Date and time, and Notifications pages | draft |
 | [0021](0021-backup-config-file.md) | A config file of its own for backups | done |
 | [0022](0022-screenshots.md) | Screenshots | done |
+| [0023](0023-backup-list.md) | List the files and packages in the backup | draft |
 
 
 
