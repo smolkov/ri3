@@ -38,7 +38,17 @@ impl Ri3 {
         let _ = std::fs::remove_dir_all(&runtime);
         std::fs::create_dir_all(&runtime).unwrap();
         if let Some(config) = config {
-            std::fs::write(runtime.join("config"), config).unwrap();
+            // Xwayland only where it is tested: a killed ri3 leaves its
+            // display's lock behind, and those that start at the same
+            // time would take it from each other.
+            let keep = ["xwayland", "screenshot-clipboard", "first-start-again"];
+            let x11 = keep.contains(&name);
+            let off = if x11 || config.contains("[xwayland]") {
+                ""
+            } else {
+                "\n[xwayland]\nenabled = false\n"
+            };
+            std::fs::write(runtime.join("config"), format!("{config}{off}")).unwrap();
         }
         let child = Command::new(env!("CARGO_BIN_EXE_ri3"))
             .args(["--headless", "--config"])
@@ -60,6 +70,7 @@ impl Ri3 {
         ri3
     }
 
+    #[track_caller]
     fn wait_for(&self, mut ok: impl FnMut() -> bool) {
         let start = Instant::now();
         while !ok() {
@@ -1353,7 +1364,13 @@ fn screenshots_go_to_the_clipboard() {
     // come in pieces (INCR), which the test client does not read; that
     // an answer comes shows ri3 gave it.
     let reader = x11::X11::connect(&display, "Reader");
-    let got = reader.read_target("CLIPBOARD", "image/png").unwrap();
+    let mut got = Vec::new();
+    ri3.wait_for(|| {
+        got = reader
+            .read_target("CLIPBOARD", "image/png")
+            .unwrap_or_default();
+        !got.is_empty()
+    });
     assert!(
         got == png || got.len() == 4,
         "{} of {} bytes",
