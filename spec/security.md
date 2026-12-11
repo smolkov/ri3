@@ -28,7 +28,7 @@ runs:
   |-------|----------|
   | Advisories | A vulnerability; a yanked version; an unmaintained direct dependency. |
   | Licences | One that is not in the list. |
-  | Sources | Anything but crates.io. |
+  | Sources | Anything but crates.io and `vendor/`. |
   | Bans | A wildcard version; a build script of a crate that is not in `allow-build-scripts`. |
 
 - **`zizmor`** on `.github/`: unpinned actions, too wide permissions,
@@ -45,6 +45,21 @@ A finding is handled by the first of these that is possible:
    and as `expiry` the date to look again. From that date it is an error
    again. Only when it does not affect `ri3`, or while 1 and 2 are not
    yet possible; the latter also gets a line in `todo.md`.
+
+## Vendored crates
+
+A crate that needs a fix no release has is kept in `vendor/`, and
+`[patch.crates-io]` in `Cargo.toml` makes the build use it; a git version
+is not allowed. It is the release from crates.io without its own
+`Cargo.lock`, `Cargo.toml.orig` and dot files of its repository, with
+`vendor/<crate>.patch` applied, which is all that differs.
+
+Advisories are not matched to a vendored crate: check for them by hand.
+Dependabot does not update it. Remove it once a release has the fix.
+
+| Crate | Why | Until |
+|-------|-----|-------|
+| `smithay` 0.7.0 | Only the first paste from a Wayland program into one X11 window worked (VirtualBox): finished transfers were kept and refused at the next request. | The release after 0.7.0; `master` has the fix. |
 
 ## Build scripts
 

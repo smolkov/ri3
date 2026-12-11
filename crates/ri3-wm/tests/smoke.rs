@@ -1219,6 +1219,14 @@ fn x11_windows_and_the_shared_clipboard() {
     let reader = x11::X11::connect(&display, "Reader");
     ri3.wait_for(|| reader.read("CLIPBOARD").as_deref() == Some("from wayland"));
     ri3.wait_for(|| reader.read("PRIMARY").as_deref() == Some("primary from wayland"));
+    // Again from the same X11 window, as VirtualBox reads it.
+    for n in 0..5 {
+        assert_eq!(
+            reader.read("CLIPBOARD").as_deref(),
+            Some("from wayland"),
+            "read {n}"
+        );
+    }
 
     // X11 to Wayland: an X11 program copies, the Wayland window is offered
     // it without the X11 program having the focus.

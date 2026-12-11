@@ -1,0 +1,48 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -433,3 +433,7 @@
+ [profile.release-with-debug]
+ debug = 2
+ inherits = "release"
++
++# ri3: as a path dependency its warnings would show in each build.
++[lints.rust]
++warnings = "allow"
+--- a/src/xwayland/xwm/mod.rs
++++ b/src/xwayland/xwm/mod.rs
+@@ -2044,7 +2044,10 @@
+                                     requestor = transfer.request.requestor,
+                                     "Destroying stale transfer",
+                                 );
+-                                send_selection_notify_resp(&transfer.conn, &transfer.request, false)?;
++                                // Without a token the reply is already sent (INCR, all read).
++                                if transfer.token.is_some() {
++                                    send_selection_notify_resp(&transfer.conn, &transfer.request, false)?;
++                                }
+                                 selection.outgoing.remove(i).destroy(loop_handle);
+                             } else {
+                                 i += 1;
+@@ -2072,12 +2075,22 @@
+                                         Ok(OutgoingAction::WaitForReadable) => {
+                                             return Ok(PostAction::Continue);
+                                         } // transfer ongoing
+-                                        Ok(_) => {}
++                                        // An INCR transfer stays until its last chunk is taken.
++                                        Ok(OutgoingAction::DoneReading) => {
++                                            let _ = transfer.token.take();
++                                            return Ok(PostAction::Remove);
++                                        }
++                                        Ok(OutgoingAction::Done) => {}
+                                         Err(err) => {
+                                             warn!(?err, "Transfer aborted");
+                                         }
+                                     };
++                                    // Finished: kept, it would be refused again, as stale, at
++                                    // the requestor's next request, which fails that one.
+                                     let _ = transfer.token.take();
++                                    selection
++                                        .outgoing
++                                        .retain(|t| t.request.requestor != requestor);
+                                 }
+ 
+                                 Ok(PostAction::Remove)

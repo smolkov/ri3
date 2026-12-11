@@ -13,6 +13,7 @@ unmaintained = "workspace"
 # on it is an error again.
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, no known vulnerability; to be replaced, see todo.md", expiry = "2027-03-10" },
+    { crate = "owned_ttf_parser@0.25.1", reason = "yanked, no known vulnerability; 0.25.3 is of 2026-12-11, too new to take, see todo.md", expiry = "2026-12-18" },
 ]
 
 [licenses]

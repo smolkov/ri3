@@ -167,6 +167,9 @@ differences:
 - Override-redirect windows (menus, tooltips) are not in the tree. They
   are drawn above everything, where the program puts them, and take
   pointer input there.
+- The clipboard and the primary selection are shared with Wayland
+  programs both ways. An X11 window may read them any number of times
+  (VirtualBox uses one window for every paste).
 
 ## Floating windows
 
