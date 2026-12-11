@@ -29,8 +29,8 @@ zbus = { version = "5", default-features = false, features = ["blocking-api", "a
 workspace = true
 
 [dev-dependencies]
-smithay-client-toolkit = { version = "0.19", default-features = false }
-x11rb = "0.13"
+smithay-client-toolkit = { version = "0.20", default-features = false }
+x11rb = "0.14"
 
 # The Debian package `ri3`, with all programs: `ci/package.sh` builds
 # it. See `spec/installation.md`. Paths are relative to this crate;
