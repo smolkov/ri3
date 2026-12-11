@@ -217,6 +217,8 @@ by area.
       Dependabot run and `gh attestation verify` on the next release.
 - [ ] Replace `chrono`, which is unmaintained (RUSTSEC-2026-0543; ignored
       in `deny.toml` until 2027-03-10).
+- [ ] Update the yanked `owned_ttf_parser` 0.25.1 to 0.25.3 once that is
+      seven days old (ignored in `deny.toml` until 2026-12-18).
 - [x] Update `serde_json` to 1.0.157 or later (RUSTSEC-2026-0650: a
       stack overflow on untrusted input) and replace the yanked `serde`
       1.0.229, by 1.0.228: 1.0.230 was two days old.
