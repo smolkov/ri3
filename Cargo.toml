@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
 members = ["crates/ri3-core", "crates/ri3-wm", "crates/ri3-ui", "crates/ri3-status", "crates/ri3-run", "crates/ri3-lock", "crates/ri3-settings", "crates/ri3-services", "crates/ri3-tool"]
+exclude = ["vendor"]
+
+# 0.7.0 with a fix of pasting into X11 programs, until a release has it:
+# see spec/security.md, "Vendored crates".
+[patch.crates-io]
+smithay = { path = "vendor/smithay" }
 
 [workspace.package]
 version = "0.1.0"
